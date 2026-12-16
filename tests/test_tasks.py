@@ -126,7 +126,7 @@ class TaskTest(unittest.TestCase):
         note = self.repo / "note.md"
         note.write_text("hi")
         tasks.link(self.db, str(note), me="a", cwd=self.repo)
-        store._reset(self.db)
+        store._reset(self.db, force=True)
         t = self.task(tid)
         self.assertIsNone(store.get_agent(self.db, "a"))
         self.assertEqual((t["title"], [m["name"] for m in t["agents"]],
