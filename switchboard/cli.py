@@ -1579,9 +1579,11 @@ def _task(args, b: Broker, db, h, me: str) -> int:
     elif verb == "link":
         r = tasks.link(db, args.target, me=me, cwd=Path.cwd(), task=args.task,
                        stage=args.stage)
+        late = pr_comment.push(db, [r["target"]], Path.cwd()) if r["kind"] == "pr" else []
         _emit(args, f"linked {r['target']} to task {r['task']}"
                     + (f" (GitHub was not checked: {r['error']})" if r["error"] else "")
-                    + (f"\nstage: {r['stage']}" if r.get("stage") else ""), r)
+                    + (f"\nstage: {r['stage']}" if r.get("stage") else "")
+                    + "".join(f"\n{note}" for note in late), r)
     elif verb == "comment":
         try:
             text = Path(args.body_file).expanduser().read_text()

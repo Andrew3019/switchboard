@@ -21,7 +21,8 @@ HEADINGS = ("What you need to do", "What changed", "Verified and reviewed")
 STUB = "The agent has not written its summary yet."
 SHOWN = 3
 MAX_COMMENT = 65000             # GitHub refuses a comment over 65,536 characters
-_PART = re.compile(rf"^{re.escape(START)}$.*?(?:^{re.escape(END)}$|\Z)", re.M | re.S)
+_PART = re.compile(rf"^{re.escape(START)}$.*?^{re.escape(END)}", re.M | re.S)
+_STARTS = re.compile(rf"^{re.escape(START)}$", re.M)
 _HEADING = re.compile(r"^#{1,6}[ \t]+(.+?)[ \t]*#*$", re.M)
 
 
@@ -111,7 +112,7 @@ def _find(row: sqlite3.Row, cwd) -> tuple[Optional[dict], Optional[str]]:
     if error:
         return None, error
     mine = [c for c in got["comments"] if c["viewerDidAuthor"]]
-    ours = [c for c in mine if START in c["body"]] or \
+    ours = [c for c in mine if _STARTS.search(_same(c["body"]))] or \
         [c for c in mine if headings(c["body"])[:1] == [HEADINGS[0].lower()]]
     if len(ours) > 1:
         return None, (f"{len(ours)} comments on {row['url']} could be the summary, so all were "
@@ -201,7 +202,7 @@ def catch_up(db: sqlite3.Connection, cwd) -> list[str]:
     for row in list(past.prs.values()):
         if row["ours"] == 0:
             continue
-        if row["state"] == "open" and row["summary"] is None and row["summary_next"] is None \
+        if row["state"] != "closed" and row["summary"] is None and row["summary_next"] is None \
                 and row["linked_by"] in closed and stages.told(db, row["linked_by"]):
             db.execute("UPDATE task_prs SET summary='' WHERE url=?", (row["url"],))
             db.commit()
@@ -248,7 +249,11 @@ def _push(db: sqlite3.Connection, url: str, cwd) -> tuple[Optional[str], Optiona
                 return error, None
             _save(db, url, posted=newest, comment_id=got["id"], summary=summary, posting=new)
             return None, None
-        before, after = split(found["body"])
+        body = _same(found["body"])
+        if _STARTS.search(body) and not _PART.search(body):
+            return (f"its timeline has lost its last line, {END}. Put that line back after the "
+                    f"last entry"), None
+        before, after = split(body)
         if new:
             known = STUB if row["summary"] == "" else row["summary"]
             if before not in (known, new, STUB):
@@ -260,9 +265,10 @@ def _push(db: sqlite3.Connection, url: str, cwd) -> tuple[Optional[str], Optiona
             cwd, {"body": compose(new or before, entries, after)})
         if error:
             return error, None
-        # `summary` stays as we wrote it, so an edit of Andrew's is still seen as one.
+        # `summary` stays as we wrote it, so an edit of Andrew's is still seen as one. Of a
+        # comment we did not write we cannot tell, so its first replacement is refused too.
         kept = new or (row["summary"] if row["summary"] is not None and row["comment_id"]
-                       else "" if before == STUB else before)
+                       else "" if before == STUB else STUB)
         _save(db, url, posted=newest, comment_id=found["id"], summary=kept, posting=new)
         return None, None
 

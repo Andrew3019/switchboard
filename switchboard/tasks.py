@@ -523,6 +523,10 @@ def _claim(db: sqlite3.Connection, was: sqlite3.Row, me: str, *, worktree: str,
         raise ValueError("somebody else opened that pull request, so it has no stage")
     if was["ours"] == 0 or not (claims or stage):
         return
+    if stage and not (claims or chooses(db, me) or was["linked_by"] == me
+                      or stages.is_main(db, me, was["task_id"])):
+        raise ValueError("only the agent that linked that pull request, or its task's main "
+                         "agent, can set its stage")
     took = stages.take_over(db, was["task_id"], me if claims else None, stage=stage,
                             worktree=worktree)
     new = stage or (took["stage"] if took["took"] and was["stage_assumed"] else None)
@@ -971,6 +975,7 @@ def sync(db: sqlite3.Connection, repo: Path) -> dict:
                          ours=_ours(pr, who), worker=worker, worktree=_cwd(db, worker))
                 if _epoch(pr["createdAt"]) > (tid["closed_at"] or 0):
                     reopen(db, tid["id"], commit=False)
+        stages.settle(db)
         failed = set()
         for (branch, tid), (found, why) in zip(old, past):
             if why:

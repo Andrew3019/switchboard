@@ -230,8 +230,12 @@ class History:
         if p.get("took"):
             self.own[self.life(p["took"], e["id"])] = None
         if kind in ("pr_claimed", "pr_renamed"):
-            if p.get("stage"):
+            if p.get("stage") and stage_of.get(url) != p["stage"]:
                 stage_of[url] = p["stage"]
+                line = {**row, "kind": "stage", "stage": p["stage"], "text": None}
+                self._pr.setdefault(url, []).append(line)
+                if url in self.prs:
+                    self._add(self.prs[url]["task_id"], url, line)
             return
         said = []
         theirs = url in self.prs and self.prs[url]["ours"] == 0
@@ -354,9 +358,13 @@ def is_main(db: sqlite3.Connection, name: str, tid: Optional[str]) -> bool:
 
 def linked_open(db: sqlite3.Connection, name: str) -> list[sqlite3.Row]:
     """The open pull requests this agent linked, somebody else's left out."""
+    return [r for r in _linked(db, name) if r["state"] == "open"]
+
+
+def _linked(db: sqlite3.Connection, name: str) -> list[sqlite3.Row]:
     return db.execute(
         "SELECT p.* FROM task_prs p JOIN agents a ON a.name=p.linked_by AND a.task_id=p.task_id "
-        "WHERE p.linked_by=? AND p.state='open' AND COALESCE(p.ours, 1)=1 "
+        "WHERE p.linked_by=? AND COALESCE(p.ours, 1)=1 "
         "AND p.linked_at>=a.created_at ORDER BY p.linked_at", (name,)).fetchall()
 
 
@@ -528,17 +536,23 @@ def told(db: sqlite3.Connection, name: Optional[str]) -> bool:
 
 
 def first_day(db: sqlite3.Connection) -> None:
-    """Give work that was already running its starting stage, once, when the store upgrades.
-
-    Open pull requests start at an assumed stage, and the main agent of one has no own work.
-    Nothing already on GitHub is owed a post.
-    """
+    """When the store upgrades, start the work already running. Nothing on GitHub is owed a post."""
     db.execute("UPDATE task_prs SET posted=(SELECT COALESCE(MAX(id), 0) FROM events)")
-    db.execute("UPDATE task_prs SET stage=?, stage_at=?, stage_assumed=1 WHERE state='open' "
-               "AND task_id IS NOT NULL AND stage IS NULL", (ASSUMED, store.now()))
-    every = tasks.members(db)
-    for pr in db.execute("SELECT * FROM task_prs WHERE state='open' AND task_id IS NOT NULL"
-                         ).fetchall():
+    settle(db)
+
+
+def settle(db: sqlite3.Connection) -> None:
+    """Start each open pull request that has no stage at an assumed one. Safe to repeat.
+
+    An `sb` from before stages saves one without, also after the store was upgraded. The main
+    agent of such a pull request has no own work.
+    """
+    blank = db.execute("SELECT * FROM task_prs WHERE state='open' AND task_id IS NOT NULL "
+                       "AND stage IS NULL AND COALESCE(ours, 1)=1").fetchall()
+    every = tasks.members(db) if blank else {}
+    for pr in blank:
+        db.execute("UPDATE task_prs SET stage=?, stage_at=?, stage_assumed=1 WHERE url=?",
+                   (ASSUMED, store.now(), pr["url"]))
         found = every.get(pr["task_id"], [])
         for m in found:
             if (m["name"], m["spawn"]) not in mains(found) or m["deleted"]:
@@ -579,9 +593,10 @@ def take_over(db: sqlite3.Connection, tid: str, name: Optional[str], *, stage: O
 
 
 def finished(db: sqlite3.Connection, me: str) -> list[str]:
-    """Note which of this agent's open pull requests it is leaving without a summary."""
+    """Note which of this agent's pull requests it is leaving without a summary."""
     if not ready(db) or not told(db, me):
         return []
-    db.executemany("UPDATE task_prs SET summary='' WHERE url=? AND summary IS NULL "
-                   "AND summary_next IS NULL", [(r["url"],) for r in linked_open(db, me)])
-    return [r["url"] for r in linked_open(db, me) if r["summary"] == ""]
+    left = [r["url"] for r in _linked(db, me) if r["state"] != "closed"
+            and not r["summary"] and r["summary_next"] is None]
+    db.executemany("UPDATE task_prs SET summary='' WHERE url=?", [(u,) for u in left])
+    return left

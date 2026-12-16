@@ -131,6 +131,40 @@ class StageTest(unittest.TestCase):
         self.assertIn("Again.", self.comments[1])
         self.assertEqual(len(self.comments), 1)
 
+    def test_only_the_summary_is_replaced_whatever_else_stands_around_it(self):
+        self.agent("lead")
+        self.branch = "one"
+        self.comments[7] = "The marker `<!-- sb:timeline -->` is how sb finds it."
+        url = self.link(1, "one")
+        pr_comment.write(self.db, url, BODY, me="lead", cwd=self.repo)
+        self.assertEqual(self.comments[7], "The marker `<!-- sb:timeline -->` is how sb finds it.")
+        self.comments[1] += " my own note"
+        self.update("news")
+        self.assertIn("news", self.comments[1])
+        self.assertIn("my own note", self.comments[1])
+        self.comments[1] = cut = self.comments[1].replace(pr_comment.END, "")
+        stages.update(self.db, "lead", "more", cwd=self.repo)
+        self.assertIn("lost its last line", pr_comment.push(self.db, [url], self.repo)[0])
+        self.assertEqual(self.comments[1], cut)
+
+    def test_a_summary_posted_without_sb_is_not_replaced_unseen(self):
+        self.agent("lead")
+        self.branch = "one"
+        url = self.link(1, "one")
+        self.comments[1] = BODY.replace("[ ]", "[x]")
+        self.update("news")
+        with self.assertRaisesRegex(ValueError, r"- \[x\] Try it"):
+            pr_comment.write(self.db, url, BODY, me="lead", cwd=self.repo)
+
+    def test_a_helper_cannot_set_the_stage_of_another_agents_pull_request(self):
+        tid = self.agent("lead")
+        self.agent("helper", task=tid, parent="lead")
+        url = self.link(1, "one")
+        with self.assertRaisesRegex(ValueError, "only the agent that linked"):
+            tasks.link(self.db, url, me="helper", cwd=self.repo, stage="Merge ready")
+        tasks.link(self.db, url, me="lead", cwd=self.repo, stage="Merge ready")
+        self.assertIn("Merge ready", [x["stage"] for x in stages.History(self.db).pr_timeline(url)])
+
 
 if __name__ == "__main__":
     unittest.main()
