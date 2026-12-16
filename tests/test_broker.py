@@ -27,6 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from switchboard import guidance  # noqa: E402
 from switchboard import status  # noqa: E402
 from switchboard import store  # noqa: E402
+from switchboard import tasks  # noqa: E402
 from switchboard import broker as broker_mod  # noqa: E402
 from switchboard.broker import (  # noqa: E402
     HUMAN, INTERRUPT, MAIN, MAIN_NAME, NEXT_TURN, WHEN_IDLE, Broker, PaneNotReady,
@@ -1999,6 +2000,17 @@ class BrokerTest(unittest.TestCase):
             [m["body"] for m in store.unread_for(self.db, "kid", mark=False)],
             [f'answer to question {b} ("which port?"): 8080',
              f'answer to question {a} ("which branch?"): main'])
+
+    def test_a_question_records_the_pull_request_it_landed_on(self):
+        """The pull request's own page finds its questions by this."""
+        tid = tasks.create(self.db, title="t", by="human")
+        store.create_agent(self.db, name="kid", role="worker", pane_id="w1:p1", task_id=tid)
+        url = "https://github.com/o/r/pull/1"
+        self.db.execute("INSERT INTO task_prs (url, task_id, number, linked_by, linked_at, state, "
+                        "ours) VALUES (?,?,1,'kid',?,'open',1)", (url, tid, store.now()))
+        self.b.ask(HUMAN, "merge it?", parts=HUMAN_PARTS, me="kid", stage="Merge ready", prs=[url])
+        [e] = self.db.execute("SELECT payload FROM events WHERE kind='question_asked'")
+        self.assertEqual(json.loads(e["payload"])["prs"], [url])
 
     def test_the_question_in_a_delivered_answer_is_one_clipped_line(self):
         """The body may travel inline in a herdr prompt, which refuses newlines."""
