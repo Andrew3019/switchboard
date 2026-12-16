@@ -10054,7 +10054,8 @@ class Broker:
             payload = json.loads(r["payload"]) if r["payload"] else {}
             if r["kind"] == RING_OPEN:
                 ring = {"id": r["id"], "at": r["created_at"], "last": r["created_at"],
-                        "tries": 0, "closed": None, "text": payload.get("text") or "",
+                        "tries": 0, "closed": None, "reason": None,
+                        "text": payload.get("text") or "",
                         "inline_ids": list(payload.get("inline_ids") or ()),
                         "notice_ids": list(payload.get("notice_ids") or ())}
                 carried = {*ring["inline_ids"], *ring["notice_ids"]}
@@ -10072,6 +10073,7 @@ class Broker:
                     ring["last"] = r["created_at"]
                 else:
                     ring["closed"] = r["kind"]
+                    ring["reason"] = payload.get("reason")
         return [r for r in rings.values()
                 if any(i in unread for i in (*r["inline_ids"], *r["notice_ids"]))]
 
@@ -10100,7 +10102,8 @@ class Broker:
         row goes in with the stamp so that a process that dies before its prompt leaves an
         open ring, which `_confirm_rings` then replaces with a notice.
 
-        Mail whose notice was given up on joins the send, so that it is announced again.
+        Mail whose notice the transcript shows never arrived joins the send, so that it is
+        announced again.
         """
         with store.mutation(self.db):
             mine = [m for m in store.unseen_for(self.db, who) if only in (None, m["id"])]
@@ -10108,7 +10111,7 @@ class Broker:
                 return None
             if only is None:
                 store.release_delivery(self.db, [
-                    i for r in self._rings(who) if r["closed"] == "ring_unconfirmed"
+                    i for r in self._rings(who) if r["reason"] == "exhausted"
                     for i in r["notice_ids"]])
                 mine = store.unseen_for(self.db, who)
             ids = [int(m["id"]) for m in mine]
