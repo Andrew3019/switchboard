@@ -424,6 +424,9 @@ RING_FALLBACK_CLAIM = "ring_fallback_claimed"
 RING_CLOSED = ("ring_confirmed", "ring_unconfirmed", RING_FALLBACK_CLAIM)
 # Mail that went out under an inbox notice the recipient has not acted on yet.
 RING_COVERED = "ring_covered"
+# How long an arrived but unread inbox notice stops another being sent, in seconds. Bounded
+# because `turn` can stay `working` after a turn that died without its Stop hook.
+NOTICE_COVERS = 600
 # How long a coalescible doorbell is held back before it is allowed to ring, in seconds.
 # A burst of sibling `done`s used to ring an idle parent once EACH — five children
 # finishing inside a second put five doorbells in one pane, and every one of them said the
@@ -9935,20 +9938,23 @@ class Broker:
                 f"AND kind IN ({holes}) AND json_extract(payload,'$.ring')=? LIMIT 1",
                 (who, ring["id"], *RING_CLOSED, ring["id"]),
             ).fetchone()
-            if settled is None:
+            unread = [i for i in ring["inline_ids"]
+                      if store.get_message(self.db, i)["read_at"] is None]
+            if settled is None and unread:
                 self.db.execute(
                     "INSERT INTO events (agent, kind, payload, created_at) VALUES (?,?,?,?)",
                     (who, RING_FALLBACK_CLAIM,
                      json.dumps({"reason": reason, "ring": ring["id"]}), store.now()),
                 )
-                if self._notice_outstanding(who):
-                    store.log_event(self.db, kind=RING_COVERED, agent=who,
-                                    ids=ring["inline_ids"], commit=False)
+                notice = self._notice_outstanding(who)
+                if notice is not None:
+                    store.log_event(self.db, kind=RING_COVERED, agent=who, ids=unread,
+                                    ring=notice["id"], commit=False)
                 else:
                     # Durable before the external prompt: if this process exits after its
                     # claim, the ordinary capped repair path still sees an open doorbell.
                     store.log_event(self.db, kind=RING_OPEN, agent=who, text=text,
-                                    inline_ids=[], notice_ids=ring["inline_ids"],
+                                    inline_ids=[], notice_ids=unread,
                                     commit=False)
                     claimed = True
             self.db.commit()
@@ -10031,13 +10037,20 @@ class Broker:
             "AND delivered_at IS NOT NULL", (who,))}
         if not unread:
             return []
+        since = min(unread.values())
+        covering = self.db.execute(
+            "SELECT MIN(n.created_at) t FROM events c "
+            "JOIN events n ON n.id=json_extract(c.payload,'$.ring') "
+            "WHERE c.agent=? AND c.created_at>=? AND c.kind=?",
+            (who, since, RING_COVERED)).fetchone()["t"]
+        if covering is not None:
+            since = min(since, covering)
         kinds = (RING_OPEN, RING_TRY, RING_COVERED, *RING_CLOSED)
         rings: dict[int, dict] = {}
-        notice = None
         for r in self.db.execute(
                 f"SELECT id, kind, payload, created_at FROM events WHERE agent=? "
                 f"AND created_at>=? AND kind IN ({','.join('?' * len(kinds))}) ORDER BY id",
-                (who, min(unread.values()), *kinds)):
+                (who, since, *kinds)):
             payload = json.loads(r["payload"]) if r["payload"] else {}
             if r["kind"] == RING_OPEN:
                 ring = {"id": r["id"], "at": r["created_at"], "last": r["created_at"],
@@ -10050,14 +10063,11 @@ class Broker:
                         if older["closed"] != RING_FALLBACK_CLAIM:
                             older[key] = [i for i in older[key] if i not in carried]
                 rings[r["id"]] = ring
-                if ring["notice_ids"]:
-                    notice = ring
-            elif r["kind"] == RING_COVERED:
-                if notice is not None:
-                    notice["notice_ids"] += payload.get("ids") or []
             elif payload.get("ring") in rings:
                 ring = rings[payload["ring"]]
-                if r["kind"] == RING_TRY:
+                if r["kind"] == RING_COVERED:
+                    ring["notice_ids"] += payload["ids"]
+                elif r["kind"] == RING_TRY:
                     ring["tries"] += 1
                     ring["last"] = r["created_at"]
                 else:
@@ -10065,18 +10075,21 @@ class Broker:
         return [r for r in rings.values()
                 if any(i in unread for i in (*r["inline_ids"], *r["notice_ids"]))]
 
-    def _notice_outstanding(self, who: str) -> bool:
-        """Has this agent been told to run `sb inbox` for mail it has still not read?
+    def _notice_outstanding(self, who: str) -> Optional[dict]:
+        """The notice telling this agent to run `sb inbox` for mail it has still not read.
 
-        A notice given up on does not count, since the agent may never have seen it. Nor
-        does one that arrived and was followed by the end of the turn: that agent is idle
-        and only a new prompt will wake it.
+        None for a notice given up on, since the agent may never have seen it, and for one
+        that arrived and was followed by the end of the turn: that agent is idle and only a
+        new prompt will wake it.
         """
         a = store.get_agent(self.db, who)
-        idle = a is not None and a["turn"] == store.TURN_IDLE
-        return any(r["notice_ids"] and (r["closed"] is None
-                                        or r["closed"] == "ring_confirmed" and not idle)
-                   for r in self._rings(who))
+        busy = a is not None and a["turn"] == store.TURN_WORKING
+        for r in reversed(self._rings(who)):
+            if r["notice_ids"] and (r["closed"] is None or (
+                    r["closed"] == "ring_confirmed" and busy
+                    and store.now() - r["at"] < NOTICE_COVERS)):
+                return r
+        return None
 
     def _claim_ring(self, who: str, text: str, only: Optional[int]) -> Optional[dict]:
         """Take this agent's unannounced mail for one send, or None if there is none to send.
@@ -10086,16 +10099,25 @@ class Broker:
         one write transaction, is what makes exactly one of them paste it. The `ring_sent`
         row goes in with the stamp so that a process that dies before its prompt leaves an
         open ring, which `_confirm_rings` then replaces with a notice.
+
+        Mail whose notice was given up on joins the send, so that it is announced again.
         """
         with store.mutation(self.db):
             mine = [m for m in store.unseen_for(self.db, who) if only in (None, m["id"])]
             if not mine:
                 return None
+            if only is None:
+                store.release_delivery(self.db, [
+                    i for r in self._rings(who) if r["closed"] == "ring_unconfirmed"
+                    for i in r["notice_ids"]])
+                mine = store.unseen_for(self.db, who)
             ids = [int(m["id"]) for m in mine]
-            store.mark_delivered(self.db, who, ids, commit=False)
             inline = text if only is not None else self._inline_mail(mine)
-            if inline is None and self._notice_outstanding(who):
-                store.log_event(self.db, kind=RING_COVERED, agent=who, ids=ids, commit=False)
+            notice = self._notice_outstanding(who) if inline is None else None
+            store.mark_delivered(self.db, who, ids, commit=False)
+            if notice is not None:
+                store.log_event(self.db, kind=RING_COVERED, agent=who, ids=ids,
+                                ring=notice["id"], commit=False)
                 return None
             text = inline or text
             ring = store.log_event(self.db, kind=RING_OPEN, agent=who, text=text,
@@ -10103,10 +10125,12 @@ class Broker:
                                    notice_ids=[] if inline else ids, commit=False)
         return {"id": ring, "text": text, "ids": ids}
 
-    def _release_ring(self, ring: dict) -> None:
+    def _release_ring(self, who: str, ring: dict) -> None:
         """Give back the mail of a ring whose prompt failed, so the next drain sends it."""
         with store.mutation(self.db):
-            store.release_delivery(self.db, ring["ids"])
+            covered = [i for r in self._rings(who) if r["id"] == ring["id"]
+                       for i in r["notice_ids"]]
+            store.release_delivery(self.db, {*ring["ids"], *covered})
             self.db.execute("DELETE FROM events WHERE id=?", (ring["id"],))
 
     def _pane_still_listed(self, who: str) -> bool:
@@ -10375,7 +10399,7 @@ class Broker:
             # A timeout is the one failure that may still have pasted the text. Its ring
             # stays open and is judged from the transcript like any other.
             if force or e.code != "timeout":
-                self._release_ring(ring)
+                self._release_ring(who, ring)
             store.log_event(self.db, kind="ring_failed", agent=who, error=str(e),
                             reason=("name_binding_lost" if self._binding_lost(who, e)
                                     else None))

@@ -58,6 +58,9 @@ _EVENT_CLIP = config.setting("limits.event_clip")
 # The slack `task_arrived` allows for the two clocks involved (ours, and the timestamp the
 # provider stamps its own records with) not agreeing to the second.
 _CLOCK_SLOP = 5.0
+# How far before the send a backwards read goes on before it stops. A reply that was still
+# streaming when a prompt was queued is written after that prompt with an earlier stamp.
+_OUT_OF_ORDER = 600.0
 _READ_BLOCK = 1 << 16
 
 
@@ -270,7 +273,8 @@ def _submitted_text(rec: dict) -> Optional[str]:
       - **busy** — a `queue-operation`/`enqueue` record, written at SUBMIT time, carrying
         the text as a plain top-level `content`. The `user`-side record for it does not
         appear until the turn ends and the queue drains: measured at 2.29 s for the enqueue
-        record against **3 min 09 s** for the `user` one, on the same send.
+        record against **3 min 09 s** for the `user` one, on the same send. An
+        `attachment`/`queued_command` record follows when the running turn takes it.
 
     So a `user`-only predicate answers "no" for three minutes about a doorbell that landed
     in three seconds — which is why `sb tell --interrupt` could raise `Undeliverable` for an
@@ -291,6 +295,8 @@ def _submitted_text(rec: dict) -> Optional[str]:
         content = (rec.get("message") or {}).get("content")
     elif kind == "queue-operation" and rec.get("operation") == "enqueue":
         content = rec.get("content")
+    elif kind == "attachment" and rec["attachment"].get("type") == "queued_command":
+        content = rec["attachment"].get("prompt")
     else:
         return None
     if isinstance(content, list):
@@ -349,7 +355,7 @@ def _done(db: sqlite3.Connection, out: Output, lines: int) -> Output:
 
 
 def _records_since(path: Path, floor: float) -> Iterator[dict]:
-    """JSONL records from the newest back to the first one known to predate `floor`.
+    """JSONL records from the newest back to one that predates `floor` by `_OUT_OF_ORDER`.
 
     Only an `assistant` or codex record ends the read: those are stamped as they are
     written, while a queued prompt keeps its submit time and can sit after newer records.
@@ -363,7 +369,7 @@ def _records_since(path: Path, floor: float) -> Iterator[dict]:
             continue
         if rec.get("type") == "assistant" or rec.get("type") in _CODEX_RECORDS:
             when = _record_time(rec)
-            if when is not None and when < floor:
+            if when is not None and when < floor - _OUT_OF_ORDER:
                 return
         yield rec
 

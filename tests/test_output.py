@@ -365,6 +365,16 @@ class TaskArrivedTest(OutputTestBase):
         self.write_transcript("s1", self.queue_line("do \"the\" thing é", at=now), *later)
         self.assertTrue(self.arrived("do \"the\" thing é", since=now - 1))
 
+    def test_a_reply_written_later_with_an_earlier_stamp_does_not_hide_the_arrival(self):
+        """A prompt queued while the model is streaming is written before the reply that was
+        already under way, and that reply carries the time it started."""
+        now = time.time()
+        self.write_transcript(
+            "s1", self.queue_line("do the thing", at=now),
+            json.dumps({"type": "assistant", "timestamp":
+                        datetime.fromtimestamp(now - 30, tz=timezone.utc).isoformat()}))
+        self.assertTrue(self.arrived("do the thing", since=now))
+
     def test_tool_output_quoting_the_text_is_not_an_arrival(self):
         now = time.time()
         self.write_transcript("s1", json.dumps({

@@ -2702,6 +2702,30 @@ class BrokerTest(unittest.TestCase):
         self.b.tell(["w"], big, me=HUMAN)
         self.assertEqual(len(self.h.prompts), 2)
 
+    def test_an_arrived_notice_does_not_swallow_the_backlog_of_a_restored_agent(self):
+        self._target()
+        self.b.tell(["w"], "x" * broker_mod.INLINE_MAIL_MAX, me=HUMAN)
+        self._age_rings()
+        self._land(self.h.prompts[-1][1])
+        self._confirm()
+        self.db.execute("UPDATE agents SET turn=? WHERE name='w'", (store.TURN_WORKING,))
+        self.db.commit()
+        store.reannounce_for(self.db, "w")
+        self.b.flush_pending()
+        self.assertEqual(len(self.h.prompts), 2)
+
+    def test_a_failed_notice_gives_back_the_mail_it_was_covering(self):
+        self._target()
+        other, big = self.restart_sb(), "x" * broker_mod.INLINE_MAIL_MAX
+
+        def prompt(name, text):
+            other.tell(["w"], big, me=HUMAN)
+            raise HerdrError("agent_blocked", "dialog")
+
+        with mock.patch.object(self.h, "prompt", prompt):
+            self.b.tell(["w"], big, me=HUMAN)
+        self.assertEqual(len(store.unseen_for(self.db, "w")), 2)
+
     def test_inbox_does_not_hand_back_mail_that_already_landed(self):
         self._target()
         self.b.tell(["w"], "already seen", me=HUMAN)
