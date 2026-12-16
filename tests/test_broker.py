@@ -2708,8 +2708,6 @@ class BrokerTest(unittest.TestCase):
         self._age_rings()
         self._land(self.h.prompts[-1][1])
         self._confirm()
-        self.db.execute("UPDATE agents SET turn=? WHERE name='w'", (store.TURN_WORKING,))
-        self.db.commit()
         store.reannounce_for(self.db, "w")
         self.b.flush_pending()
         self.assertEqual(len(self.h.prompts), 2)
