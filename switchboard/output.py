@@ -29,14 +29,15 @@ message protocol rather than through it), not because it is a different command.
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 from collections import deque
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Iterator, Optional
 
-from . import config, store
+from . import codex, config, store
 from .herdr import HerdrError
 
 # Where the text came from. Never inferred by the caller — an empty string means the
@@ -54,12 +55,13 @@ _RECORD_OVERSCAN = config.setting("display.record_overscan")
 # How much of the fallback explanation reaches the event log.
 _EVENT_CLIP = config.setting("limits.event_clip")
 
-# `task_arrived`, which reads the end of a transcript to answer whether a task landed.
-# The record it is looking for was written seconds ago, so the tail is the whole search
-# space; the slack is for the two clocks involved (ours, and the timestamp Claude Code
-# stamps its own records with) not agreeing to the second.
-_ARRIVAL_RECORDS = 50
+# The slack `task_arrived` allows for the two clocks involved (ours, and the timestamp the
+# provider stamps its own records with) not agreeing to the second.
 _CLOCK_SLOP = 5.0
+# How far before the send a backwards read goes on before it stops. A reply that was still
+# streaming when a prompt was queued is written after that prompt with an earlier stamp.
+_OUT_OF_ORDER = 600.0
+_READ_BLOCK = 1 << 16
 
 
 @dataclass
@@ -236,10 +238,9 @@ def _transcripts_with(cwd: Optional[str], text: str, *, since: float):
 def _carries(path: Path, needle: str, floor: float) -> bool:
     """Does this one transcript record `needle` being submitted, at or after `floor`?
 
-    The whole of the proof, in one file. Both callers are polling — `Herdr.deliver` twice a
-    second against a session that may be hours long — so a file untouched since the send is
-    skipped unread, and only the tail of the rest is parsed: text submitted seconds ago is
-    at the END.
+    The whole of the proof, in one file. Callers poll against sessions that may be hours
+    long, so a file untouched since the send is skipped unread, and the rest is read
+    backwards from the end only as far as the send.
     """
     if not needle:
         return False
@@ -248,7 +249,7 @@ def _carries(path: Path, needle: str, floor: float) -> bool:
             return False
     except OSError:
         return False
-    for rec in _tail_records(path, _ARRIVAL_RECORDS):
+    for rec in _records_since(path, floor):
         content = _submitted_text(rec)
         if content is None:
             continue
@@ -272,24 +273,36 @@ def _submitted_text(rec: dict) -> Optional[str]:
       - **busy** — a `queue-operation`/`enqueue` record, written at SUBMIT time, carrying
         the text as a plain top-level `content`. The `user`-side record for it does not
         appear until the turn ends and the queue drains: measured at 2.29 s for the enqueue
-        record against **3 min 09 s** for the `user` one, on the same send.
+        record against **3 min 09 s** for the `user` one, on the same send. An
+        `attachment`/`queued_command` record follows when the running turn takes it.
 
     So a `user`-only predicate answers "no" for three minutes about a doorbell that landed
     in three seconds — which is why `sb tell --interrupt` could raise `Undeliverable` for an
     interrupt the agent had already queued, and why a confirmation pass built on it would
     re-send every correct delivery.
 
+    A codex rollout has its own record shapes, which `codex` reads. A `tool_result` inside
+    a `user` record is output the agent fetched, not text it was sent, so only the text
+    blocks of a block-shaped record count.
+
     Only `enqueue`. The sibling `queue-operation`/`remove` record carries the same text on
     its way OUT of the queue, and a cancelled prompt is not an arrived one.
     """
     kind = rec.get("type")
+    if kind in _CODEX_RECORDS:
+        return codex._submitted_text(rec) or None
     if kind == "user":
         content = (rec.get("message") or {}).get("content")
     elif kind == "queue-operation" and rec.get("operation") == "enqueue":
         content = rec.get("content")
+    elif kind == "attachment" and rec["attachment"].get("type") == "queued_command":
+        content = rec["attachment"].get("prompt")
     else:
         return None
-    return content if isinstance(content, str) else json.dumps(content)
+    if isinstance(content, list):
+        return "\n".join(str(b.get("text") or "") for b in content
+                         if isinstance(b, dict) and b.get("type") == "text")
+    return content if isinstance(content, str) else None
 
 
 def _record_time(rec: dict) -> Optional[float]:
@@ -339,6 +352,47 @@ def _done(db: sqlite3.Connection, out: Output, lines: int) -> Output:
     store.log_event(db, kind="read_output", agent=out.agent, source=out.source,
                     lines=lines, detail=out.detail[:_EVENT_CLIP])
     return out
+
+
+def _records_since(path: Path, floor: float) -> Iterator[dict]:
+    """JSONL records from the newest back to one that predates `floor` by `_OUT_OF_ORDER`.
+
+    Only an `assistant` or codex record ends the read: those are stamped as they are
+    written, while a queued prompt keeps its submit time and can sit after newer records.
+    """
+    for line in _lines_backwards(path):
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(rec, dict):
+            continue
+        if rec.get("type") == "assistant" or rec.get("type") in _CODEX_RECORDS:
+            when = _record_time(rec)
+            if when is not None and when < floor - _OUT_OF_ORDER:
+                return
+        yield rec
+
+
+def _lines_backwards(path: Path) -> Iterator[bytes]:
+    try:
+        with path.open("rb") as fh:
+            pos = fh.seek(0, os.SEEK_END)
+            parts: list[bytes] = []
+            while pos > 0:
+                size = min(_READ_BLOCK, pos)
+                pos -= size
+                fh.seek(pos)
+                head, *lines = fh.read(size).split(b"\n")
+                if lines:
+                    parts.append(lines.pop())
+                    yield b"".join(reversed(parts))
+                    yield from reversed(lines)
+                    parts = []
+                parts.append(head)
+            yield b"".join(reversed(parts))
+    except OSError:
+        return
 
 
 def _tail_records(path: Path, max_records: int) -> list[dict]:

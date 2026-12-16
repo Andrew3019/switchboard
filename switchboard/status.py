@@ -475,7 +475,7 @@ NEEDS_SETTLE = config.setting("display.needs_settle")
 DONE_TO_THE_AGENT = (
     "ring_deferred", "ring_held", "ring_failed", "ring_skipped",
     "ring_sent", "ring_confirmed", "ring_repaired", "ring_repair_failed",
-    "ring_unconfirmed",
+    "ring_unconfirmed", "ring_covered",
     "mail_unannounced", "mail_cleared", "notify_failed", "read_output",
     "cleanup_refused", "cleanup_held",
     # The wait wake is the same sentence again: `Broker.wake_expired_waits` writes these

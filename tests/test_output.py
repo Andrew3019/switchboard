@@ -357,6 +357,41 @@ class TaskArrivedTest(OutputTestBase):
         self.write_transcript("s3", self.queue_line("cancel me", at=now, operation="remove"))
         self.assertFalse(self.arrived("cancel me", since=now - 1))
 
+    def test_an_arrival_far_back_in_a_busy_transcript_is_still_found(self):
+        now = time.time()
+        later = [json.dumps({"type": "assistant", "pad": "y" * 3000, "timestamp":
+                             datetime.fromtimestamp(now + i, tz=timezone.utc).isoformat()})
+                 for i in range(200)]
+        self.write_transcript("s1", self.queue_line("do \"the\" thing é", at=now), *later)
+        self.assertTrue(self.arrived("do \"the\" thing é", since=now - 1))
+
+    def test_a_reply_written_later_with_an_earlier_stamp_does_not_hide_the_arrival(self):
+        """A prompt queued while the model is streaming is written before the reply that was
+        already under way, and that reply carries the time it started."""
+        now = time.time()
+        self.write_transcript(
+            "s1", self.queue_line("do the thing", at=now),
+            json.dumps({"type": "assistant", "timestamp":
+                        datetime.fromtimestamp(now - 30, tz=timezone.utc).isoformat()}))
+        self.assertTrue(self.arrived("do the thing", since=now))
+
+    def test_tool_output_quoting_the_text_is_not_an_arrival(self):
+        now = time.time()
+        self.write_transcript("s1", json.dumps({
+            "type": "user",
+            "message": {"role": "user", "content": [
+                {"type": "tool_result", "content": "do the thing"}]},
+            "timestamp": datetime.fromtimestamp(now, tz=timezone.utc).isoformat()}))
+        self.assertFalse(self.arrived("do the thing", since=now - 1))
+
+    def test_a_codex_rollout_is_read_for_its_submitted_text(self):
+        now = time.time()
+        p = self.write_transcript("s1", json.dumps({
+            "timestamp": datetime.fromtimestamp(now, tz=timezone.utc).isoformat(),
+            "type": "event_msg", "payload": {"type": "user_message", "message": "do it"}}))
+        self.assertTrue(output.submitted_since(p, "do it", since=now))
+        self.assertFalse(output.submitted_since(p, "do it", since=now + 60))
+
     def test_an_empty_task_proves_nothing(self):
         now = time.time()
         self.write_transcript("s1", self.user_line("do the thing", at=now))

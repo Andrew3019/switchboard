@@ -2831,13 +2831,24 @@ def reannounce_for(db: sqlite3.Connection, name: str) -> int:
     return cur.rowcount
 
 
-def mark_delivered(db: sqlite3.Connection, to_agent: str) -> int:
+def mark_delivered(db: sqlite3.Connection, to_agent: str,
+                   ids: Optional[Iterable[int]] = None, *, commit: bool = True) -> int:
+    """Stamp this agent's unannounced mail as announced, or only `ids` of it."""
+    mids = None if ids is None else list(ids)
+    only = "" if mids is None else f" AND id IN ({','.join('?' * len(mids))})"
     cur = db.execute(
-        "UPDATE messages SET delivered_at=? WHERE to_agent=? AND delivered_at IS NULL",
-        (now(), to_agent),
+        "UPDATE messages SET delivered_at=? WHERE to_agent=? AND delivered_at IS NULL" + only,
+        (now(), to_agent, *(mids or ())),
     )
-    db.commit()
+    if commit:
+        db.commit()
     return cur.rowcount
+
+
+def release_delivery(db: sqlite3.Connection, ids: Iterable[int]) -> None:
+    """Undo `mark_delivered` for a send that failed, inside the caller's transaction."""
+    db.executemany("UPDATE messages SET delivered_at=NULL WHERE id=? AND read_at IS NULL",
+                   [(i,) for i in ids])
 
 
 def set_wait(db: sqlite3.Connection, name: str, mode: str,

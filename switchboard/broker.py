@@ -411,11 +411,7 @@ EVENT_SCAN = 200
 # where the measurements behind the numbers sit next to them.
 RING_SETTLE = config.setting("timeouts.ring_settle")
 RING_REPAIRS = config.setting("retries.ring_repairs")
-# How far back `_last_ring` reads the ring bookkeeping for one agent. A cycle is at most a
-# send plus `RING_REPAIRS` repairs plus the line that closes it, and the newest `ring_sent`
-# ends the scan, so this is only ever a handful of rows.
-RING_SCAN = 8
-# The event kinds `_last_ring` reconstructs a ring's state from. `ring_sent` opens a cycle;
+# The event kinds `_rings` reconstructs a ring's state from. `ring_sent` opens a cycle;
 # `ring_confirmed`/`ring_unconfirmed` close it; `ring_repaired` is one attempt, and is
 # COUNTED — it is written by `_claim_repair` before the send rather than after it, so the
 # row is the claim on the slot and not a report of having used one.
@@ -426,6 +422,11 @@ RING_OPEN = "ring_sent"
 RING_TRY = "ring_repaired"
 RING_FALLBACK_CLAIM = "ring_fallback_claimed"
 RING_CLOSED = ("ring_confirmed", "ring_unconfirmed", RING_FALLBACK_CLAIM)
+# Mail that went out under an inbox notice the recipient has not acted on yet.
+RING_COVERED = "ring_covered"
+# How long an arrived but unread inbox notice stops another being sent, in seconds. Bounded
+# because `turn` can stay `working` after a turn that died without its Stop hook.
+NOTICE_COVERS = 600
 # How long a coalescible doorbell is held back before it is allowed to ring, in seconds.
 # A burst of sibling `done`s used to ring an idle parent once EACH — five children
 # finishing inside a second put five doorbells in one pane, and every one of them said the
@@ -6435,11 +6436,24 @@ class Broker:
         Reading marks messages read, so polling with `inbox` consumes them. Use
         `peek=True` to look without consuming.
 
+        Mail already in this agent's transcript is not handed back, and neither is mail
+        pasted less than `RING_SETTLE` ago: the second is either about to arrive or will be
+        replaced by an inbox notice.
+
         For agents only. The human is not a mailbox holder — nothing is ever addressed to
         them — so `sb inbox` typed by a person is answered by the CLI with where to look
         instead (`sb status --needs-me`), rather than by an empty list here.
         """
-        return store.unread_for(self.db, me or self.whoami(), mark=not peek)
+        me = me or self.whoami()
+        self._collect_landed(me)
+        with store.mutation(self.db):
+            in_flight = self._in_flight(me)
+            rows = [m for m in store.unread_for(self.db, me, mark=False)
+                    if m["id"] not in in_flight]
+            if not peek:
+                self.db.executemany("UPDATE messages SET read_at=? WHERE id=?",
+                                    [(store.now(), m["id"]) for m in rows])
+        return rows
 
     def _still_going(self, row) -> bool:
         """Is this child still going — asked of the LIVE reading, not of the stored word.
@@ -6596,32 +6610,27 @@ class Broker:
                 woken.append(who)
         return woken
 
-    def _inline_mail(self, who: str,
-                     mine: Sequence[sqlite3.Row]) -> tuple[Optional[str], list[int]]:
-        """Return a safe, complete inline mailbox payload, or the ordinary doorbell."""
-        if not mine or any(m["kind"] not in ("ask", "tell", "done", "failed") for m in mine):
-            return None, []
-        # One unproved inline payload per recipient. A newer ring would supersede the
-        # older ring in `_last_ring`, losing the exact ids that still need confirmation.
-        # The fallback notice safely covers both old and new unread rows instead.
-        if self.db.execute(
-                "SELECT 1 FROM messages WHERE to_agent=? AND read_at IS NULL "
-                "AND delivered_at IS NOT NULL LIMIT 1", (who,)).fetchone():
-            return None, []
+    def _inline_mail(self, mine: Sequence[sqlite3.Row]) -> Optional[str]:
+        """The whole of `mine` as one prompt line, or None if it needs an inbox notice.
+
+        herdr refuses a newline in a prompt, so line breaks become spaces here. The stored
+        message keeps them.
+        """
+        if any(m["kind"] not in ("ask", "tell", "done", "failed") for m in mine):
+            return None
         lines = []
         for m in mine:
-            line = f"{tag(m['from_agent'])} {m['body']}"
+            body = " ".join(part.strip() for part in m["body"].splitlines() if part.strip())
+            line = f"{tag(m['from_agent'])} {body}"
             if _column(m, "needs_reply"):
                 line += " " + self._say("notify.needs_reply", who=m["from_agent"])
             if _column(m, "no_reply"):
                 line += " " + self._say("notify.no_reply")
             lines.append(line)
-        text = " ".join(lines)
         try:
-            text = validate.line(text, "inline mail", max_len=INLINE_MAIL_MAX)
+            return validate.line(" ".join(lines), "inline mail", max_len=INLINE_MAIL_MAX)
         except validate.Invalid:
-            return None, []
-        return text, [int(m["id"]) for m in mine]
+            return None
 
     def apply_preset(self, name: str, *, me: Optional[str] = None) -> int:
         """Paste a preset into the caller's own session — `sb presets <name> --apply`.
@@ -6672,13 +6681,9 @@ class Broker:
                              max_len=validate.MAX_PROMPT)
         body = f"{tag(me)} {self._say('notify.preset', name=name, text=line)}"
         mid = store.put_message(self.db, from_agent=me, to_agent=me, kind="tell", body=body)
-        # `repair=False`: this is the one ring whose TEXT is the payload, so the repair
-        # `_confirm_rings` makes for every other doorbell — send it again — would paste the
-        # whole preset into the pane a second time. A doorbell can be repeated because it
-        # says nothing; a procedure cannot. So a preset whose Enter was dropped stays
-        # unrepaired, exactly as it is today, and the ring is recorded only so the log says
-        # what happened.
-        if self._ring(me, body, mode=NEXT_TURN, repair=False):
+        # `only`: the text IS the message, so it is sent as it stands and never repeated the
+        # way an inbox notice is.
+        if self._ring(me, body, mode=NEXT_TURN, only=mid):
             store.mark_collected(self.db, mid)
         # A ring that did not land leaves the row undelivered and unread on purpose: it is
         # then an ordinary queued message, re-rung by `flush_pending`, and the caller reads
@@ -8980,6 +8985,7 @@ class Broker:
         # restored agent would have to think to run `sb inbox`; un-stamping it puts the
         # backlog back in `unseen()`, so the next `flush_pending` announces it into the
         # pane that now exists. Unread only: a message it already read is not news.
+        self._collect_landed(name)
         held = store.reannounce_for(self.db, name)
         store.log_event(self.db, kind="restore", agent=name, held=held or None)
         self._reseed_on_restore(a)
@@ -9338,8 +9344,8 @@ class Broker:
                                 needs_reply=needs_reply, no_reply=no_reply)
         # Raises Undeliverable if it cannot land — deliberately not caught here. The store
         # row survives it, undelivered, which is exactly the state a queued `tell` is in.
-        self._ring(name, delivery, mode=INTERRUPT)
-        store.mark_collected(self.db, mid)
+        if self._ring(name, delivery, mode=INTERRUPT, only=mid):
+            store.mark_collected(self.db, mid)
         store.log_event(self.db, kind="interrupt", agent=name, stopped=stop, text=text[:EVENT_CLIP])
         return mid
 
@@ -9787,8 +9793,8 @@ class Broker:
         **The repair is a RE-SEND, never an Enter.** `Herdr._rescue` presses Enter on
         whatever is in the box without looking, which is the right trade for an interrupt —
         its text is the message, so a second `prompt` would duplicate it — and the wrong one
-        here. Repairable rings are inbox notices; inline mail is marked non-repairable and
-        falls back to such a notice if its first send cannot be proved. Re-sending a notice
+        here. Repairable rings are inbox notices; inline mail is never
+        repeated and falls back to such a notice if its send cannot be proved. Re-sending a notice
         costs one inbox visit; a blind Enter can submit a human's half-typed text or answer
         a modal dialog (`herdr.py:648-655` records a live `agent start` returning
         `interactive_ready` over a workspace-trust prompt).
@@ -9821,60 +9827,83 @@ class Broker:
             who = row["to_agent"]
             if who == HUMAN or who in skip:
                 continue
-            ring = self._last_ring(who)
-            # Aged from the LAST thing we did about this ring, not from the first. Every
+            self._collect_landed(who, open_only=True)
+            # Aged from the LAST thing we did about each ring, not from the first. Every
             # `sb` command any agent runs comes through here, and in a live fleet that is
             # constantly: gating on the original send meant the moment a ring went unproved,
             # the next two commands repaired it back to back — measured live, both repairs
             # inside the same second, the second one sent before the first could possibly
             # have been taken. Each attempt gets its own window to show up in.
-            if ring is None or now - ring["last"] < RING_SETTLE:
+            due = [r for r in self._rings(who)
+                   if not r["closed"] and now - r["last"] >= RING_SETTLE]
+            if not due:
                 continue
             a = store.get_agent(self.db, who)
             path = store.transcript_path(a) if a is not None else None
-            if path is None:
+            for ring in due:
                 if ring["inline_ids"]:
-                    self._fallback_inline(who, ring, reason="no_transcript")
-                    continue
-                # No session file to read, so there is no evidence either way — and "we
-                # cannot see" is not "it did not arrive". Re-sending on blindness would be a
-                # standing tax on every message to such an agent rather than a repair, so
-                # this closes the ring unproved and leaves it exactly as it was before any
-                # of this existed.
-                store.log_event(self.db, kind="ring_unconfirmed", agent=who,
-                                reason="no_transcript", repairs=ring["tries"])
-                continue
+                    self._fallback_inline(
+                        who, ring,
+                        reason="no_transcript" if path is None else "payload_unconfirmed")
+                else:
+                    self._confirm_notice(who, ring, path, now)
+
+    def _confirm_notice(self, who: str, ring: dict, path: Optional[Path], now: int) -> None:
+        """Close one inbox notice as arrived or given up on, or send it again."""
+        if path is None:
+            # No session file to read, so there is no evidence either way — and "we
+            # cannot see" is not "it did not arrive". Re-sending on blindness would be a
+            # standing tax on every message to such an agent rather than a repair.
+            store.log_event(self.db, kind="ring_unconfirmed", agent=who, ring=ring["id"],
+                            reason="no_transcript", repairs=ring["tries"])
+            return
+        if output.submitted_since(path, ring["text"], since=ring["at"]):
+            store.log_event(self.db, kind="ring_confirmed", agent=who, ring=ring["id"],
+                            after=now - ring["at"], repairs=ring["tries"])
+            return
+        if ring["tries"] >= RING_REPAIRS:
+            # The message keeps its place in the store and in that agent's `sb inbox`, and
+            # this is the line that says nobody could prove it was ever announced.
+            store.log_event(self.db, kind="ring_unconfirmed", agent=who, ring=ring["id"],
+                            reason="exhausted", repairs=ring["tries"])
+            return
+        # Everything above this line was read without holding anything, so all of it is
+        # advisory by the time we act on it. The slot is taken here or not at all.
+        attempt = self._claim_repair(who, ring, now)
+        if attempt is None:
+            return
+        try:
+            self.h.prompt(who, ring["text"])
+        except HerdrError as e:
+            store.log_event(self.db, kind="ring_repair_failed", agent=who,
+                            attempt=attempt, error=str(e))
+
+    def _collect_landed(self, who: str, *, open_only: bool = False) -> None:
+        """Mark read every inline message the recipient's transcript shows it already has.
+
+        Unlike a fallback this needs no settle window, since a record is proof at any age.
+        `open_only` leaves out payloads already replaced by a notice.
+        """
+        rings = [r for r in self._rings(who)
+                 if r["inline_ids"] and not (open_only and r["closed"])]
+        if not rings:
+            return
+        a = store.get_agent(self.db, who)
+        path = store.transcript_path(a) if a is not None else None
+        for ring in rings:
             if output.submitted_since(path, ring["text"], since=ring["at"]):
-                if ring["inline_ids"]:
-                    store.mark_messages_collected(self.db, ring["inline_ids"])
-                store.log_event(self.db, kind="ring_confirmed", agent=who,
-                                after=now - ring["at"], repairs=ring["tries"])
-                continue
-            if not ring["repair"]:
-                if ring["inline_ids"]:
-                    self._fallback_inline(who, ring, reason="payload_unconfirmed")
-                    continue
-                # `apply_preset` — the other ring whose text IS the payload. See its call site.
-                store.log_event(self.db, kind="ring_unconfirmed", agent=who,
-                                reason="payload", repairs=ring["tries"])
-                continue
-            if ring["tries"] >= RING_REPAIRS:
-                # Today's behaviour, reached deliberately instead of by default: the message
-                # keeps its place in the store and in that agent's `sb inbox`, and this is
-                # the line that says nobody could prove it was ever announced.
-                store.log_event(self.db, kind="ring_unconfirmed", agent=who,
-                                reason="exhausted", repairs=ring["tries"])
-                continue
-            # Everything above this line was read without holding anything, so all of it is
-            # advisory by the time we act on it. The slot is taken here or not at all.
-            attempt = self._claim_repair(who, ring, now)
-            if attempt is None:
-                continue
-            try:
-                self.h.prompt(who, ring["text"])
-            except HerdrError as e:
-                store.log_event(self.db, kind="ring_repair_failed", agent=who,
-                                attempt=attempt, error=str(e))
+                store.mark_messages_collected(self.db, ring["inline_ids"])
+                store.log_event(self.db, kind="ring_confirmed", agent=who, ring=ring["id"],
+                                after=store.now() - ring["at"], repairs=ring["tries"])
+
+    def _in_flight(self, who: str) -> set[int]:
+        """Messages pasted too recently to judge, for an agent whose transcript we can read."""
+        a = store.get_agent(self.db, who)
+        if a is None or store.transcript_path(a) is None:
+            return set()
+        return {i for r in self._rings(who)
+                if not r["closed"] and store.now() - r["at"] < RING_SETTLE
+                for i in r["inline_ids"]}
 
     def _fallback_inline(self, who: str, ring: dict, *, reason: str) -> bool:
         """Replace an unproved inline payload with a repairable inbox doorbell."""
@@ -9895,31 +9924,39 @@ class Broker:
 
     def _claim_inline_fallback(self, who: str, ring: dict, *,
                                reason: str, text: str) -> bool:
-        """Atomically close the payload cycle and open its repairable fallback."""
+        """Atomically close the payload cycle and open its repairable fallback.
+
+        False when there is nothing to send: another process closed this ring, or an unread
+        inbox notice already covers its messages.
+        """
         claimed = False
         self.db.execute("BEGIN IMMEDIATE")
         try:
             holes = ",".join("?" * len(RING_CLOSED))
             settled = self.db.execute(
                 f"SELECT 1 FROM events WHERE agent=? AND id>? "
-                f"AND kind IN ({holes}) LIMIT 1",
-                (who, ring["id"], *RING_CLOSED),
+                f"AND kind IN ({holes}) AND json_extract(payload,'$.ring')=? LIMIT 1",
+                (who, ring["id"], *RING_CLOSED, ring["id"]),
             ).fetchone()
-            if settled is None:
+            unread = [i for i in ring["inline_ids"]
+                      if store.get_message(self.db, i)["read_at"] is None]
+            if settled is None and unread:
                 self.db.execute(
                     "INSERT INTO events (agent, kind, payload, created_at) VALUES (?,?,?,?)",
                     (who, RING_FALLBACK_CLAIM,
                      json.dumps({"reason": reason, "ring": ring["id"]}), store.now()),
                 )
-                # Durable before the external prompt: if this process exits after its
-                # claim, the ordinary capped repair path still sees an open doorbell.
-                self.db.execute(
-                    "INSERT INTO events (agent, kind, payload, created_at) VALUES (?,?,?,?)",
-                    (who, RING_OPEN,
-                     json.dumps({"text": text, "repair": True, "inline_ids": []}),
-                     store.now()),
-                )
-                claimed = True
+                notice = self._notice_outstanding(who)
+                if notice is not None:
+                    store.log_event(self.db, kind=RING_COVERED, agent=who, ids=unread,
+                                    ring=notice["id"], commit=False)
+                else:
+                    # Durable before the external prompt: if this process exits after its
+                    # claim, the ordinary capped repair path still sees an open doorbell.
+                    store.log_event(self.db, kind=RING_OPEN, agent=who, text=text,
+                                    inline_ids=[], notice_ids=unread,
+                                    commit=False)
+                    claimed = True
             self.db.commit()
         except BaseException:
             self.db.rollback()
@@ -9946,7 +9983,7 @@ class Broker:
         transaction pysqlite starts for the `INSERT`, which is exactly the gap being closed.
         Nothing slow happens inside: no herdr call, no file read, two statements.
 
-        Re-checked inside the lock, not trusted from `_last_ring`: the count of attempts,
+        Re-checked inside the lock, not trusted from `_rings`: the count of attempts,
         and that nothing has closed the ring since. `ring["tries"]` is the stale read that
         got us here and is used for nothing but deciding whether to try.
         """
@@ -9955,19 +9992,22 @@ class Broker:
         try:
             holes = ",".join("?" * len(RING_CLOSED))
             settled = self.db.execute(
-                f"SELECT 1 FROM events WHERE agent=? AND id>? AND kind IN ({holes}) LIMIT 1",
-                (who, ring["id"], *RING_CLOSED),
+                f"SELECT 1 FROM events WHERE agent=? AND id>? AND kind IN ({holes}) "
+                f"AND json_extract(payload,'$.ring')=? LIMIT 1",
+                (who, ring["id"], *RING_CLOSED, ring["id"]),
             ).fetchone()
             n = self.db.execute(
-                "SELECT COUNT(*) n FROM events WHERE agent=? AND id>? AND kind=?",
-                (who, ring["id"], RING_TRY),
+                "SELECT COUNT(*) n FROM events WHERE agent=? AND id>? AND kind=? "
+                "AND json_extract(payload,'$.ring')=?",
+                (who, ring["id"], RING_TRY, ring["id"]),
             ).fetchone()["n"]
             if settled is None and n < RING_REPAIRS:
                 claimed = n + 1
                 self.db.execute(
                     "INSERT INTO events (agent, kind, payload, created_at) VALUES (?,?,?,?)",
                     (who, RING_TRY,
-                     json.dumps({"attempt": claimed, "after": now - ring["at"]}), now),
+                     json.dumps({"attempt": claimed, "after": now - ring["at"],
+                                 "ring": ring["id"]}), now),
                 )
             self.db.commit()
         except BaseException:
@@ -9975,57 +10015,126 @@ class Broker:
             raise
         return claimed
 
-    def _last_ring(self, who: str) -> Optional[dict]:
-        """The newest doorbell for this agent that is still waiting for a verdict.
-
-        None for both ways there is nothing to do — no ring on record, and a ring already
-        confirmed or given up on — because the caller does the same thing with either.
+    def _rings(self, who: str) -> list[dict]:
+        """Every ring still carrying mail this agent has not read, oldest first.
 
         Read back out of the event log rather than off a column, for the reason
         `unreachable` reads `ring_failed` there: it is an observation about one send, not a
         state of the agent, and `delivered_at` already means "we rang" to fifteen tests,
-        `sb tell`'s own report, `status._undelivered_counts` and the collector. A second
-        meaning on that column would break all four; a row in a log that already exists
-        breaks nothing and needs no schema change.
+        `sb tell`'s own report, `status._undelivered_counts` and the collector.
 
-        A `ring_sent` with no verdict after it is an open ring; the repair rows between
-        them are the attempts already made. Two sends with no verdict between them — two
-        messages arriving inside one settle window — leave the older one open for ever, and
-        that is right: both doorbells announce the same mailbox, so the newer one supersedes
-        it entirely.
+        A ring is inline (`inline_ids`, its text is the messages) or an inbox notice
+        (`notice_ids`, including mail added to it later by `RING_COVERED`). Each is judged
+        on its own, so a second message never hides whether the first one arrived. A message
+        sent twice belongs to its newest ring.
 
-        `at` is when the doorbell first went out, and is what the proof is dated from: a
-        record written any time since then answers for it. `last` is when we last did
-        anything about it, send or repair, and is what the settle window is measured
-        against — see `_confirm_rings`.
-
-        Everything here is a READ, held under nothing, so `tries` is advisory: by the time
-        the caller acts on it another `sb` process may have claimed the slot it describes.
-        `id` is what makes the real decision possible — it anchors `_claim_repair`'s count
-        to this cycle, inside the write transaction where the answer cannot go stale.
+        `at` is when the ring went out, and is what the proof is dated from. `last` is when
+        we last did anything about it, send or repair, and is what the settle window is
+        measured against. `tries` is advisory: `_claim_repair` recounts it under the lock.
         """
-        holes = ",".join("?" * (2 + len(RING_CLOSED)))
-        rows = self.db.execute(
-            f"SELECT id, kind, payload, created_at FROM events "
-            f"WHERE agent=? AND kind IN ({holes}) ORDER BY id DESC LIMIT ?",
-            (who, RING_OPEN, RING_TRY, *RING_CLOSED, RING_SCAN),
-        ).fetchall()
-        tries = 0
-        last = None
-        for r in rows:
-            if r["kind"] in RING_CLOSED:
-                return None
-            if last is None:
-                last = r["created_at"]
-            if r["kind"] != RING_OPEN:
-                tries += 1
-                continue
+        unread = {r["id"]: r["created_at"] for r in self.db.execute(
+            "SELECT id, created_at FROM messages WHERE to_agent=? AND read_at IS NULL "
+            "AND delivered_at IS NOT NULL", (who,))}
+        if not unread:
+            return []
+        since = min(unread.values())
+        covering = self.db.execute(
+            "SELECT MIN(n.created_at) t FROM events c "
+            "JOIN events n ON n.id=json_extract(c.payload,'$.ring') "
+            "WHERE c.agent=? AND c.created_at>=? AND c.kind=?",
+            (who, since, RING_COVERED)).fetchone()["t"]
+        if covering is not None:
+            since = min(since, covering)
+        kinds = (RING_OPEN, RING_TRY, RING_COVERED, *RING_CLOSED)
+        rings: dict[int, dict] = {}
+        for r in self.db.execute(
+                f"SELECT id, kind, payload, created_at FROM events WHERE agent=? "
+                f"AND created_at>=? AND kind IN ({','.join('?' * len(kinds))}) ORDER BY id",
+                (who, since, *kinds)):
             payload = json.loads(r["payload"]) if r["payload"] else {}
-            return {"id": r["id"], "at": r["created_at"], "last": last, "tries": tries,
-                    "text": payload.get("text") or "",
-                    "repair": bool(payload.get("repair")),
-                    "inline_ids": list(payload.get("inline_ids") or ())}
+            if r["kind"] == RING_OPEN:
+                ring = {"id": r["id"], "at": r["created_at"], "last": r["created_at"],
+                        "tries": 0, "closed": None, "reason": None,
+                        "text": payload.get("text") or "",
+                        "inline_ids": list(payload.get("inline_ids") or ()),
+                        "notice_ids": list(payload.get("notice_ids") or ())}
+                carried = {*ring["inline_ids"], *ring["notice_ids"]}
+                for older in rings.values():
+                    for key in ("inline_ids", "notice_ids"):
+                        if older["closed"] != RING_FALLBACK_CLAIM:
+                            older[key] = [i for i in older[key] if i not in carried]
+                rings[r["id"]] = ring
+            elif payload.get("ring") in rings:
+                ring = rings[payload["ring"]]
+                if r["kind"] == RING_COVERED:
+                    ring["notice_ids"] += payload["ids"]
+                elif r["kind"] == RING_TRY:
+                    ring["tries"] += 1
+                    ring["last"] = r["created_at"]
+                else:
+                    ring["closed"] = r["kind"]
+                    ring["reason"] = payload.get("reason")
+        return [r for r in rings.values()
+                if any(i in unread for i in (*r["inline_ids"], *r["notice_ids"]))]
+
+    def _notice_outstanding(self, who: str) -> Optional[dict]:
+        """The notice telling this agent to run `sb inbox` for mail it has still not read.
+
+        None for a notice given up on, since the agent may never have seen it, and for one
+        that arrived and was followed by the end of the turn: that agent is idle and only a
+        new prompt will wake it.
+        """
+        a = store.get_agent(self.db, who)
+        busy = a is not None and a["turn"] == store.TURN_WORKING
+        for r in reversed(self._rings(who)):
+            if r["notice_ids"] and (r["closed"] is None or (
+                    r["closed"] == "ring_confirmed" and busy
+                    and store.now() - r["at"] < NOTICE_COVERS)):
+                return r
         return None
+
+    def _claim_ring(self, who: str, text: str, only: Optional[int]) -> Optional[dict]:
+        """Take this agent's unannounced mail for one send, or None if there is none to send.
+
+        Several `sb` processes reach the same mail at once: the sender's own ring, and the
+        `flush_pending` every other command runs. Stamping the rows before the prompt, in
+        one write transaction, is what makes exactly one of them paste it. The `ring_sent`
+        row goes in with the stamp so that a process that dies before its prompt leaves an
+        open ring, which `_confirm_rings` then replaces with a notice.
+
+        Mail whose notice the transcript shows never arrived joins the send, so that it is
+        announced again.
+        """
+        with store.mutation(self.db):
+            mine = [m for m in store.unseen_for(self.db, who) if only in (None, m["id"])]
+            if not mine:
+                return None
+            if only is None:
+                store.release_delivery(self.db, [
+                    i for r in self._rings(who) if r["reason"] == "exhausted"
+                    for i in r["notice_ids"]])
+                mine = store.unseen_for(self.db, who)
+            ids = [int(m["id"]) for m in mine]
+            inline = text if only is not None else self._inline_mail(mine)
+            notice = self._notice_outstanding(who) if inline is None else None
+            store.mark_delivered(self.db, who, ids, commit=False)
+            if notice is not None:
+                store.log_event(self.db, kind=RING_COVERED, agent=who, ids=ids,
+                                ring=notice["id"], commit=False)
+                return None
+            text = inline or text
+            ring = store.log_event(self.db, kind=RING_OPEN, agent=who, text=text,
+                                   inline_ids=ids if inline else [],
+                                   notice_ids=[] if inline else ids, commit=False)
+        return {"id": ring, "text": text, "ids": ids}
+
+    def _release_ring(self, who: str, ring: dict) -> None:
+        """Give back the mail of a ring whose prompt failed, so the next drain sends it."""
+        with store.mutation(self.db):
+            covered = [i for r in self._rings(who) if r["id"] == ring["id"]
+                       for i in r["notice_ids"]]
+            store.release_delivery(self.db, {*ring["ids"], *covered})
+            self.db.execute("DELETE FROM events WHERE id=?", (ring["id"],))
 
     def _pane_still_listed(self, who: str) -> bool:
         """Does herdr still have a pane for this agent — under any name, bound or not?
@@ -10171,7 +10280,7 @@ class Broker:
                        mode=WHEN_IDLE, hold=True)
 
     def _ring(self, who: str, text: str, *, mode: str = NORMAL,
-              answer: bool = False, repair: bool = True, hold: bool = False) -> bool:
+              answer: bool = False, only: Optional[int] = None, hold: bool = False) -> bool:
         """Deliver pending mail inline when safe, or ring its durable inbox.
 
         `mode` is the delivery mode of the `tell` behind it (see `TELL_MODES`). NORMAL
@@ -10214,20 +10323,13 @@ class Broker:
         so that one raises instead of quietly returning False. A failed *next-turn* ring is
         an ordinary failed doorbell: the row stays undelivered and is retried.
 
-        A ring that SUCCEEDS is now recorded too — `ring_sent`, carrying the text and the
-        moment. Nothing about the send waits on it: it is a note for `_confirm_rings`, which
-        runs off everybody's turn and asks, later, whether the text the terminal accepted
-        was ever actually submitted. `agent prompt` cannot answer that (`Herdr.prompt`'s own
-        docstring: its return "reflects state BEFORE the prompt lands"), and the failure it
-        hides — pasted into the box, Enter dropped, `sb tell` reporting success — stranded
-        the message for ever with nobody aware. `delivered_at` is deliberately NOT reused
-        for this: it means "we rang", fifteen tests and three readouts say so, and
-        confirmation is a different fact.
+        The mail is claimed before the prompt (`_claim_ring`), so a False return also means
+        another process is already delivering it, or an unread inbox notice covers it.
+        `agent prompt` cannot say whether the text was ever submitted (`Herdr.prompt`), so
+        the claim's `ring_sent` row is what `_confirm_rings` checks later.
 
-        `repair=False` says: record this ring, but never send it again. For every caller
-        but one the doorbell is a doorbell — no payload, so a duplicate costs the recipient
-        a wasted `sb inbox` and nothing else. `apply_preset` is the exception, because there
-        the ring's TEXT is the payload; see its call site.
+        `only=<message id>` says `text` already IS that one message: send it as it stands
+        and leave the rest of the mailbox alone. An interrupt and an applied preset do this.
         """
         mode = normalize_tell_mode(mode)
         force = mode == INTERRUPT
@@ -10286,43 +10388,27 @@ class Broker:
             # INTERRUPT never arrives here either — it is not an explicit holdback.
             store.log_event(self.db, kind=RING_HELD_BACK, agent=who)
             return False
-        inline_ids: list[int] = []
-        if mode != INTERRUPT:
-            inline, inline_ids = self._inline_mail(who, pending)
-            if inline is not None:
-                text = inline
-                # This prompt carries instructions/results rather than a disposable
-                # doorbell. A blind confirmation retry could execute it twice.
-                repair = False
+        if only is None:
+            self._collect_landed(who)
+        ring = self._claim_ring(who, text, only)
+        if ring is None:
+            return False
         try:
             if mode == INTERRUPT:
-                self._deliver_interrupt(who, text)
+                self._deliver_interrupt(who, ring["text"])
             else:
-                self.h.prompt(who, text)
+                self.h.prompt(who, ring["text"])
         except HerdrError as e:
+            # A timeout is the one failure that may still have pasted the text. Its ring
+            # stays open and is judged from the transcript like any other.
+            if force or e.code != "timeout":
+                self._release_ring(who, ring)
             store.log_event(self.db, kind="ring_failed", agent=who, error=str(e),
                             reason=("name_binding_lost" if self._binding_lost(who, e)
                                     else None))
             if force:
                 raise Undeliverable(who, e) from e
             return False
-        if mode != INTERRUPT:
-            # Not the interrupt: that one was already proved on the send (`Herdr.deliver`,
-            # via `_deliver_interrupt`), so a second pass has nothing to add and re-sending
-            # it would duplicate a payload rather than repeat a doorbell.
-            #
-            # The text goes in verbatim, not clipped: it is both the needle
-            # `_confirm_rings` looks for in the target's transcript and the string it would
-            # send again, and a prefix is no good as the second of those. Doorbells are one
-            # short line; the only long one is a preset, which is recorded for the first
-            # reason and re-sent for neither.
-            store.log_event(self.db, kind="ring_sent", agent=who, text=text, repair=repair,
-                            inline_ids=inline_ids)
-        # An inline payload is announced but not yet proved read. The off-turn confirmer
-        # marks these exact ids collected after transcript proof; if proof fails it sends
-        # the ordinary inbox notice instead. Marking them read here would silently discard
-        # an instruction when the terminal accepted the paste but dropped Enter.
-        store.mark_delivered(self.db, who)
         if wait is not None and wait_ready:
             store.clear_wait(self.db, who)
             store.log_event(self.db, kind="waiting_woke", agent=who,
