@@ -16,7 +16,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
-from . import config, store
+from . import config, pr_comment, stages, store
 
 HUMAN = config.setting("vocabulary.human")
 MAIN = config.setting("vocabulary.main_role")
@@ -34,7 +34,7 @@ ID = re.compile(r"t\d+\Z")
 _GITHUB = re.compile(r"(https?://[^/\s?#]+/[^/\s?#]+/[^/\s?#]+/(pull|issues)/(\d+))(?:[/?#]\S*)?\Z",
                      re.I)
 _LIST_FIELDS = ("number,title,url,headRefName,reviewDecision,isDraft,createdAt,"
-                "statusCheckRollup,isCrossRepository")
+                "statusCheckRollup,isCrossRepository,author")
 _VIEW_FIELDS = _LIST_FIELDS + ",state,mergedAt,closedAt"
 
 
@@ -125,6 +125,8 @@ def joined(db: sqlite3.Connection, name: str) -> None:
     spawn = db.execute("SELECT MAX(id) AS id FROM events WHERE kind='delegate' AND agent=?",
                        (name,)).fetchone()["id"]
     _log_join(db, row["task_id"], {**dict(row), "spawn": spawn})
+    if stages.ready(db):
+        stages.begin(db, name)
     reopen(db, row["task_id"])
 
 
@@ -402,21 +404,6 @@ def activity(task: dict, status: dict[str, dict]) -> str:
     return "idle"
 
 
-def latest_report(db: sqlite3.Connection, task: dict) -> Optional[dict]:
-    """The newest `sb done` of any agent in the task, the deleted ones included."""
-    newest = 0
-    for m in task["agents"]:
-        row = db.execute("SELECT MAX(id) AS id FROM events WHERE kind='done' AND agent=? "
-                         "AND id>? AND id<?",
-                         (m["name"], m["spawn"] or 0, _next_spawn(db, m))).fetchone()
-        newest = max(newest, row["id"] or 0)
-    if not newest:
-        return None
-    e = db.execute("SELECT * FROM events WHERE id=?", (newest,)).fetchone()
-    text = report_text(e["payload"])
-    return {"agent": e["agent"], "text": text, "at": e["created_at"]} if text else None
-
-
 def report_text(payload: Optional[str]) -> Optional[str]:
     p = json.loads(payload or "{}")
     text = p.get("text") or p.get("summary")
@@ -439,6 +426,7 @@ def view(db: sqlite3.Connection, status: dict[str, dict],
          prs: Iterable[dict] = ()) -> list[dict]:
     """Every task as a readout shows it. `prs` is `sync`'s, for checks and review."""
     live = {p["url"]: p for p in prs}
+    past = stages.History(db) if stages.ready(db) else None
     out = []
     for t in load(db):
         out.append({
@@ -448,10 +436,14 @@ def view(db: sqlite3.Connection, status: dict[str, dict],
             "activity": activity(t, status),
             "prs": [{**{k: p[k] for k in ("url", "number", "branch", "title", "state",
                                           "ended_at", "unchecked")},
-                     **(live.get(p["url"]) or {})} for p in t["prs"]],
+                     **(live.get(p["url"]) or {}),
+                     **(stages.shown(p) if past else {}),
+                     "no_summary": p["state"] == "open" and p.get("summary") == ""
+                     and not p.get("summary_next")} for p in t["prs"]],
             "issues": [{"target": x["target"], "title": x["title"]}
                        for x in t["links"] if x["kind"] == "issue"],
-            "files": files(db, t), "latest_report": latest_report(db, t)})
+            "files": files(db, t), "stage": past.stage(t["id"]) if past else None,
+            "timeline": past.timeline(t["id"]) if past else []})
     return out
 
 
@@ -497,29 +489,83 @@ def _pr_row(db: sqlite3.Connection, url: str) -> Optional[sqlite3.Row]:
 
 
 def _save_pr(db: sqlite3.Connection, pr: dict, tid: str, *, by: Optional[str], how: str,
-             checked_at: Optional[int]) -> None:
+             checked_at: Optional[int], ours: Optional[bool], worker: Optional[str] = None,
+             worktree: Optional[str] = None, stage: Optional[str] = None) -> None:
+    """Link a pull request. It takes over the stage of `worker`, the agent it came from."""
     state, ended = _state(pr)
+    took = stages.take_over(db, tid, worker if ours is not False else None, stage=stage,
+                            worktree=worktree)
+    if ours is False:
+        took["stage"] = None
+    elif state == "merged":
+        took.update(stage=stages.DONE, assumed=False)
     db.execute(
         "INSERT OR REPLACE INTO task_prs (url, task_id, number, branch, title, linked_by, "
-        "linked_how, linked_at, state, ended_at, checked_at, ignored) "
-        "VALUES (?,?,?,?,?,?,?,?,?,?,?,0)",
-        (pr["url"], tid, pr["number"], pr.get("headRefName"), pr.get("title"), by or HUMAN,
-         how, store.now(), state, ended, checked_at))
-    store.log_event(db, kind="pr_linked", agent=by, task_id=tid, commit=False,
-                    url=pr["url"], how=how, state=state)
+        "linked_how, linked_at, state, ended_at, checked_at, ignored, ours, stage, stage_at, "
+        "stage_assumed) VALUES (?,?,?,?,?,?,?,?,?,?,?,0,?,?,?,?)",
+        (pr["url"], tid, pr["number"], pr.get("headRefName"), pr.get("title"),
+         worker or by or HUMAN, how, store.now(), state, ended, checked_at, ours,
+         took["stage"], store.now(), took["assumed"]))
+    eid = store.log_event(
+        db, kind="pr_linked", agent=by, task_id=tid, commit=False, url=pr["url"], how=how,
+        state=state, ours=ours, stage=took["stage"], took=took["took"], joined=took["joined"],
+        opened_at=_epoch(pr.get("createdAt")), ended_at=ended)
+    if state != "open":
+        db.execute("UPDATE task_prs SET posted=? WHERE url=?", (eid, pr["url"]))
+
+
+def _claim(db: sqlite3.Connection, was: sqlite3.Row, me: str, *, worktree: str,
+           stage: Optional[str]) -> None:
+    """An agent links a pull request its task already has."""
+    claims = not chooses(db, me) and was["linked_by"] != me and (
+        was["linked_how"] == "branch" or was["linked_by"] == HUMAN)
+    if was["ours"] == 0 and stage:
+        raise ValueError("somebody else opened that pull request, so it has no stage")
+    if was["ours"] == 0 or not (claims or stage):
+        return
+    took = stages.take_over(db, was["task_id"], me if claims else None, stage=stage,
+                            worktree=worktree)
+    new = stage or (took["stage"] if took["took"] and was["stage_assumed"] else None)
+    if claims:
+        db.execute("UPDATE task_prs SET linked_by=?, linked_how='command' WHERE url=?",
+                   (me, was["url"]))
+    if new and was["state"] == "open":
+        db.execute("UPDATE task_prs SET stage=?, stage_at=?, stage_assumed=? WHERE url=?",
+                   (new, store.now(), took["assumed"], was["url"]))
+    store.log_event(db, kind="pr_claimed", agent=_by(me), task_id=was["task_id"], commit=False,
+                    url=was["url"], stage=new, took=took["took"], joined=took["joined"])
+
+
+def viewer(url: str, cwd) -> Optional[str]:
+    """The GitHub account `gh` is logged in as on this URL's host."""
+    user, _ = _gh(["api", "user", "--hostname", url.split("/")[2]], cwd)
+    return user.get("login") if isinstance(user, dict) else None
+
+
+def _ours(pr: dict, who: Optional[str]) -> Optional[bool]:
+    """Did the account `who` open this pull request? None when that is not known."""
+    author = (pr.get("author") or {}).get("login")
+    return author.lower() == who.lower() if author and who else None
 
 
 def link(db: sqlite3.Connection, target: str, *, me: str, cwd: Path,
-         task: Optional[str] = None) -> dict:
-    """Tie a pull request, an issue or a file to a task."""
+         task: Optional[str] = None, stage: Optional[str] = None) -> dict:
+    """Tie a pull request, an issue or a file to a task. `stage` is a pull request's."""
+    stage = stages.parse(stage) if stage is not None else None
     t = own_or(db, me, task)
     tid, found = t["id"], github_url(target)
+    if stage and not (found and found[1] == "pull"):
+        raise ValueError("--stage is for a pull request, and that is not one")
     if found and found[1] == "pull":
         pr, error = _view(found[0], cwd)
         if error and "Could not resolve to a" in error:
             raise ValueError(f"GitHub has no pull request at {found[0]} that you can see")
         seen = store.now() if pr else None
+        ours = _ours(pr, viewer(pr["url"], cwd)) if pr else None
         pr = pr or {"url": found[0], "number": found[2]}
+        if stage and ours is False:
+            raise ValueError("somebody else opened that pull request, so it has no stage")
+        here = str(Path((_git(cwd, "rev-parse", "--show-toplevel") or str(cwd)).strip()).resolve())
         with store.mutation(db):
             was = _pr_row(db, pr["url"])
             if was is not None and was["task_id"] not in (None, tid):
@@ -528,11 +574,17 @@ def link(db: sqlite3.Connection, target: str, *, me: str, cwd: Path,
                     f"that pull request already belongs to task {label(owner)}. A person or "
                     f"the dispatcher can move it: sb task move {pr['url']} --to {tid}")
             if was is None or was["task_id"] is None:
-                _save_pr(db, pr, tid, by=_by(me), how="command", checked_at=seen)
+                worker = me if not chooses(db, me) else _worker(
+                    db, tid, pr.get("headRefName"), _checked_out(cwd))
+                at = here if worker == me else _cwd(db, worker)
+                _save_pr(db, pr, tid, by=_by(me), how="command", checked_at=seen, ours=ours,
+                         worker=worker, worktree=at, stage=stage)
                 if _state(pr)[0] == "open":
                     reopen(db, tid, commit=False)
+            else:
+                _claim(db, was, me, worktree=here, stage=stage)
         return {"task": tid, "kind": "pr", "target": pr["url"], "title": pr.get("title"),
-                "error": error}
+                "stage": stages.shown(_pr_row(db, pr["url"]))["stage"], "error": error}
     if found:
         issue, error = _gh(["issue", "view", found[0], "--json", "title,url"], cwd)
         kind, target, title = "issue", (issue or {}).get("url") or found[0], \
@@ -740,11 +792,12 @@ def _git(cwd, *args: str) -> Optional[str]:
     return p.stdout if p.returncode == 0 else None
 
 
-def _gh(args: list[str], cwd) -> tuple[Any, Optional[str]]:
-    """`(parsed JSON, None)`, or `(None, why not)`."""
+def _gh(args: list[str], cwd, send: Optional[dict] = None) -> tuple[Any, Optional[str]]:
+    """`(parsed JSON, None)`, or `(None, why not)`. `send` is a JSON body for `gh api`."""
     try:
-        p = subprocess.run(["gh", *args], cwd=str(cwd), capture_output=True, text=True,
-                           timeout=GH_TIMEOUT)
+        p = subprocess.run(["gh", *args, *(["--input", "-"] if send else [])], cwd=str(cwd),
+                           input=json.dumps(send) if send else None, capture_output=True,
+                           text=True, timeout=GH_TIMEOUT)
     except (OSError, subprocess.TimeoutExpired) as e:
         return None, str(e)
     if p.returncode != 0:
@@ -788,15 +841,37 @@ def pr_line(pr: dict) -> dict:
             "waiting_merge": review == "approved"}
 
 
-def _branches(db: sqlite3.Connection, repo: Path) -> dict[str, dict[str, int]]:
-    """`{branch: {task: when its first agent started}}`, from every spawn in the event log
-    and from what each live worktree has checked out now."""
-    checked_out, path = {}, None
+def _checked_out(repo) -> dict[Path, str]:
+    """`{worktree: the branch it is on}`, for every worktree of the repo."""
+    out, path = {}, None
     for line in (_git(repo, "worktree", "list", "--porcelain") or "").splitlines():
         if line.startswith("worktree "):
             path = Path(line[9:]).resolve()
         elif line.startswith("branch refs/heads/"):
-            checked_out[path] = line[18:]
+            out[path] = line[18:]
+    return out
+
+
+def _cwd(db: sqlite3.Connection, name: Optional[str]) -> Optional[str]:
+    row = name and store.get_agent(db, name)
+    return str(Path(row["cwd"]).resolve()) if row and row["cwd"] else None
+
+
+def _worker(db: sqlite3.Connection, tid: str, branch: Optional[str],
+            checked_out: dict[Path, str]) -> Optional[str]:
+    """The task's main agent working on this branch, its latest if there are several."""
+    found = members(db).get(tid, [])
+    lead = stages.mains(found)
+    on = [m["name"] for m in found if branch and not m["closed"]
+          and (m["name"], m["spawn"]) in lead
+          and branch in (m["branch"], checked_out.get(Path(m["cwd"] or "/").resolve()))]
+    return on[-1] if on else None
+
+
+def _branches(db: sqlite3.Connection, repo: Path,
+              checked_out: dict[Path, str]) -> dict[str, dict[str, int]]:
+    """`{branch: {task: when its first agent started}}`, from every spawn in the event log
+    and from what each live worktree has checked out now."""
     out: dict[str, dict[str, int]] = {}
 
     def add(branch: Optional[str], tid: str, at: Optional[int]) -> None:
@@ -816,7 +891,8 @@ def _branches(db: sqlite3.Connection, repo: Path) -> dict[str, dict[str, int]]:
     return out
 
 
-def _saw(db: sqlite3.Connection, pr: dict, at: int, asked: Optional[str] = None) -> None:
+def _saw(db: sqlite3.Connection, pr: dict, at: int, asked: Optional[str] = None,
+         who: Optional[str] = None) -> None:
     """Save what GitHub said at `at` about a linked pull request, unless newer is saved.
 
     `asked` is the URL it was asked about: a renamed repository answers with another one.
@@ -824,15 +900,22 @@ def _saw(db: sqlite3.Connection, pr: dict, at: int, asked: Optional[str] = None)
     if asked and asked.lower() != pr["url"].lower():
         db.execute("UPDATE OR IGNORE task_prs SET url=? WHERE url=?", (pr["url"], asked))
         db.execute("DELETE FROM task_prs WHERE url=?", (asked,))
+        store.log_event(db, kind="pr_renamed", commit=False, url=pr["url"], was=asked)
     row = _pr_row(db, pr["url"])
     if row is None or row["task_id"] is None or (row["checked_at"] or 0) > at:
         return
     state, ended = _state(pr)
     db.execute("UPDATE task_prs SET title=?, branch=?, state=?, ended_at=?, checked_at=? "
                "WHERE url=?", (pr["title"], pr["headRefName"], state, ended, at, pr["url"]))
+    if row["ours"] is None and (ours := _ours(pr, who)) is not None:
+        db.execute("UPDATE task_prs SET ours=?, stage=CASE WHEN ? THEN stage END WHERE url=?",
+                   (ours, ours, pr["url"]))
     if state != row["state"]:
+        if state == "merged":
+            db.execute("UPDATE task_prs SET stage=?, stage_at=?, stage_assumed=0 "
+                       "WHERE url=? AND COALESCE(ours, 1)=1", (stages.DONE, ended, pr["url"]))
         store.log_event(db, kind="pr_reopened" if state == "open" else f"pr_{state}",
-                        task_id=row["task_id"], commit=False, url=pr["url"])
+                        task_id=row["task_id"], commit=False, url=pr["url"], ended_at=ended)
         if state == "open":
             reopen(db, row["task_id"], commit=False)
 
@@ -842,7 +925,8 @@ def sync(db: sqlite3.Connection, repo: Path) -> dict:
 
     Gives running trees a task, asks GitHub about the open pull requests and every linked
     one not yet merged or closed, and links an open one whose branch belongs to exactly one
-    task. A failed call changes nothing saved and is returned in `error`.
+    task. A failed call changes nothing saved and is returned in `error`. Last, it brings the
+    comment on each pull request up to date, and `comments` says which ones could not be.
     """
     at = store.now()
     adopted = adopt(db)
@@ -855,7 +939,8 @@ def sync(db: sqlite3.Connection, repo: Path) -> dict:
     pending = [r["url"] for r in db.execute(
         "SELECT url FROM task_prs WHERE task_id IS NOT NULL AND state='open'")
         if r["url"].lower() not in urls]
-    branches = _branches(db, repo)
+    checked_out = _checked_out(repo)
+    branches = _branches(db, repo, checked_out)
     unread = [r["id"] for r in db.execute(
         "SELECT id FROM tasks t WHERE created_by=? AND moved_to IS NULL AND NOT EXISTS "
         "(SELECT 1 FROM events WHERE task_id=t.id AND kind=?)", (BY_SB, HISTORY_READ))]
@@ -867,18 +952,23 @@ def sync(db: sqlite3.Connection, repo: Path) -> dict:
             ["pr", "list", "--state", "all", "--head", x[0], "--limit", "20", "--json",
              _VIEW_FIELDS], repo), old)) if listed or not error else []
     elsewhere = [pr for pr, _ in viewed if pr]
+    rows = {p["url"]: _pr_row(db, p["url"]) for p in listed + elsewhere}
+    unsure = [u for u, row in rows.items() if row is None or (row["task_id"] and row["ours"] is None)]
+    who = viewer(unsure[0], repo) if unsure else None
     with store.mutation(db):
         for url, (pr, _) in zip(pending, viewed):
             if pr:
-                _saw(db, pr, at, asked=url)
+                _saw(db, pr, at, asked=url, who=who)
         for pr in listed:
-            _saw(db, pr, at)
+            _saw(db, pr, at, who=who)
         for pr in listed:
             owners = branches.get(pr["headRefName"], {})
             if len(owners) == 1 and not pr["isCrossRepository"] \
                     and _pr_row(db, pr["url"]) is None:
                 tid = resolve(db, next(iter(owners)))
-                _save_pr(db, pr, tid["id"], by=None, how="branch", checked_at=at)
+                worker = _worker(db, tid["id"], pr["headRefName"], checked_out)
+                _save_pr(db, pr, tid["id"], by=None, how="branch", checked_at=at,
+                         ours=_ours(pr, who), worker=worker, worktree=_cwd(db, worker))
                 if _epoch(pr["createdAt"]) > (tid["closed_at"] or 0):
                     reopen(db, tid["id"], commit=False)
         failed = set()
@@ -888,7 +978,8 @@ def sync(db: sqlite3.Connection, repo: Path) -> dict:
             for pr in found or []:
                 if not pr["isCrossRepository"] and _pr_row(db, pr["url"]) is None \
                         and _epoch(pr["createdAt"]) >= branches[branch][tid]:
-                    _save_pr(db, pr, tid, by=None, how="branch", checked_at=at)
+                    _save_pr(db, pr, tid, by=None, how="branch", checked_at=at,
+                             ours=_ours(pr, who))
         if not error:
             for tid in set(unread) - failed:
                 store.log_event(db, kind=HISTORY_READ, task_id=tid, commit=False)
@@ -902,6 +993,7 @@ def sync(db: sqlite3.Connection, repo: Path) -> dict:
         db.execute("INSERT OR REPLACE INTO meta(key, value) VALUES(?, ?)", (key, str(max(at, _meta(db, key)))))
     db.commit()
     return {"error": error, "adopted": adopted,
+            "comments": pr_comment.catch_up(db, repo) if not error else [],
             "prs": [pr_line(p) for p in listed + [p for p in elsewhere
                                                   if _state(p)[0] == "open"]],
             "no_task": [pr_line(p) for p in listed if p["url"] in loose]}

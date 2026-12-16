@@ -431,6 +431,10 @@ agent_name = 32
 # and this number is now only the runaway guard behind it.
 text = 40000
 
+# `sb update`: the line everyone reads on the card, and its optional longer brief (`--more`).
+update_line = 200
+update_more = 1500
+
 # How much tagged mail may be placed directly into an agent's next turn. Larger mail stays
 # durable and gets the ordinary inbox notice instead. This is deliberately far below
 # `text`: accepting a long report into the store is cheap, but forcing it into somebody's

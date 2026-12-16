@@ -1937,7 +1937,8 @@ class BrokerTest(unittest.TestCase):
         store.create_agent(self.db, name="orch", role="lead", pane_id="w1:p0")
         store.create_agent(self.db, name="kid", role="worker", parent="orch", pane_id="w1:p1")
         a = self.b.ask(HUMAN, "which branch?", parts=HUMAN_PARTS, me="kid")
-        b = self.b.ask(HUMAN, "and a different question", parts=HUMAN_PARTS, me="orch")
+        b = self.b.ask(HUMAN, "and a different question", parts=HUMAN_PARTS, me="orch",
+                       stage="Building")
         self.assertNotEqual(a["id"], b["id"])
         waiting = {x.name: x.blocked_why
                    for x in status.collect(self.db, self.h, needs_me=True).agents}
@@ -1990,7 +1991,8 @@ class BrokerTest(unittest.TestCase):
         """#356: with two questions open, a bare answer text could belong to either."""
         store.create_agent(self.db, name="kid", role="worker", pane_id="w1:p1")
         a = self.b.ask(HUMAN, "which branch?", parts=HUMAN_PARTS, me="kid")["id"]
-        b = self.b.ask(HUMAN, "which port?", parts=HUMAN_PARTS, me="kid")["id"]
+        b = self.b.ask(HUMAN, "which port?", parts=HUMAN_PARTS, me="kid",
+                       stage="Building")["id"]
         self.b.answer(b, "8080", me=HUMAN)
         self.b.answer(a, "main", me=HUMAN)
         self.assertEqual(
@@ -2020,7 +2022,8 @@ class BrokerTest(unittest.TestCase):
         row = store.get_question(self.db, a)
         self.assertEqual((row["state"], row["answer"]), (store.Q_RESOLVED, None))
 
-        b = self.b.ask(HUMAN, "and another", parts=HUMAN_PARTS, me="kid")["id"]
+        b = self.b.ask(HUMAN, "and another", parts=HUMAN_PARTS, me="kid",
+                       stage="Building")["id"]
         self.b.withdraw(b, me="kid")
         self.assertEqual(store.get_question(self.db, b)["state"], store.Q_WITHDRAWN)
         with self.assertRaises(ValueError):
@@ -2183,7 +2186,8 @@ class BrokerTest(unittest.TestCase):
             args = argparse.Namespace(
                 cmd="delegate", task="do the thing", role="worker", as_prompt=None,
                 with_=[], name="levels", workspace=None, isolation="shared", model=None,
-                handoff=None, about=None, join_task=None, json=False, full=full)
+                handoff=None, about=None, join_task=None, json=False, full=full,
+                stage=None, prs=[])
             buf = io.StringIO()
             with mock.patch.object(self.b, "whoami", return_value="orch"), \
                     mock.patch.object(self.b, "delegate", side_effect=fake_delegate), \

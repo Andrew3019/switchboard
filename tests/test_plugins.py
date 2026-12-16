@@ -1056,7 +1056,7 @@ class IsolationTest(Sandbox):
     # Every level-0 verb of §4.2, with a minimal legal argv. `--timeout 1` where a verb
     # would otherwise block: what is being tested is that it runs, not how long it waits.
     LEVEL_0 = {
-        "task": ["list"], "status": [], "context": [], "whoami": [], "done": ["finished"],
+        "task": ["list"], "update": ["news"], "status": [], "context": [], "whoami": [], "done": ["finished"],
         "tell": ["w1", "hi"], "inbox": [], "waiting": [],
         "ask": ["human", "why"], "answer": ["1", "ok"], "resolve": ["1"],
         "withdraw": ["1"], "escalate": ["1"], "questions": [],

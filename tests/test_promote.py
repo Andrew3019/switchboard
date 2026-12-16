@@ -480,7 +480,7 @@ class PointerOnlyTest(PromoteFixture, unittest.TestCase):
         self.b.grant(res, broker_mod.CAP_WRITE_TRACKED, me=top, delegable=True)
         lead = self.b.delegate("t", topic="l", role="worker", me=res)
         before = store.held_capabilities(self.db, lead)
-        self.b.done("handed over", me=res, preserve_children=True)
+        self.b.done("handed over", me=res, preserve_children=True, stage="Done")
         self.assertEqual(store.held_capabilities(self.db, lead), before)
         self.assertIn(broker_mod.CAP_WRITE_TRACKED, before)
         # and the researcher stays read-only through all of it

@@ -224,7 +224,25 @@ textarea, select, form input {
 .ttitle { margin: 0; font-size: 18px; font-weight: 600; }
 .pill { font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 12px; background: #e2eef0; text-decoration: none; }
 .pill.amber { background: var(--amber); color: var(--ink); }
-.pr { display: flex; flex-direction: column; gap: 2px; font-size: 14px; }
+.pr { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: baseline; font-size: 14px; }
+.stage {
+  font-size: 12px;
+  font-weight: 700;
+  padding: 2px 9px;
+  border-radius: 5px;
+  color: #fff;
+  background: #5c6670;
+  white-space: nowrap;
+}
+.stage.investigating { background: #7a5a24; }
+.stage.building { background: #2d5f9a; }
+.stage.in-review { background: #5a4b8a; }
+.stage.merge-ready { background: var(--accent); }
+.stage.done { background: #dfe5df; color: #2b3a32; }
+.entry { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 2px 14px; font-size: 14px; line-height: 1.5; }
+.entry .more { white-space: pre-wrap; }
+.helpers summary { cursor: pointer; font-size: 14px; }
+.helpers[open] { display: flex; flex-direction: column; gap: 6px; }
 .confirm {
   border: 1px solid #d9a99d;
   background: var(--danger-soft);
@@ -252,4 +270,5 @@ textarea, select, form input {
   main { padding: 20px 16px 48px; }
   .md { padding: 20px 16px; }
   .qtree { border-radius: 0 0 10px 10px; border-left: none; border-right: none; }
+  .entry { grid-template-columns: minmax(0, 1fr); }
 }

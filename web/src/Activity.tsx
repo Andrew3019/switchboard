@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { PR, RepoState, State, Task, TaskPR, ago, enc, post, safeUrl, span, taskName } from "./api";
+import { Entry, PR, RepoState, Stage, State, Task, TaskPR, ago, enc, getJSON, post, safeUrl, span, taskName } from "./api";
 import { TreeList } from "./Tree";
 import { MessageBox } from "./Agent";
 import { LinkItem } from "./NeedsYou";
@@ -22,14 +22,84 @@ const ACTIVITY = {
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
+function StageTag({ stage }: { stage: Stage | null | undefined }) {
+  return stage ? <span className={`stage ${stage.toLowerCase().replace(" ", "-")}`}>{stage}</span> : null;
+}
+
+const setWhen = (now: number, at: number | null | undefined, assumed: boolean | undefined) =>
+  assumed ? "stage assumed" : at ? `set ${ago(now, at)}` : null;
+
+function EntryLine({ x, now, several }: { x: Entry; now: number; several: boolean }) {
+  return (
+    <div className="entry">
+      <span className="small muted" title={new Date(x.at * 1000).toLocaleString()}>{ago(now, x.at)}</span>
+      <div className="wrap">
+        {x.named && <span className="mono">{x.agent}: </span>}
+        {x.kind === "question" && "Asked you: "}
+        {x.text || "Stage changed"} <StageTag stage={x.stage} />
+        {several && x.pr && <span className="small muted"> {x.pr.title || x.pr.url}</span>}
+        {x.answer && <div className="muted">You answered: {x.answer}</div>}
+        {x.more && <div className="more muted">{x.more}</div>}
+      </div>
+    </div>
+  );
+}
+
+function Timeline({ repo, task, now }: { repo: string; task: Task; now: number }) {
+  const [all, setAll] = useState(false);
+  const [entries, setEntries] = useState<Entry[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const newest = task.timeline[0]?.id;
+  useEffect(() => {
+    if (!all) return;
+    getJSON<{ entries: Entry[] }>(`/api/task/${enc(repo)}/${enc(task.id)}/timeline`).then(
+      (r) => {
+        setEntries(r.entries);
+        setError(null);
+      },
+      (e) => setError(e.message),
+    );
+  }, [all, repo, task.id, task.entries, task.helper_reports, newest]);
+  if (task.entries + task.helper_reports === 0) return null;
+  const several = task.prs.length > 1;
+  const line = (x: Entry) => <EntryLine key={`${x.id}-${x.text}`} x={x} now={now} several={several} />;
+  const own = all && entries ? entries.filter((x) => !x.helper) : task.timeline;
+  const helpers = all && entries ? entries.filter((x) => x.helper) : [];
+  const more = task.entries > task.timeline.length || task.helper_reports > 0;
+  return (
+    <div className="field">
+      <div className="lbl">Timeline</div>
+      {own.map(line)}
+      {helpers.length > 0 && (
+        <details className="helpers">
+          <summary>{plural(helpers.length, "helper report")}</summary>
+          {helpers.map(line)}
+        </details>
+      )}
+      {error && <div className="err-msg">{error}</div>}
+      {more && (
+        <div>
+          <button className="btn small-btn" aria-expanded={all} onClick={() => setAll(!all)}>
+            {all
+              ? "Show the newest"
+              : `Show all ${task.entries}${task.helper_reports ? `, with ${plural(task.helper_reports, "helper report")}` : ""}`}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function PrLine({ p, now }: { p: TaskPR; now: number }) {
   const parts =
     p.state === "open"
-      ? [p.draft ? "draft" : "open", p.review, p.checks, p.waiting_merge && "waiting on your merge"]
-      : [p.ended_at ? `${p.state} ${ago(now, p.ended_at)}` : p.state];
+      ? [p.draft ? "draft" : "open", p.review, p.checks, p.waiting_merge && "waiting on your merge",
+         p.no_summary && "no summary yet", p.stage && setWhen(now, p.stage_at, p.stage_assumed)]
+      : [p.state === "closed" ? "Closed, not merged" : p.state, p.ended_at && ago(now, p.ended_at)];
   if (p.unchecked) parts.push("not checked: GitHub did not answer");
   return (
     <div className="pr">
+      <StageTag stage={p.stage} />
       <a href={safeUrl(p.url) || "#"} target="_blank" rel="noopener noreferrer" className="strong">
         {p.title || p.url}
       </a>
@@ -185,13 +255,18 @@ function TaskCard({ repo, task, now }: { repo: RepoState; task: Task; now: numbe
     <article className="card task" id={anchor}>
       <div className="row baseline">
         <h3 className="ttitle">{taskName(task)}</h3>
+        <StageTag stage={task.stage?.stage} />
         {task.activity === "needs you" ? (
           <a href="#/needs" className="pill amber">Needs you</a>
         ) : (
           <span className="pill" style={{ color: pill.color }}>{pill.text}</span>
         )}
         <span className="small muted">
-          {task.finished ? `finished ${ago(now, task.finished_at)}` : `started ${span(now - task.created_at)} ago`}
+          {[
+            task.stage?.stage && setWhen(now, task.stage.at, task.stage.assumed),
+            ...(task.stage?.counts ?? []).map((c) => `${c.n} ${c.stage.toLowerCase()}`),
+            task.finished ? `finished ${ago(now, task.finished_at)}` : `started ${span(now - task.created_at)} ago`,
+          ].filter(Boolean).join(", ")}
         </span>
       </div>
       {task.questions.filter((q) => q.target === "human").map((q) => (
@@ -227,14 +302,7 @@ function TaskCard({ repo, task, now }: { repo: RepoState; task: Task; now: numbe
           </div>
         </div>
       )}
-      {task.latest_report && (
-        <div className="field">
-          <div className="lbl">Latest report</div>
-          <p className="prose small-prose">
-            <span className="mono">{task.latest_report.agent}</span>: {task.latest_report.text}
-          </p>
-        </div>
-      )}
+      <Timeline repo={repo.id} task={task} now={now} />
       <details className="agents">
         <summary>
           {plural(task.nodes.length, "agent")}{closed ? `, ${closed} closed` : ""}
@@ -344,6 +412,7 @@ function RepoTasks({ repo, now, at }: { repo: RepoState; now: number; at: string
       {repo.error && <div className="err-msg">Cannot read this repo's store: {repo.error}</div>}
       {repo.status_error && <div className="err-msg">sb status failed here: {repo.status_error}</div>}
       {repo.pr_error && <div className="err-msg">Pull requests were not checked: {repo.pr_error}</div>}
+      {(repo.comment_errors ?? []).map((e) => <div key={e} className="err-msg">{e}</div>)}
       {open.map((t) => <TaskCard key={t.id} repo={repo} task={t} now={now} />)}
       {repo.no_task.length > 0 && (
         <div className="card side-card">

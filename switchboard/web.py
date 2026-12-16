@@ -27,7 +27,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Optional
 
-from . import codex, collector, config, output, store, tasks, usage, validate
+from . import codex, collector, config, output, stages, store, tasks, usage, validate
 
 HOST = "127.0.0.1"
 COOKIE = "sbweb"
@@ -40,6 +40,7 @@ CLOSE_TIMEOUT = 600
 SYNC_TIMEOUT = 180
 TRANSCRIPT_LINES = 200
 MAX_BODY = 200_000
+ENTRIES_SHOWN = 3
 HUMAN = "human"
 CHECKOUT = Path(__file__).resolve().parent.parent
 SB = CHECKOUT / "bin" / "sb"
@@ -323,7 +324,10 @@ def _read_repo(repo: Repo, cache: Cache) -> dict:
                    "branch": m["branch"], "about": m["about"], "question": None,
                    "done": None, "closed": True}
                   for m in t["agents"] if m["deleted"]]
+        own = [x for x in t["timeline"] if not x["helper"]]
         shown.append({**{k: v for k, v in t.items() if k != "agents"},
+                      "timeline": own[:ENTRIES_SHOWN], "entries": len(own),
+                      "helper_reports": len(t["timeline"]) - len(own),
                       "nodes": nodes,
                       "roots": [n for n in rows if n in running
                                 and rows[n]["parent"] not in running]})
@@ -342,6 +346,7 @@ def _read_repo(repo: Repo, cache: Cache) -> dict:
         "id": repo.id, "name": repo.checkout.name, "checkout": str(repo.checkout),
         "status_error": cache.status_error.get(repo.id),
         "pr_error": cache.pr_error.get(repo.id),
+        "comment_errors": synced.get("comments", []),
         "tasks": shown,
         "no_task": [p for p in synced.get("no_task", []) if p["url"] not in settled],
         "questions": [q for q in questions if q["target"] == HUMAN],
@@ -362,6 +367,19 @@ def state(cache: Cache) -> dict:
                           "checkout": str(repo.checkout), "error": str(e), "tasks": [],
                           "no_task": [], "questions": [], "between": [], "stuck": [], "prs": []})
     return {"now": int(time.time()), "repos": repos}
+
+
+def timeline(repo: Repo, key: str) -> tuple[int, dict]:
+    """Every entry of one task, for "Show all"."""
+    db = store.connect(path=repo.db_path, readonly=True)
+    try:
+        if not stages.ready(db):
+            return 404, {"error": "this repo's store has no timeline yet"}
+        return 200, {"entries": stages.History(db).timeline(tasks.resolve(db, key)["id"])}
+    except KeyError as e:
+        return 404, {"error": str(e)}
+    finally:
+        db.close()
 
 
 def _md_roots(repo: Repo) -> list[Path]:
@@ -533,6 +551,11 @@ class Handler(BaseHTTPRequestHandler):
             repo, name = self._repo(parts[2]), self._name(parts[3])
             if repo and name:
                 self._json(*transcript(repo, name))
+            return
+        if len(parts) == 5 and parts[:2] == ["api", "task"] and parts[4] == "timeline":
+            repo = self._repo(parts[2])
+            if repo:
+                self._json(*timeline(repo, parts[3]))
             return
         if url.path.startswith("/api/"):
             return self._json(404, {"error": "no such call"})

@@ -50,8 +50,10 @@ from . import config
 from . import guidance
 from . import output
 from . import plugins as plugins_mod
+from . import pr_comment
 from . import presets as presets_mod
 from . import roles as roles_mod
+from . import stages
 from . import store
 from . import sweep as sweep_mod
 from . import tasks
@@ -940,6 +942,9 @@ class Broker:
         # and `done`'s return value is already the live-children list — which after a
         # promote is EMPTY, since the whole point is that nothing is left underneath.
         self.promoted: list[str] = []
+        # Where the last command's `--stage` landed, and what to tell its caller about it.
+        self.landing = stages.Landing()
+        self._unsummarised: list[str] = []
         # What the last `restore` did to that agent's capability set: it comes back on its
         # STORED SEED and any grants it held are gone (§2.1). Same shape and reason as the
         # two above — the operator has to be told, because a narrowing nobody can see is
@@ -5541,9 +5546,13 @@ class Broker:
         is_top: bool = False,           # `sb start` only — see `_top`
         about: Optional[str] = None,    # `--about`: the job in one line, for `sb web`
         join_task: Optional[str] = None,    # `--task`: the task to join, else a new one
+        stage: Optional[str] = None,        # `--stage`: where the CALLER's work is now
+        prs: Sequence[str] = (),            # `--pr`: which pull requests that stage is for
+        needs_stage: bool = False,          # refuse a main agent that gave none
     ) -> str:
         me = me or self.whoami()
         self.require_capability(me, CAP_SPAWN)
+        self.landing = self._plan_stage(me, stage, prs, "spawn" if needs_stage else None)
         # THE MEMORY GATE, before anything is created — a refusal here leaves no pane, no
         # worktree and no row behind (`capacity`). A top is a human's `sb start`; not gated.
         if not is_top:
@@ -5860,7 +5869,7 @@ class Broker:
                         isolation=isolation, with_=list(with_) or None,
                         custom_prompt=bool(as_prompt), task=task,
                         handoff=handoff or None,
-                        awaiting_task=bool(awaiting_task),
+                        awaiting_task=bool(awaiting_task), stages=True,
                         session_id=agent.session_id or None)
         if task_id:
             tasks.joined(self.db, name)
@@ -5931,6 +5940,7 @@ class Broker:
                     f"it did or did not: a second agent on the same work costs as much as "
                     f"none"
                 )
+                self._save_spawn_stage(me, name)
                 return name
             # Nothing to show for it: not running, nothing reported. A started agent with
             # no task is not a success, so it is not recorded as one.
@@ -5943,7 +5953,36 @@ class Broker:
                             role=role, pane_id=agent.pane_id or pane, error=str(e))
             raise TaskUndelivered(name, e) from None
         self._capture_session_id(name, cwd=str(where), task=task, since=sent)
+        self._save_spawn_stage(me, name)
         return name
+
+    # -- stages ------------------------------------------------------------
+
+    def _plan_stage(self, me: str, stage: Optional[str], prs: Sequence[str],
+                    must: Optional[str]) -> stages.Landing:
+        """What this command's `--stage` will set. Refuses before anything is written."""
+        return stages.plan(self.db, me, stage=stage, prs=prs, cwd=self.repo, must=must)
+
+    def _save_spawn_stage(self, me: str, child: str) -> None:
+        """Save the stage named with a spawn, once the child has started."""
+        if self.landing.stage:
+            with store.mutation(self.db):
+                store.log_event(self.db, kind=stages.SPAWNED, agent=me, commit=False,
+                                task_id=tasks.of_agent(self.db, me), spawned=child,
+                                **stages.save(self.db, self.landing))
+            self._post_comments(self.landing.prs)
+
+    def _post_comments(self, urls: Sequence[str]) -> None:
+        """Bring pull request comments up to date. What could not be done joins the notes."""
+        self.landing.notes += pr_comment.push(self.db, urls, self.repo)
+
+    def update(self, text: str, *, more: Optional[str] = None, stage: Optional[str] = None,
+               prs: Sequence[str] = (), me: Optional[str] = None) -> stages.Landing:
+        """`sb update`: one entry on the timeline. Nobody is told and nothing waits."""
+        self.landing = stages.update(self.db, me or self.whoami(), text, more=more,
+                                     stage=stage, prs=prs, cwd=self.repo)
+        self._post_comments(self.landing.prs)
+        return self.landing
 
     # -- the return path: folding a finished child's branch back in ------
 
@@ -6814,7 +6853,8 @@ class Broker:
         return False
 
     def done(self, summary: str, *, me: Optional[str] = None,
-             preserve_children: bool = False) -> list[str]:
+             preserve_children: bool = False, stage: Optional[str] = None,
+             prs: Sequence[str] = ()) -> list[str]:
         """Report finished. The summary goes to the parent, if there is one.
 
         A ROOT agent has no parent and the human has no mailbox, so its summary is not
@@ -6950,6 +6990,7 @@ class Broker:
         if me == HUMAN:
             raise ValueError("`sb done` is for agents")
         a = store.get_agent(self.db, me)
+        self.landing = self._plan_stage(me, stage, prs, "report")
         self.promoted = []
         repeat = self._reported_done_and_stayed_there(me)
         # THE RESTORE REPLAY (#148), and it is a SECOND question, not a widening of the
@@ -6999,6 +7040,8 @@ class Broker:
         if repeat or replay:
             self.done_repeat = repeat
             self.done_replay = replay
+            if repeat:
+                self._post_comments(self.landing.prs)
             return self.live_descendants(me)
         # THE `done` BOUNDARY OF THE SIDE-EFFECT CLASS (E4). After the report is recorded
         # and mailed, never before and never instead: this flags, and a flag that could
@@ -7048,6 +7091,7 @@ class Broker:
             handed = (f" — handed up to you: {', '.join(self.promoted)}"
                       if self.promoted else "")
             self._surface(me, f"done — {summary}{handed}")
+        self._post_comments([*self.landing.prs, *self._unsummarised])
         return still_working
 
     def _refuse_top_promote(self, me: str) -> None:
@@ -7090,6 +7134,8 @@ class Broker:
         store.promote_children(self.db, promoter=me, new_parent=parent, commit=False)
         store.log_event(self.db, kind="promote", agent=me, children=",".join(moved),
                         to=parent or "", commit=False)
+        if stages.ready(self.db):
+            stages.stepped_out(self.db, me, moved)
         return moved
 
     def _promote_signals(self, me: str, parent: Optional[str], moved: Sequence[str], *,
@@ -7164,11 +7210,13 @@ class Broker:
             store.log_event(self.db, kind="done_replayed", agent=me,
                             summary=summary[:EVENT_CLIP], commit=commit)
             return
+        landed = stages.save(self.db, self.landing)
         if repeat:
             store.set_state(self.db, me, "done", commit=commit)
             store.log_event(self.db, kind="done_repeated", agent=me,
-                            summary=summary[:EVENT_CLIP], commit=commit)
+                            summary=summary[:EVENT_CLIP], commit=commit, **landed)
             return
+        self._unsummarised = stages.finished(self.db, me)
         if parent:
             store.put_message(self.db, from_agent=me, to_agent=parent, kind="done",
                               body=f"[done] {summary}{self._promote_clause(me, promoted)}",
@@ -7187,7 +7235,7 @@ class Broker:
                         # and the session id that locates the transcript behind it.
                         text=summary, session_id=_column(store.get_agent(self.db, me),
                                                          "session_id"),
-                        commit=commit)
+                        commit=commit, **landed)
 
     def _burst_possible(self, parent: str) -> bool:
         """Could this parent be about to hear from a sibling too?
@@ -7215,8 +7263,8 @@ class Broker:
                    for c in store.children_of(self.db, parent))
         return live or self._holdback_open(parent)
 
-    def self_close(self, summary: Optional[str] = None, *,
-                   me: Optional[str] = None) -> dict:
+    def self_close(self, summary: Optional[str] = None, *, me: Optional[str] = None,
+                   stage: Optional[str] = None, prs: Sequence[str] = ()) -> dict:
         """Close the caller's OWN pane, from any state. The one close an agent runs on itself.
 
         `sb cleanup` refuses `me` outright — "an agent cannot close its own pane" — because
@@ -7273,6 +7321,8 @@ class Broker:
         a = store.get_agent(self.db, me)
         if a is None:
             raise ValueError(f"no such agent: {me}")
+        self.landing = self._plan_stage(me, stage if summary is not None else None, prs,
+                                        "report" if summary is not None else None)
         live = self.live_descendants(me)
         if live:
             raise ValueError(
@@ -7351,6 +7401,8 @@ class Broker:
         self._drop_questions(me, by=me)
         store.log_event(self.db, kind="self_closed", agent=me, reported=reported,
                         summary=(summary[:EVENT_CLIP] if summary else None))
+        if summary is not None:
+            self._post_comments([*self.landing.prs, *self._unsummarised])
         # NOT `_close_empty_spaces`: the caller is standing in its own workspace, which that
         # helper skips by design (you cannot delete the checkout you are running in). The
         # space is reclaimed later by a parent's `sb cleanup` or the sweep, as it always is.
@@ -7385,7 +7437,8 @@ class Broker:
     # -- questions --------------------------------------------------------
 
     def ask(self, target: str, body: str, *, parts: Optional[dict] = None,
-            me: Optional[str] = None, task: Optional[str] = None) -> dict:
+            me: Optional[str] = None, task: Optional[str] = None,
+            stage: Optional[str] = None, prs: Sequence[str] = ()) -> dict:
         """Record a durable Question and return. -> `{"id", "asker", "target"}`.
 
         THE VERB THAT REPLACED `sb block`. The fault of block was never the stopping —
@@ -7446,18 +7499,21 @@ class Broker:
             # cap. Idempotent on the literal-`human` path (already reason-checked in the CLI).
             body = validate.reason(body, "question")
             validate.human_question(parts)
+        self.landing = self._plan_stage(me, stage, prs, "report" if who == HUMAN else None)
         if tasks.chooses(self.db, me):
             tid = tasks.resolve(self.db, task)["id"] if task else None
         else:
             tid = tasks.ensure(self.db, me)
             if task and tasks.resolve(self.db, task)["id"] != tid:
                 tasks.require_choice(self.db, me, "ask about another task")
-        qid = store.create_question(self.db, asker=me, target=who, body=body,
-                                    target_literal=target, parts=parts, task_id=tid)
-        if tid:
-            tasks.reopen(self.db, tid)
-        store.log_event(self.db, kind="question_asked", agent=me, question=qid, task_id=tid,
-                        target=who, why=body[:EVENT_CLIP], text=body)
+        with store.mutation(self.db):
+            qid = store.create_question(self.db, asker=me, target=who, body=body, commit=False,
+                                        target_literal=target, parts=parts, task_id=tid)
+            if tid:
+                tasks.reopen(self.db, tid, commit=False)
+            store.log_event(self.db, kind="question_asked", agent=me, question=qid, task_id=tid,
+                            target=who, why=body[:EVENT_CLIP], text=body, commit=False,
+                            **stages.save(self.db, self.landing))
         if who == HUMAN:
             # The same surfacing `block` used, and nothing else: a dismissed notification
             # loses nothing, because the open row is what both readouts are driven from.
@@ -7471,6 +7527,7 @@ class Broker:
             store.put_message(self.db, from_agent=me, to_agent=who, kind="tell",
                               body=self._question_line(qid, body))
             self._ring(who, f"{self.tag_for(me, who)} {self._say('notify.mail')}", mode=NORMAL)
+        self._post_comments(self.landing.prs)
         return {"id": qid, "asker": me, "target": who}
 
     def _question_line(self, qid: int, body: str) -> str:
