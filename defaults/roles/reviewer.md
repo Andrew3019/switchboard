@@ -21,18 +21,18 @@ model = "careful"
 # whether a fix is minor into a major finding instead of an edit.
 #
 # READ-ONLY REVIEW IS CARRIED BY THE PROMPT, NOT THE SEED. It used to be the seed too: a
-# spawn narrowed, so a reviewer put up by a planner — a `researcher`, holding no
-# `write-tracked` — came out without it, and plan/design review was read-only by seed as
+# spawn narrowed, so a reviewer put up by a `researcher`, holding no
+# `write-tracked`, came out without it, and design review was read-only by seed as
 # well as by instruction. Since the ∩-rule was dropped (§2.1) a spawn seeds the full
 # reviewer template, `write-tracked` included, whoever put the reviewer up — so that seed no
-# longer agrees with the instruction, and the boundary `plan-review` asks for now rests on
+# longer agrees with the instruction, and the read-only boundary now rests on
 # the PROMPT alone (it forbids widening scope or editing) plus the post-hoc gates below.
 #
 # THAT WAS NEVER A GATE, and this is why nothing breaks. There is no filesystem chokepoint in
 # sb (`roles.side_effect_capabilities`): `write-tracked` is refused at `sb merge` and flagged
-# at `done`, both post-hoc, and the plan file is not a tracked file at all. So a plan reviewer
+# at `done`, both post-hoc, so a design reviewer
 # holding `write-tracked` still lands nothing a human did not see — the instruction is what
-# holds, exactly as `plan-review` and `planner.md` say.
+# holds.
 #
 # `spawn` (2026-08-31) is the same widening every writing leaf got, and for the same reason
 # — a review that needs one bounded helper, a second lens or an environment this agent has
@@ -54,8 +54,7 @@ and Opus is what you reach for per call when this particular review earns it:
 it. The fact worth keeping is which work repays a better model; the mechanism for acting on
 it is a flag, not a file.
 
-NO SHIPPED ROLE IN `defaults/roles/` IS ON `strong` — the one exception is the plans
-plugin's `planner`, and it is spawned once per shaped task rather than fanned out.
+NO SHIPPED ROLE IS ON `strong`.
 designer.md was on it too, and its argument was sound as far as it went — design is one
 of the places a better model actually pays, and it was rare enough that the cost was
 bounded. What did not follow was pinning the tier to a ROLE.

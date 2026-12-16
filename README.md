@@ -76,8 +76,8 @@ by typing into the pane, and the agent clears its own block and carries on.
 
 That is the core agent-facing vocabulary: `delegate`, `tell`, `inbox`, `done`, `block`,
 `status` — with `waiting`, `merge`, `grant`, `cleanup`, `restore` and `presets` beside it
-as the tree grew, and `plugin` for the installed ones (plan and PR tracking, bug
-reporting). The operator's own — `board`, `workspace`, `inspect`, `log`, `doctor`, `start`
+as the tree grew, and `plugin` for the installed ones (bug reporting,
+suggestions). The operator's own — `board`, `workspace`, `inspect`, `log`, `doctor`, `start`
 — is a separate set. `sb board` is gated, not merely undocumented: it checks who is
 calling and refuses an agent, because a screen made for a person is not a place an agent
 should be reading its own state from.

@@ -2183,8 +2183,7 @@ class BrokerTest(unittest.TestCase):
             args = argparse.Namespace(
                 cmd="delegate", task="do the thing", role="worker", as_prompt=None,
                 with_=[], name="levels", workspace=None, isolation="shared", model=None,
-                handoff=None, assign_step=None, own_plan=None, steal=False,
-                about=None, json=False, full=full)
+                handoff=None, about=None, json=False, full=full)
             buf = io.StringIO()
             with mock.patch.object(self.b, "whoami", return_value="orch"), \
                     mock.patch.object(self.b, "delegate", side_effect=fake_delegate), \
@@ -2836,7 +2835,7 @@ class BrokerTest(unittest.TestCase):
         Since wave 4 the row does not leave that list altogether, and the difference is
         what it is on the list FOR. The mail claim is gone — that is this test's subject
         and is unchanged — and what remains is the one per-agent item §9 asks for ("Agent
-        <x> is not restorable — <n> Steps/Questions held"), which reports the backlog as a
+        <x> is not restorable — <n> messages held"), which reports the backlog as a
         count on one line instead of as a queue entry per message. One line per dead agent
         that goes away when the row is closed is not the queue the incident was about.
         """
@@ -2861,7 +2860,7 @@ class BrokerTest(unittest.TestCase):
         # agent who cannot come back was holding nothing. The item counts `held`.
         self.assertEqual(a.unread, 0)
         self.assertEqual(a.held, 1)
-        self.assertIn("is not restorable — 1 Steps/Questions held",
+        self.assertIn("is not restorable — 1 messages held",
                       "\n".join(status._attention(
                           status.collect(self.db, self.h))))
 
@@ -3208,34 +3207,6 @@ class BrokerTest(unittest.TestCase):
         self.assertEqual(self.b.cleanup(["kid"], me="orch"), [])
         self.assertEqual(self.b.cleanup(["kid"], me="orch", force=True), ["kid"])
         self.assertEqual(store.get_question(self.db, q)["state"], store.Q_WITHDRAWN)
-
-    def test_a_finished_agent_owning_an_incomplete_step_is_not_swept(self):
-        """#331: owning an incomplete Step holds an agent back; once it completes, the
-        agent is cleanable again. Reached through the real plans `derive` seam."""
-        from switchboard import obligations
-        plugin = Path(__file__).resolve().parent.parent / "defaults" / "plugins" / "plans"
-        state = self.repo / "plans-state"
-        state.mkdir()
-        _mod, hook = obligations._load("plans", plugin)
-        self.enterContext(mock.patch.object(
-            obligations, "hooks", lambda repo: [("plans", hook, state)]))
-
-        def plans(progress):
-            step = {"id": "step-1", "name": "Implement", "kind": "implement",
-                    "owner": "kid", "progress": progress, "deps": []}
-            (state / "plans.json").write_text(json.dumps({"plans": [
-                {"id": "p-1", "title": "a job", "steps": [step],
-                 "change": {"path": "direct", "pr": None, "landing": None}}]}))
-
-        store.create_agent(self.db, name="orch", role="lead")
-        store.create_agent(self.db, name="kid", role="worker", parent="orch",
-                           pane_id="w1:p1", session_id="s-kid")
-        store.set_state(self.db, "kid", "done")
-        self.h.states_by_name = {"kid": "idle"}
-        plans("open")
-        self.assertEqual(self.b.cleanup(me="orch"), [])
-        plans("done")
-        self.assertEqual(self.b.cleanup(me="orch"), ["kid"])
 
     def test_cleanup_never_closes_an_agent_with_unread_mail(self):
         store.create_agent(self.db, name="orch", role="lead")

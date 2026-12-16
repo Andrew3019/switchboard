@@ -1173,26 +1173,21 @@ class UnhookedTurnRepairTest(unittest.TestCase):
 
 
 class OneEventLogTest(StoreTest):
-    """v2 §13: one append-only log; Agent, Task, Plan and Step history are views of it."""
+    """v2 §13: one append-only log; Agent and Task history are views of it."""
 
     def test_every_history_is_a_filter_over_the_same_rows(self):
-        """"Task, Plan, Step and Agent history are different filtered views of this one
-        event history, never independently maintained logs." So one row about an agent, a
-        Task, a Plan and a Step is found by each view, and each view finds nothing else."""
+        """Task and Agent history are filtered views of one event log, never logs of their
+        own. So one row about an agent and a Task is found by each view."""
         store.log_event(self.db, kind="other", agent="w2")
-        mid = store.log_event(self.db, kind="plan", agent="w1", task_id="t-1",
-                              plan_id="p-1", step_id="step-2", action="tick")
-        store.log_event(self.db, kind="plan", plan_id="p-1", step_id="step-3")
-        store.log_event(self.db, kind="plan", plan_id="p-2")
+        mid = store.log_event(self.db, kind="work", agent="w1", task_id="t-1")
+        store.log_event(self.db, kind="work", task_id="t-2")
         ids = lambda **kw: [r["id"] for r in store.history(self.db, **kw)]
         self.assertIn(mid, ids(agent="w1"))
         self.assertEqual(ids(task_id="t-1"), [mid])
-        self.assertEqual(ids(plan_id="p-1", step_id="step-2"), [mid])
-        self.assertEqual(len(ids(plan_id="p-1")), 2)
-        self.assertEqual(ids(plan_id="p-1", kinds=("other",)), [])
-        self.assertEqual(len(ids()), 4)
+        self.assertEqual(ids(task_id="t-1", kinds=("other",)), [])
+        self.assertEqual(len(ids()), 3)
         # `recent_events` is the same log's tail, newest first — not a second reader.
-        self.assertEqual([r["id"] for r in store.recent_events(self.db, limit=4)],
+        self.assertEqual([r["id"] for r in store.recent_events(self.db, limit=3)],
                          ids()[::-1])
 
     def test_a_tell_is_logged_whole_with_its_reply_mode(self):
@@ -1212,10 +1207,10 @@ class OneEventLogTest(StoreTest):
         """"Keep structured history locally and retain it indefinitely for now." A schema
         rebuild used to drop the event log along with current state."""
         store.create_agent(self.db, name="w1", role="worker")
-        eid = store.log_event(self.db, kind="plan", agent="w1", plan_id="p-1", detail="made")
+        eid = store.log_event(self.db, kind="work", agent="w1", task_id="t-1", detail="made")
         store._reset(self.db, force=True)
         self.assertIsNone(store.get_agent(self.db, "w1"))
-        [row] = store.history(self.db, plan_id="p-1")
+        [row] = store.history(self.db, task_id="t-1")
         self.assertEqual((row["id"], row["agent"], json.loads(row["payload"])["detail"]),
                          (eid, "w1", "made"))
 

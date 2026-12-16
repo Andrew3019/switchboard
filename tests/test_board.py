@@ -1030,6 +1030,12 @@ def board_lines(state_dir, workspace, rows):
     return [f"{workspace}: {len(rows)} rows"]
 """
 
+SECTION_PY = """
+SECTION = "DRAWN"
+def board_lines(state_dir, workspace, rows):
+    return [(f"{workspace} has {len(rows)}", workspace)]
+"""
+
 MARK_PY = """
 import os
 open(os.environ["PR8_MARK"], "a").write("imported\\n")
@@ -1072,8 +1078,8 @@ def tearDownModule() -> None:
 
     The per-class cleanups below cover the classes that reach for a plugin ON PURPOSE.
     This covers the ones that do not: several of the window and layout sweeps call
-    `board.layout` against THIS repo, which ships `plans` enabled, so drawing a frame
-    imports it. Under `pytest -n auto` a worker interleaves files, and what is left in
+    `board.layout` against THIS repo, so drawing a frame imports whatever drawing plugin
+    it has enabled. Under `pytest -n auto` a worker interleaves files, and what is left in
     `sys.modules` here is what `tests/test_plugins.py` finds when it asserts nobody
     imported a plugin.
     """
@@ -1090,7 +1096,7 @@ def a_plugin_repo(tmp: Path, *, enabled: str, plugins: dict) -> Path:
 
     `enabled` APPENDS to the shipped `defaults/plugins.toml`, so a test that asserts an
     exact set of asked plugins has to start its list with `"!reset"` — otherwise whatever
-    ships enabled and ships a `board.py` (today `plans`) is legitimately asked too, and
+    ships enabled and ships a `board.py` is legitimately asked too, and
     the assertion is about the shipped defaults rather than about the seam.
     """
     repo = tmp / "repo"
@@ -1139,7 +1145,7 @@ class PluginSeamTest(unittest.TestCase):
         self.assertFalse(self.mark.exists())
 
     def test_an_enabled_plugin_that_draws_is_asked_for_each_worktree_group(self):
-        """The seam itself, and nothing about plans: board.py knows only that something
+        """The seam itself: board.py knows only that something
         was enabled and had lines for a group."""
         repo = a_plugin_repo(self.tmp, enabled='["!reset", "drawer"]', plugins={"drawer": {}})
         hooks = board.board_hooks(repo)
@@ -1276,489 +1282,88 @@ class SeamOffIsTodaysBoardTest(unittest.TestCase):
             self.assertEqual([o for _, o in rich_off], [o for _, o in rich_none])
 
 
-class PlanBlockTest(unittest.TestCase):
-    """The plans plugin, drawn as its own section, in both renderers.
-
-    The end of the wire and the only test here that knows what a plan is. It runs the
-    SHIPPED plugin against a real store on disk, so what it pins is the whole path: the
-    board finds `defaults/plugins/plans/board.py`, reads the `SECTION` on it, hands it the
-    rows of each group, and draws the header and flowchart it gets back under one heading.
-    """
+class SectionTest(unittest.TestCase):
+    """A plugin that names a `SECTION`, drawn as its own section, in both renderers."""
 
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp, True)
+        patch = mock.patch.dict(os.environ, {"PR8_MARK": str(self.tmp / "imported")})
+        patch.start()
+        self.addCleanup(patch.stop)
         forget_plugins()
         self.addCleanup(forget_plugins)
-        self.repo = self.tmp / "repo"
-        (self.repo / ".git").mkdir(parents=True)
-        (self.repo / ".switchboard").mkdir()
-        (self.repo / ".switchboard" / "plugins.toml").write_text('enabled = ["plans"]\n')
-        self.state = self.repo / ".git" / "agentflow" / "plugins" / "plans"
-        self.state.mkdir(parents=True)
-
-    def write(self, *plans):
-        """The store as it is on disk: one file per plan, and the counters beside them."""
-        for plan in plans:
-            (self.state / f"{plan['id']}.json").write_text(json.dumps(plan))
-        (self.state / "_meta.json").write_text(json.dumps(
-            {"format": 2, "next_plan": 9, "next_step": 9}))
-
-    def plan(self, pid, workspace, title, steps, checkout=None, display=None):
-        """One plan on disk. `display` defaults to the title, which is what a plan made
-        through `create` has — the board draws it INSTEAD of the title, and a plan with
-        none is incomplete and drawn red, which is its own test below."""
-        return {"id": pid, "title": title, "display": title if display is None else display,
-                "workspace": workspace,
-                "checkout": str(self.repo if checkout is None else checkout),
-                "created_at": 0, "created_by": "lead", "changelog": [], "notes": [],
-                "steps": steps}
+        self.repo = a_plugin_repo(self.tmp, enabled='["!reset", "drawer"]',
+                                  plugins={"drawer": {"hook": SECTION_PY}})
 
     def hooks(self):
-        h = board.board_hooks(self.repo)
-        self.assertEqual([n for n, _, _, _ in h], ["plans"], "the shipped plans plugin")
-        return mock.patch.object(board, "board_hooks", return_value=h)
+        return mock.patch.object(board, "board_hooks",
+                                 return_value=board.board_hooks(self.repo))
 
-    def test_plans_are_a_section_under_the_tree_in_both_renderers(self):
-        """WHERE the plugin's lines go, which is the whole of what `SECTION` changes.
-
-        Under the AGENTS tree and not under the worktree group they came from, with a
-        heading of its own and one blank line above it — the same shape `STATS` has. Both
-        renderers, because a section drawn in one and a hanging block in the other would
-        be two boards showing one fleet differently.
-        """
-        self.write(self.plan("p-1", "api", "guardrails",
-                             [{"id": "s-1", "name": "design", "progress": "done"},
-                              {"id": "s-2", "name": "build it", "progress": "open",
-                               "deps": ["s-1"]}]),
-                   self.plan("p-2", "web", "the other one",
-                             [{"id": "s-3", "name": "ship", "progress": "open"}]))
+    def test_a_section_is_drawn_under_the_tree_in_both_renderers(self):
+        """Under the AGENTS tree and not under the worktree group the lines came from, with
+        a heading of its own and one blank line above it."""
         rows = [agent("lead"), agent("kid", depth=1, parent="lead"),
                 agent("web-1", workspace="web")]
         s = snap(*rows)
         with self.hooks():
-            # Nothing hangs under a group any more: a section-drawing plugin is skipped
-            # there, or the same plan would be on the screen twice.
             self.assertEqual(board.group_extras(rows), [[] for _ in rows])
             sections = board.section_extras(rows)
             plain = [t for t, _ in board.layout(s, top=0, height=24, width=110, msg="")]
             rich = [str(t) for t, _ in richboard.layout(
                 s, top=0, height=24, width=110, msg="")] if HAVE_RICH else None
-        self.assertEqual([title for title, _ in sections], ["PLANS"])
-        # A section line is `(text, assoc)` now — the association the board turns into a
-        # click target and a highlight key; these assertions are about the TEXT.
-        texts = [t for t, _ in sections[0][1]]
-        # Every workspace on screen, in screen order, in ONE block.
-        self.assertIn("guardrails", texts[0])
-        self.assertIn("the other one", " ".join(texts))
+        self.assertEqual(sections, [("DRAWN", [("api has 2", "api"), ("web has 1", "web")])])
         for lines in ([plain, rich] if HAVE_RICH else [plain]):
-            # Stripped of colour and of the panel's border, so one set of assertions can
-            # ask both renderers the same question about where the section sits.
             body = [board._ANSI.sub("", x).strip(" │╭╮╰╯─") for x in lines]
-            head = next(i for i, x in enumerate(body) if x.startswith("PLANS"))
+            head = next(i for i, x in enumerate(body) if x.startswith("DRAWN"))
             self.assertEqual(body[head - 1], "", "one blank line above it")
-            # Below every agent row, which is what "after agents" means.
             self.assertGreater(head, max(i for i, x in enumerate(body)
                                          if "web-1" in x or "kid" in x))
-            self.assertIn("guardrails", body[head + 1])
-            self.assertIn("design", body[head + 2])
-            # Names and arrows, and no step ids anywhere: progress is colour now.
-            self.assertIn("→", body[head + 2])
-            self.assertNotIn("s-1", " ".join(body))
-            self.assertNotIn("s-2", " ".join(body))
+            self.assertIn("api has 2", body[head + 1])
 
-    def test_a_plan_row_points_at_its_workspaces_main_agent(self):
-        """ITEM 1. Every line of a plan is owned by a `_PlanZone` naming the plan's
-        workspace, so a click anywhere on it focuses that workspace's main agent — the one
-        whose name IS the workspace. Both renderers, since a click resolves the same either
-        way.
-
-        The zone is also FALSY (so `drawn_names` and the cursor still see no agent there,
-        exactly as they did for a plain section line) and a `_SectionZone` (so a wheel over
-        a plan scrolls the plans). Those two are the whole reason a plan row can be
-        clickable without becoming an agent row.
-        """
-        self.write(self.plan("p-1", "api", "guardrails",
-                             [{"id": "s-1", "name": "build", "display": "build",
-                               "progress": "open"}]))
+    def test_a_linked_row_points_at_its_workspaces_main_agent(self):
+        """A click anywhere on the line focuses the agent whose name IS the workspace. The
+        zone is FALSY, so the line is never counted as an agent row, and a `_SectionZone`,
+        so a wheel over it scrolls the section."""
         s = snap(agent("api"), agent("kid", depth=1, parent="api"))
         with self.hooks():
             plain = board.layout(s, top=0, height=24, width=110, msg="")
             rich = (richboard.layout(s, top=0, height=24, width=110, msg="")
                     if HAVE_RICH else None)
         for rows in ([plain, rich] if HAVE_RICH else [plain]):
-            zones = [o for _, o in rows if isinstance(o, board._PlanZone)]
-            self.assertTrue(zones, "the plan's lines carry a plan zone")
-            self.assertEqual({z.workspace for z in zones}, {"api"},
-                             "and it names the plan's workspace, the click's focus target")
+            zones = [o for _, o in rows if isinstance(o, board._LinkedZone)]
+            self.assertEqual({z.workspace for z in zones}, {"api"})
             self.assertFalse(any(bool(z) for z in zones), "falsy, like the section sentinel")
-            self.assertTrue(all(isinstance(z, board._SectionZone) for z in zones),
-                            "a section zone, so a wheel over a plan scrolls the plans")
-        # A plan row adds nobody to the set of agents the frame drew.
+            self.assertTrue(all(isinstance(z, board._SectionZone) for z in zones))
         self.assertEqual(board.drawn_names(plain), {"api", "kid"})
 
     def test_the_seam_reads_a_bare_string_as_owning_nobody(self):
-        """PLUGIN-OFF SAFETY and backward compat. A plugin that returns bare strings — every
-        one that never opted in, and the shape the board drew before this — owns nobody, and
-        only a `(text, workspace)` pair points a line at an agent. A malformed pair keeps its
-        text and drops its association; a non-string, non-pair item is dropped as before; and
-        an embedded newline splits into two lines that share the one association.
-        """
+        """Only a `(text, workspace)` pair points a line at an agent. A malformed pair keeps
+        its text and drops its association; a non-string, non-pair item is dropped; and an
+        embedded newline splits into two lines that share the one association."""
         def hook(state, ws, group):
             return ["plain", ("owned", "api"), ("bad", 5), 7, ("multi\nline", "web")]
         self.assertEqual(
-            board._hook_lines_owned(hook, self.state, "api", []),
+            board._hook_lines_owned(hook, self.tmp, "api", []),
             [("plain", None), ("owned", "api"), ("bad", None),
              ("multi", "web"), ("line", "web")])
-        # And `_section_owner` turns exactly the associated ones into plan zones.
         self.assertIs(board._section_owner(None), board.SECTION_ZONE)
         self.assertEqual(board._section_owner("api").workspace, "api")
 
-    def test_a_single_pr_number_rides_on_the_open_pr_and_merge_steps(self):
-        """ITEM 2, best effort and visual. Where the change record carries one PR number the
-        open-PR and merge steps show it in their board label; no other step is touched, and a
-        record with no number draws the labels exactly as it did before the number existed.
-        """
-        # Def-based skeleton steps, so the anchor and the label are the SHIPPED library's own
-        # — the real path a direct-change record takes — rather than hand-set on the step.
-        steps = [{"id": "s-1", "name": "implementation", "display": "build",
-                  "progress": "done"},
-                 {"id": "s-2", "def": "create-pr", "progress": "open", "deps": ["s-1"]},
-                 {"id": "s-3", "def": "merge", "progress": "open", "deps": ["s-2"]}]
-        p = self.plan("p-1", "api", "ship it", steps)
-        p["change"] = {"path": "direct", "pr": {"number": 123, "head": "abc"}}
-        self.write(p)
-        with self.hooks():
-            chart = board._ANSI.sub("", " ".join(
-                t for t, _ in board.section_extras([agent("lead")])[0][1]))
-        self.assertIn("open PR #123", chart)
-        self.assertIn("merge PR #123", chart)
-        self.assertNotIn("build #123", chart, "only the PR steps carry it")
-        # No number on the record: the bare labels, and no stray hash anywhere.
-        p["change"] = {"path": "direct"}
-        self.write(p)
-        with self.hooks():
-            chart = board._ANSI.sub("", " ".join(
-                t for t, _ in board.section_extras([agent("lead")])[0][1]))
-        self.assertIn("open PR", chart)
-        self.assertIn("merge PR", chart)
-        self.assertNotIn("#", chart)
-        # A nameless PR step keeps its `?` defect cue rather than being masked by the tag:
-        # the number is best effort and never hides that a step has no name.
-        p["change"] = {"path": "direct", "pr": {"number": 9, "head": "x"}}
-        p["steps"] = [{"id": "s-1", "anchor": "pr", "progress": "open"}]
-        self.write(p)
-        with self.hooks():
-            chart = board._ANSI.sub("", " ".join(
-                t for t, _ in board.section_extras([agent("lead")])[0][1]))
-        self.assertIn("?", chart, "a nameless PR step still shows its defect marker")
-        self.assertNotIn("#9", chart, "and the number is not stamped onto it")
-
-    @unittest.skipUnless(HAVE_RICH, "rich is not installed here")
-    def test_a_plan_is_highlighted_for_the_agent_whose_workspace_it_is(self):
-        """ITEM 3. The current agent (`here`) and the cursored one each light THEIR plan —
-        the one filed on their workspace — so on any agent a human sees which plan is theirs.
-        A plan on another workspace stays unlit, and with nobody here nothing lights.
-
-        Rich only, for the same reason `here` is: a whole-row background is what marks it and
-        the plain renderer has no vocabulary for one (`board.layout` accepts `here` and does
-        not draw it). Cursor wins over here on a plan both, exactly as it does on an agent row.
-        """
-        self.write(self.plan("p-1", "api", "the api plan",
-                             [{"id": "s-1", "name": "build", "display": "build",
-                               "progress": "open"}]),
-                   self.plan("p-2", "web", "the web plan",
-                             [{"id": "s-2", "name": "ship", "display": "ship",
-                               "progress": "open"}]))
+    @unittest.skipUnless(HAVE_RICH, "a whole-row background is the rich renderer's alone")
+    def test_a_linked_row_is_highlighted_for_the_agent_whose_workspace_it_is(self):
         s = snap(agent("api"), agent("web-1", workspace="web"))
 
         def lit(**kw):
             with self.hooks():
                 rows = richboard.layout(s, top=0, height=26, width=90, msg="", **kw)
             return {o.workspace for t, o in rows
-                    if isinstance(o, board._PlanZone) and _has_background(str(t))}
+                    if isinstance(o, board._LinkedZone) and _has_background(str(t))}
 
-        self.assertEqual(lit(here="api"), {"api"}, "the current agent's plan lights")
-        self.assertEqual(lit(cursor="web-1"), {"web"}, "the cursored agent's plan lights")
-        self.assertEqual(lit(here="api", cursor="web-1"), {"api", "web"}, "both at once")
-        self.assertEqual(lit(), set(), "nobody here, nothing lit")
-
-    def test_an_unresolved_plan_never_shells_out_on_the_board_read(self):
-        """Workspace repair belongs to `show`/`list`, not the twice-a-second board path.
-        Until one of those reads persists an answer, the board leaves the stored transient
-        marker untouched and draws the plan in no workspace group."""
-        plan = self.plan("p-1", None, "guardrails",
-                         [{"id": "s-1", "name": "build", "progress": "open"}])
-        plan["workspace_from"] = "unavailable"
-        plan["created_by"] = "lead"
-        self.write(plan)
-        [(_, hook, _, _)] = board.board_hooks(self.repo)
-        with mock.patch("subprocess.run", side_effect=AssertionError("board must not ask")):
-            self.assertEqual(hook(self.state, "api", [agent("lead")]), [])
-        stored = json.loads((self.state / "p-1.json").read_text())
-        self.assertEqual((stored["workspace"], stored["workspace_from"]),
-                         (None, "unavailable"))
-
-    def test_a_plans_condition_is_read_off_the_rows_the_board_already_has(self):
-        """The rule the design turns on: liveness is read off the agent rows and never
-        copied onto the plan. The chart shows no owners, so the CONDITION is where that
-        reading now surfaces — and it is the one a human scans for.
-
-        Three answers and the difference between them is the point. A worktree somebody
-        is working on is `live`; one whose every agent is closed is `dormant`; and a
-        worktree that is GONE with steps still open is `abandoned`. None of it is stored.
-        """
-        def step(n):
-            return [{"id": f"s-{n}", "name": "build", "progress": "open", "owner": "kid"}]
-        self.write(self.plan("p-1", "api", "guardrails", step(1)),
-                   self.plan("p-2", "web", "asleep", step(2), checkout=str(self.repo)),
-                   self.plan("p-3", "vanished", "gone away", step(3),
-                             checkout=str(self.repo / "not-a-checkout")))
-        rows = [agent("lead"),
-                agent("kid", depth=1, parent="lead", state="blocked",
-                      blocked_why="waiting"),
-                agent("web-1", workspace="web", state="done", gone=True),
-                agent("ghost", workspace="vanished", state="done", gone=True)]
-        with self.hooks():
-            lines = [t for t, _ in board.section_extras(rows)[0][1]]
-        flat = [board._ANSI.sub("", x) for x in lines]
-        by_plan = {x.split()[0]: x for x in flat if x.split()
-                   and x.split()[0].startswith("p-")}
-        self.assertIn("live", by_plan["p-1"])
-        self.assertIn("dormant", by_plan["p-2"])
-        self.assertIn("abandoned", by_plan["p-3"])
-
-    def test_a_plan_whose_agents_were_all_archived_reads_dormant_and_not_live(self):
-        """The board and `show` must not disagree about one plan, and this is where they did.
-
-        `sb cleanup` is the ordinary end of a job: every agent on the worktree is archived
-        and the tree collapses them into one `+ N archived` row. That row carries no agent,
-        so dropping it left the board with no agents for the workspace at all — which
-        `condition` reads as "nobody was ever here" and answers `live`, while `list`/`show`
-        ask `sb status`, see the archived rows themselves, and say `dormant`.
-
-        Built through the REAL `display_rows`, so what is pinned is the collapse the board
-        actually gets rather than a hand-made row, and asserted against the same fleet drawn
-        uncollapsed: one answer, whichever way the tree is being shown.
-        """
-        self.write(self.plan("p-1", "api", "guardrails",
-                             [{"id": "s-1", "name": "build", "progress": "open"}]))
-        fleet = [agent("lead", workspace="home"),
-                 agent("kid", depth=1, parent="lead", state="done", archived=True)]
-        collapsed = status.display_rows(fleet, show_archived=False)
-        self.assertTrue(any(isinstance(r, status.Collapsed) for r in collapsed),
-                        "the cleaned-up subtree is one collapsed row")
-        with self.hooks():
-            hidden = [t for t, _ in board.section_extras(collapsed)[0][1]]
-            shown = [t for t, _ in board.section_extras(
-                status.display_rows(fleet, show_archived=True))[0][1]]
-        self.assertIn("dormant", board._ANSI.sub("", hidden[0]))
-        self.assertNotIn("live", board._ANSI.sub("", hidden[0]))
-        # The same fleet with the archived rows drawn one by one — which is what `show`
-        # sees — already read dormant, and is what the collapsed answer must match.
-        self.assertEqual(board._ANSI.sub("", hidden[0]), board._ANSI.sub("", shown[0]))
-
-    def test_a_wide_display_name_is_measured_in_columns_and_not_in_characters(self):
-        """A CJK name is drawn twice as wide as it is counted, unless it is counted right.
-
-        The core fixed this once for its own rows (`_visible_len`: "measuring in characters
-        is the bug this whole section exists to close") and the chart pads and clips by the
-        same measure. What breaks otherwise is the chart's own alignment: the column is
-        padded to four when the name occupies eight, and every connector in the gap lands
-        four columns left of the name it leaves.
-        """
-        self.write(self.plan("p-1", "api", "shape", [
-            {"id": "s-1", "name": "scope", "display": "检查代码", "progress": "open"},
-            {"id": "s-2", "name": "build", "progress": "open", "deps": ["s-1"]},
-            {"id": "s-3", "name": "ccc", "progress": "open", "deps": ["s-1"]}]))
-        with self.hooks():
-            lines = [board._ANSI.sub("", x)
-                     for x, _ in board.section_extras([agent("lead")])[0][1]]
-        arrows = [board._visible_len(x.split("→")[0]) for x in lines[1:]]
-        self.assertEqual(arrows[0], arrows[1],
-                         f"the fan-out arrives at one column: {lines[1:]!r}")
-        # Eight columns of name and the air after it, not four — the block's own indent
-        # and the cell's leading space are the other two.
-        self.assertEqual(board._visible_len(lines[1].split("─")[0]), 11)
-
-    def test_a_long_display_name_is_drawn_whole_and_the_pane_is_the_only_clip(self):
-        """THE PER-CELL CLIP IS GONE, and that is the point of display names being required.
-
-        Clipping at 22 columns is what produced a column of half-sentences: what it clipped
-        was the fallback — a step's whole name — and the informative half was the half it
-        cut. A display name is short because its author made it short, so nothing here
-        second-guesses the length, and a name too wide for the pane costs the tail of one
-        line rather than the meaning of every cell.
-        """
-        self.write(self.plan("p-1", "api", "shape",
-                             [{"id": "s-1", "name": "x", "display": "检" * 30,
-                               "progress": "open"}]))
-        with self.hooks():
-            lines = [board._ANSI.sub("", x)
-                     for x, _ in board.section_extras([agent("lead")])[0][1]]
-        self.assertEqual(board._visible_len(lines[1].strip()), 60, "30 ideographs, whole")
-        self.assertNotIn("…", lines[1])
-
-    def test_a_dep_written_as_a_bare_number_is_the_edge_show_says_it_is(self):
-        """Ids compare as NUMBERS everywhere else in the plugin, and now here too.
-
-        a plan file is hand-edited by a lead, `_check` accepts a bare `1` in `deps`, and
-        `show` renders it as `after 1` — so a board matching the strings drew no edge for
-        exactly the dep a hand-edit is most likely to write. The same slip let a self-dep
-        written as `1` past the guard and out as an arrow into nothing.
-        """
-        self.write(self.plan("p-1", "api", "shape", [
-            {"id": "s-1", "name": "scope", "progress": "open"},
-            {"id": "s-2", "name": "build", "progress": "open", "deps": ["1"]}]),
-                   self.plan("p-2", "api", "loop", [
-                       {"id": "s-3", "name": "alone", "progress": "open", "deps": ["3"]}]))
-        with self.hooks():
-            lines = [board._ANSI.sub("", x).rstrip()
-                     for x, _ in board.section_extras([agent("lead")])[0][1]]
-        self.assertEqual(lines[1], "  scope ──→ build")
-        # And a step depending on ITSELF by number is still no edge at all.
-        self.assertEqual(lines[3], "  alone")
-
-    def test_a_plans_steps_are_drawn_as_the_graph_they_are(self):
-        """`after s-1, s-2` is a DAG spelled out in words. The board draws the DAG.
-
-        A diamond, which is the shape that catches a router that only knows chains: two
-        steps that both wait on the first and are both waited on by the last. What must
-        come out is one line per row, names in dependency order left to right, and the
-        two branches closing back onto the last step.
-        """
-        self.write(self.plan("p-1", "api", "shape", [
-            {"id": "s-1", "name": "scope", "progress": "open"},
-            {"id": "s-2", "name": "build", "progress": "open", "deps": ["s-1"]},
-            {"id": "s-3", "name": "docs", "progress": "open", "deps": ["s-1"]},
-            {"id": "s-4", "name": "ship", "progress": "open", "deps": ["s-2", "s-3"]}]))
-        with self.hooks():
-            lines = [board._ANSI.sub("", x)
-                     for x, _ in board.section_extras([agent("lead")])[0][1]]
-        self.assertEqual([x.rstrip() for x in lines[1:]],
-                         ["  scope ─┬→ build ─┬→ ship",
-                          "         └→ docs  ─┘"])
-
-    def test_a_step_draws_its_display_name_and_falls_back_to_its_full_name(self):
-        """The short board label a step carries, or its name where it has none.
-
-        A cell in a flowchart is a few columns and a full step name is a sentence, so a step
-        authored with a `display` draws that and a step without one falls back to its `name`.
-        Both on one chart, so what is pinned is the choice per step and not a mode.
-        """
-        self.write(self.plan("p-1", "api", "shape", [
-            {"id": "s-1", "name": "list every claim the document makes",
-             "display": "list claims", "progress": "open"},
-            {"id": "s-2", "name": "ship", "progress": "open", "deps": ["s-1"]}]))
-        with self.hooks():
-            lines = [board._ANSI.sub("", x)
-                     for x, _ in board.section_extras([agent("lead")])[0][1]]
-        chart = " ".join(x.strip() for x in lines[1:])
-        self.assertIn("list claims", chart, "the display name is drawn")
-        self.assertNotIn("list every claim", chart, "and never the long name behind it")
-        self.assertIn("ship", chart, "a step with no display name falls back to its name")
-
-    def test_a_plans_header_is_its_display_name_and_not_its_title(self):
-        """The header is a HEADING over a picture, so it draws the plan's board name.
-
-        A title says what the job is in a sentence and that is `show`'s to print; a heading
-        that wraps or gets cut mid-clause has stopped being one. A plan authored before the
-        field existed falls back to its title rather than drawing nothing.
-        """
-        self.write(self.plan("p-1", "api", "fix the red CI on main, failing since Tuesday",
-                             [{"id": "s-1", "name": "scope", "display": "scope",
-                               "progress": "open"}],
-                             display="fix red CI: rich assertions on main"),
-                   self.plan("p-2", "api", "an older plan", [], display=""))
-        with self.hooks():
-            lines = [board._ANSI.sub("", x)
-                     for x, _ in board.section_extras([agent("lead")])[0][1]]
-        self.assertIn("fix red CI: rich assertions on main", lines[0])
-        self.assertNotIn("failing since Tuesday", " ".join(lines))
-        self.assertIn("an older plan", lines[2], "no display: the title, rather than blank")
-
-    def test_an_incomplete_plan_and_its_steps_are_drawn_red(self):
-        """THE THIRD DOOR. A plan hand-edited and never run against a verb is still wrong,
-        and the board is where somebody is looking when it matters.
-
-        Red beats the progress colour on the steps at fault, deliberately: a done step
-        drawn green would report the one thing about it that is going well. Only the steps
-        at fault — a plan is not painted wholesale, or the eye has nothing to go to.
-        """
-        self.write(self.plan("p-1", "api", "shape", [
-            {"id": "s-1", "name": "scope the work", "progress": "done"},
-            {"id": "s-2", "name": "build", "display": "build", "progress": "open",
-             "deps": ["s-1"]},
-            {"id": "s-3", "name": "ship", "display": "ship", "progress": "open"}],
-            display=""))
-        with self.hooks():
-            lines = [t for t, _ in board.section_extras([agent("lead")])[0][1]]
-        chart = "".join(lines[1:])
-        self.assertIn("\033[31mscope the work\033[0m", chart, "no display name: red")
-        self.assertIn("\033[31mship\033[0m", chart, "no dep and not the first step: red")
-        self.assertNotIn("\033[32m", chart, "and red beats the progress colour")
-        self.assertIn(" build", board._ANSI.sub("", chart), "the sound step is left alone")
-        self.assertTrue(lines[0].startswith("\033[31m"), "and the header says so too")
-
-    def test_a_deliberate_second_root_is_drawn_like_any_other_step(self):
-        """The board is the whole reason the dep rule exists, so it is where the answer to
-        two real starts has to show: a start marked `root` is not a defect and is not
-        painted. Before this the only way off the red was an edge that misstated the order,
-        which put a lie in the record to satisfy a rendering rule."""
-        self.write(self.plan("p-1", "api", "shape", [
-            {"id": "s-1", "name": "build", "display": "build", "progress": "open"},
-            {"id": "s-2", "name": "document", "display": "docs", "progress": "open",
-             "root": True}],
-            display="shape the work"))
-        with self.hooks():
-            lines = [t for t, _ in board.section_extras([agent("lead")])[0][1]]
-        self.assertNotIn("\033[31m", "".join(lines), "nothing is red")
-        self.assertIn("docs", board._ANSI.sub("", "".join(lines)))
-
-    def test_a_hand_edit_that_broke_a_removed_verbs_rule_is_drawn_red_too(self):
-        """The same door, widened. Five verbs went away in #4 and their refusals became
-        warnings on the file, which only means anything if the board paints them: a gate on
-        a step already done, a skip carrying no reason, and a checkpoint that is not one
-        line are all things only a hand-edit can produce now, and the board is where
-        somebody is looking when they matter.
-        """
-        self.write(self.plan("p-1", "api", "shape", [
-            {"id": "s-1", "name": "scope", "display": "scope", "progress": "done",
-             "gate": "he confirms the contract"},
-            {"id": "s-2", "name": "build", "display": "build", "progress": "skipped",
-             "why": None, "deps": ["s-1"]},
-            {"id": "s-3", "name": "ship", "display": "ship", "progress": "open",
-             "deps": ["s-2"]}], display="shape"))
-        with self.hooks():
-            lines = [t for t, _ in board.section_extras([agent("lead")])[0][1]]
-        chart = "".join(lines[1:])
-        self.assertIn("\033[31mscope\033[0m", chart, "a gate on a done step: red")
-        self.assertIn("\033[31mbuild\033[0m", chart, "skipped with no reason: red")
-        self.assertIn(" ship", board._ANSI.sub("", chart), "the sound step is left alone")
-        self.assertNotIn("\033[32m", chart, "and red beats the progress colour")
-
-    def test_progress_is_colour_and_the_seam_carries_it(self):
-        """The other half of the drawing: no progress column, and colour instead.
-
-        Which is a claim about the SEAM as much as about the plugin — `_colour_only` has
-        to let SGR through while still flattening everything else, or the plugin's colours
-        arrive as literal escape characters in the middle of a line.
-        """
-        self.write(self.plan("p-1", "api", "shape", [
-            {"id": "s-1", "name": "scope", "display": "scope", "progress": "skipped",
-             "why": "already scoped by p-0"},        # with its reason, or it draws red
-            {"id": "s-2", "name": "build", "display": "build", "progress": "done",
-             "deps": ["s-1"]},
-            {"id": "s-3", "name": "ship", "display": "ship", "progress": "open",
-             "deps": ["s-2"]}]))
-        with self.hooks():
-            chart = board.section_extras([agent("lead")])[0][1][1][0]
-        self.assertNotIn("skipped", chart)
-        self.assertNotIn("done", chart)
-        self.assertIn("\033[32mbuild\033[0m", chart, "done is green")
-        self.assertIn("\033[90mscope\033[0m", chart, "skipped is grey")
-        self.assertIn(" ship", board._ANSI.sub("", chart), "open is left unpainted")
-        self.assertTrue(chart.endswith("\033[0m"), "and never leaks past its own line")
+        self.assertEqual(lit(here="api"), {"api"})
+        self.assertEqual(lit(cursor="web-1"), {"web"})
+        self.assertEqual(lit(here="api", cursor="web-1"), {"api", "web"})
+        self.assertEqual(lit(), set())
 
     def test_a_plugin_may_colour_a_word_and_still_may_not_move_the_cursor(self):
         """The seam's rule, now that it is two rules. SGR through, everything else flat —
@@ -1772,73 +1377,6 @@ class PlanBlockTest(unittest.TestCase):
         # plugin's own alignment honest. See `_hook_lines`.
         self.assertEqual(board._ANSI.sub("", got), "red [2Jwiped [Hhome tab")
         self.assertNotIn("\t", got)
-
-    def test_a_plan_created_after_the_board_opened_appears_on_the_next_frame(self):
-        """THE ORDINARY FIRST USE, and the one this could most easily get wrong.
-
-        A plugin's state directory is made by its first COMMAND, not by the board. So the
-        normal sequence is: Andrew opens the board with no plan anywhere, a lead runs
-        `sb plugin plans create`, and the plan must appear. A discovery pass that took
-        "no state directory" as "nothing to draw" and cached it for the life of the pane
-        would never show it, and nothing on screen would say why. Here the directory does
-        not exist for the first frame at all.
-        """
-        shutil.rmtree(self.state)
-        hooks = board.board_hooks(self.repo)
-        self.assertEqual([n for n, _, _, _ in hooks], ["plans"])
-        rows = [agent("lead")]
-        with mock.patch.object(board, "board_hooks", return_value=hooks):
-            self.assertEqual(board.section_extras(rows), [])      # nothing yet, no error
-            self.state.mkdir(parents=True)                       # `plans create` happens
-            self.write(self.plan("p-1", "api", "guardrails",
-                                 [{"id": "s-1", "name": "build", "progress": "open"}]))
-            self.assertIn("guardrails", board.section_extras(rows)[0][1][0][0])
-
-    def test_drawing_a_plan_shells_out_to_nothing(self):
-        """`list` and `show` build a `_Live` and spend seconds of `sb status` on it. A
-        board redraws every couple of seconds, per group, and must not — which is the
-        whole reason the rows are handed in. Pinned by making `subprocess.run` explode."""
-        self.write(self.plan("p-1", "api", "guardrails", [
-            {"id": "s-1", "name": "build", "progress": "open", "owner": "lead"}]))
-        with self.hooks(), mock.patch(
-                "subprocess.run", side_effect=AssertionError("the board shelled out")):
-            block = [t for t, _ in board.section_extras([agent("lead")])[0][1]]
-        self.assertIn("guardrails", block[0])
-
-    def test_a_plan_on_another_worktree_is_drawn_by_nobody(self):
-        self.write(self.plan("p-1", "somewhere-else", "not here",
-                             [{"id": "s-1", "name": "x", "progress": "open"}]))
-        with self.hooks():
-            self.assertEqual(board.section_extras([agent("lead")]), [])
-
-    def test_the_board_draws_a_store_that_has_not_been_moved_across_yet(self):
-        """The shape most repos are still in, and the one the board must not disturb: it
-        reads without the plugin framework's lock, so a read that migrated would flip a
-        shared store from a poll loop."""
-        (self.state / "plans.json").write_text(json.dumps(
-            {"format": 1, "next_plan": 9, "next_step": 9, "plans": [
-                self.plan("p-1", "api", "the old shape",
-                          [{"id": "s-1", "name": "x", "progress": "open"}])]}))
-        with self.hooks():
-            sections = board.section_extras([agent("lead")])
-        self.assertIn("the old shape", " ".join(t for t, _ in sections[0][1]))
-        self.assertEqual(sorted(f.name for f in self.state.iterdir()), ["plans.json"])
-
-    def test_a_plans_file_that_cannot_be_read_costs_the_board_nothing(self):
-        (self.state / "plans.json").write_text("{ not json")
-        with self.hooks():
-            self.assertEqual(board.section_extras([agent("lead")]), [])
-
-    def test_one_unreadable_plan_does_not_stop_the_board_drawing_the_others(self):
-        """The reason plans are one file each. Before it, a malformed store blanked the
-        whole section, so one bad file hid every good one — on the screen a human looks at
-        to find out that something has gone wrong."""
-        self.write(self.plan("p-1", "api", "the good one",
-                             [{"id": "s-1", "name": "x", "progress": "open"}]))
-        (self.state / "p-2.json").write_text("{ not json")
-        with self.hooks():
-            sections = board.section_extras([agent("lead")])
-        self.assertIn("the good one", " ".join(t for t, _ in sections[0][1]))
 
 
 # The seam sweeps below used to run every height in `range(6, 30)`, 384 renders per test
@@ -1872,7 +1410,7 @@ class SeamWindowTest(unittest.TestCase):
     def tall(self, n):
         return mock.patch.object(
             board, "group_extras",
-            side_effect=lambda rows: [[f"plan line {i}" for i in range(n)]
+            side_effect=lambda rows: [[f"block line {i}" for i in range(n)]
                                       if r is rows[-1] else [] for r in rows])
 
     def test_neither_renderer_ever_draws_past_the_bottom_of_the_pane(self):
@@ -1904,7 +1442,7 @@ class SeamWindowTest(unittest.TestCase):
         """A plugin section `n` lines tall, on top of whatever else the pane holds."""
         return mock.patch.object(
             board, "section_extras",
-            return_value=[("PLANS", [(f"plan line {i}", None) for i in range(n)])]
+            return_value=[("DRAWN", [(f"block line {i}", None) for i in range(n)])]
             if n else [])
 
     def test_a_section_never_pushes_the_frame_past_the_bottom_of_the_pane(self):
@@ -1941,13 +1479,13 @@ class SeamWindowTest(unittest.TestCase):
                                             "an agent row survived")
 
     def test_the_agent_row_outranks_its_own_block(self):
-        """A plan tall enough to fill a pane must not push the agent it hangs off it."""
+        """A block tall enough to fill a pane must not push the agent it hangs off it."""
         s = snap(agent("solo"))
         with self.tall(50):
             body = [board._ANSI.sub("", t) for t, _ in
                     board.layout(s, top=0, height=12, width=80, msg="")]
         self.assertTrue(any("solo" in x for x in body))
-        self.assertTrue(any("plan line 0" in x for x in body))
+        self.assertTrue(any("block line 0" in x for x in body))
 
     def test_scrolling_counts_the_block_lines_and_not_just_the_rows(self):
         """`_max_top` is in LINES. With five lines hanging off the last row, the last
@@ -1988,7 +1526,7 @@ class PanelSplitTest(unittest.TestCase):
     """Two panels, one pane: the tree's floor and the section's own scroll.
 
     The board used to size a plugin's section first and give the tree what was left, which
-    on a worktree carrying a dozen plans left ONE agent row — and cut the plans off at the
+    on a worktree with a lot of section left ONE agent row — and cut the section off at the
     bottom of the pane anyway, so the squeeze bought nobody anything. What is pinned here
     is the deal that replaced it: the tree keeps a floor, the section takes a share and
     scrolls inside it, and a wheel can tell which of the two it is over.
@@ -1998,7 +1536,7 @@ class PanelSplitTest(unittest.TestCase):
         """A plugin section `n` lines tall — `SeamWindowTest.deep`, and the same shape."""
         return mock.patch.object(
             board, "section_extras",
-            return_value=[("PLANS", [(f"plan line {i}", None) for i in range(n)])]
+            return_value=[("DRAWN", [(f"block line {i}", None) for i in range(n)])]
             if n else [])
 
     FLEET = snap(agent("top"), agent("alpha", depth=1, parent="top"),
@@ -2009,13 +1547,13 @@ class PanelSplitTest(unittest.TestCase):
         return [(board._ANSI.sub("", str(t)), o) for t, o in rows]
 
     def test_the_tree_keeps_its_floor_however_much_a_plugin_has_to_say(self):
-        """Three agents and forty lines of plans: the AGENTS panel is still ten lines, and
-        the plans get the rest rather than the whole pane."""
+        """Three agents and forty lines of section: the AGENTS panel is still ten lines, and
+        the section gets the rest rather than the whole pane."""
         room, section = board.split_panels(30, 3, 40)
         self.assertEqual(room, board.MIN_AGENTS)
         self.assertEqual(section, 30 - board.MIN_AGENTS)
         # And a fleet bigger than the floor is not held down to it: twenty-five agents
-        # against three lines of plans is 25/3, not half each. What neither panel asked
+        # against three lines of section is 25/3, not half each. What neither panel asked
         # for stays slack — blank is blank wherever it is drawn.
         self.assertEqual(board.split_panels(30, 25, 3), (25, 3))
 
@@ -2042,7 +1580,7 @@ class PanelSplitTest(unittest.TestCase):
         self.assertEqual(board.section_window(4, 999, room), (0, 4))   # it all fits
 
     def test_each_panel_scrolls_without_moving_the_other(self):
-        """THE WHOLE POINT. A wheel over the plans moves the plans and leaves the tree
+        """THE WHOLE POINT. A wheel over the section moves the section and leaves the tree
         exactly where it was, and a wheel over the tree does the reverse. Both renderers,
         because a human on a machine without `rich` is reading the same fleet."""
         for name, draw in (("plain", board.layout),
@@ -2054,11 +1592,11 @@ class PanelSplitTest(unittest.TestCase):
                 tree = [t for t, o in at_top if o and o is not board.SECTION_ZONE]
                 self.assertEqual(
                     tree, [t for t, o in moved if o and o is not board.SECTION_ZONE],
-                    "scrolling the plans moved the tree")
+                    "scrolling the section moved the tree")
                 before = [t for t, o in at_top if o is board.SECTION_ZONE]
                 after = [t for t, o in moved if o is board.SECTION_ZONE]
                 self.assertTrue(before and after)
-                self.assertNotEqual(before, after, "the plans did not scroll")
+                self.assertNotEqual(before, after, "the section did not scroll")
                 self.assertTrue(any("above" in t for t in after),
                                 "a scrolled section does not say what is above it")
 
@@ -2170,7 +1708,7 @@ class PanTest(unittest.TestCase):
         """Both renderers, because the tail that gets cut off is cut off on both."""
         s = snap(agent("solo"))
         section = mock.patch.object(board, "section_extras",
-                                    return_value=[("PLANS", [(self.WIDE, None)])])
+                                    return_value=[("DRAWN", [(self.WIDE, None)])])
         for name, draw in (("plain", board.layout),
                            *((("rich", richboard.layout),) if HAVE_RICH else ())):
             with self.subTest(renderer=name), section:
@@ -2184,8 +1722,8 @@ class PanTest(unittest.TestCase):
                 # The agent row and the heading do not move: a name panned off the screen
                 # would be fixing a problem the names do not have, and a panel whose own
                 # name has scrolled away is a panel you cannot identify.
-                self.assertEqual([x for x in before if "solo" in x or "PLANS" in x],
-                                 [x for x in after if "solo" in x or "PLANS" in x])
+                self.assertEqual([x for x in before if "solo" in x or "DRAWN" in x],
+                                 [x for x in after if "solo" in x or "DRAWN" in x])
 
 
 class SeamPathsTest(unittest.TestCase):
@@ -2202,19 +1740,16 @@ class SeamPathsTest(unittest.TestCase):
         from switchboard import plugins
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, tmp, True)
-        repo = a_plugin_repo(tmp, enabled='["!reset", "own", "plans"]',
+        repo = a_plugin_repo(tmp, enabled='["!reset", "own"]',
                              plugins={"own": {}, "notaplugin": {}})
         (repo / ".switchboard" / "plugins" / "notaplugin" / "__init__.py").unlink()
         (repo / ".switchboard" / "plugins" / "a-preset.md").write_text("not a plugin")
-        # `plans` is shipped and not the repo's, and it has a state directory here, so it
-        # is found through the OTHER root — which is the half a one-root glob would miss.
-        (repo / ".git" / "agentflow" / "plugins" / "plans").mkdir(parents=True)
         forget_plugins()
         self.addCleanup(forget_plugins)
         with mock.patch.dict(os.environ, {"PR8_MARK": str(tmp / "m")}):
             found = {n for n, _, _, _ in board.board_hooks(repo)}
         self.assertLessEqual(found, set(plugins.available(repo)))
-        self.assertEqual(found, {"own", "plans"})
+        self.assertEqual(found, {"own"})
 
     def test_drawing_a_plugins_lines_does_not_hand_the_board_a_database(self):
         """`RendererImports` in `tests/test_panel.py` proves the renderer MODULES cannot
@@ -2246,12 +1781,12 @@ class SeamPathsTest(unittest.TestCase):
                      "commit", "-q", "--allow-empty", "-m", "x"]):
             subprocess.run(["git", *cmd], cwd=repo, check=True,
                            capture_output=True)
-        want = plugins.state_root("repo", repo) / "plans"
+        want = plugins.state_root("repo", repo) / "drawer"
         want.mkdir(parents=True)
-        self.assertEqual(board._state_dir(repo, "plans", "repo"), want)
+        self.assertEqual(board._state_dir(repo, "drawer", "repo"), want)
         # Named whether or not it is there, and never created: a plugin's directory is
         # made by its first command, and a board that refused the hook until then would
-        # never show the first plan. `_read` answers an empty document for a missing file.
+        # never show the first thing it draws.
         never = want.parent / "never-run"
         self.assertEqual(board._state_dir(repo, "never-run", "repo"), never)
         self.assertFalse(never.exists())
@@ -2266,7 +1801,7 @@ class SeamPathsTest(unittest.TestCase):
         # `PathsWithoutGit.test_not_a_repo_says_so_rather_than_guessing`.
         nowhere = Path("/") / f"not-a-repo-{uuid.uuid4().hex}"
         self.assertFalse(nowhere.exists())      # the premise, stated rather than assumed
-        self.assertIsNone(board._state_dir(nowhere, "plans", "repo"))
+        self.assertIsNone(board._state_dir(nowhere, "drawer", "repo"))
 
 
 class ReportFilesTest(unittest.TestCase):
@@ -3377,12 +2912,12 @@ class BoardCommandTest(unittest.TestCase):
             self.assertIn("not a tty", p.stderr)
             self.assertEqual(p.returncode, 2)
 
-    def test_module_mode_shares_plan_owner_classes_with_rich_renderer(self):
+    def test_module_mode_shares_section_owner_classes_with_rich_renderer(self):
         """The live board runs as ``__main__`` while richboard imports its package name.
 
         Section owners are classes, not plain data: the click loop uses their type to tell a
-        plan row from other section chrome.  Module-mode loading must leave one class object
-        on both sides or a plan click falls through the falsy-owner path.
+        linked row from other section chrome.  Module-mode loading must leave one class object
+        on both sides or a click on one falls through the falsy-owner path.
         """
         script = """
 import runpy
@@ -3397,7 +2932,7 @@ finally:
     sys.exit = original_exit
 
 from switchboard import richboard
-assert richboard.board._PlanZone is board_main["_PlanZone"]
+assert richboard.board._LinkedZone is board_main["_LinkedZone"]
 assert richboard.board._SectionZone is board_main["_SectionZone"]
 """
         # `main()` still runs (only the `SystemExit` it would raise is swallowed), and

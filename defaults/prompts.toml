@@ -300,21 +300,6 @@ mail = "A message could not be delivered inline. Run: sb inbox"
 # collector snapshot.
 wait_expired = "Your declared wait expired. Run `sb status`, then continue the work or declare the appropriate `sb waiting` state again if it is still genuinely pending."
 
-# An agent has stopped — reported `done`, or gone quiet with nothing explaining it — while a
-# Step of a plan it owns is still `active` or `failed` (migration_sb_v2.md §6, "a stopped
-# owner does not hide an incomplete Step"). Switchboard wakes the owner BEFORE it puts the
-# Step in front of a person, so that an ordinary Step-to-Step handoff stays inside the agent
-# tree rather than poisoning `Needs You`.
-#
-# Three exits and the message names all three, because "finish it" alone is the one reading
-# that is often wrong: the agent may have finished and forgotten to close the step, may no
-# longer be the right owner, or may genuinely have dropped it. A release is a legitimate
-# answer and saying so is what stops an agent inventing work to justify the step.
-#
-# The step id is a placeholder because it has to be: this wake is about one step, and an
-# agent holding several would otherwise have to guess which one woke it.
-step_wake = "You still own {step}, which is not finished and nothing else is advancing. Run `sb plugin plans show {plan}`, then either complete it, hand it on (`sb plugin plans release <step> --reason ...`), or say what is blocking it. If you already finished it, close it — an open step reads to everyone downstream as work nobody did."
-
 # What restarts a parent whose turn ended while a child was working. Without this the
 # parent would have to poll, which costs it a turn every time it looks.
 #
@@ -434,7 +419,7 @@ promoted_to_you = "[promote] {who} handed its children up to you before finishin
 
 # THE HEADINGS THE ASSEMBLED PROMPT IS DELIVERED UNDER (INV-62, spec §5):
 #
-#     Role guidance | Custom agent prompt | Preset A | Preset B | Task/Plan assignment
+#     Role guidance | Custom agent prompt | Preset A | Preset B | Task assignment
 #
 # Starting configuration is meant to stay conceptually separate rather than mashed into one
 # opaque generated prompt, and until these existed it was mashed: the fragments were joined
@@ -450,7 +435,7 @@ promoted_to_you = "[promote] {who} handed its children up to you before finishin
 #
 # Rewordable per repo like every other entry here, and worth saying why one would: these are
 # what an agent reads to decide WHICH instruction it is arguing with. The spec's fifth
-# column is deliberately absent — the Task/Plan assignment is a separate first user message
+# column is deliberately absent — the Task assignment is a separate first user message
 # and never joins the standing prompt at all.
 protocol = "SWITCHBOARD PROTOCOL"
 identity = "YOUR IDENTITY"

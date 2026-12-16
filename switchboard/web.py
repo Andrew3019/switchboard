@@ -173,19 +173,6 @@ def _summary(payload: Optional[str]) -> Optional[str]:
     return text.split(" | verified: ")[0] if text else None
 
 
-FINISHED_STEPS = ("done", "skipped")
-
-
-def _plans(repo: Repo) -> list[dict]:
-    d = repo.git_dir / _STORE_DIRNAME / "plugins" / "plans"
-    out = []
-    for f in d.glob("p-*.json") if d.is_dir() else []:
-        p = _json(f.read_text(errors="replace"))
-        if isinstance(p, dict):
-            out.append(p)
-    return out
-
-
 def _pr_line(pr: dict) -> dict:
     review = {"APPROVED": "approved", "CHANGES_REQUESTED": "changes requested",
               "REVIEW_REQUIRED": "review pending"}.get(pr.get("reviewDecision") or "",
@@ -324,12 +311,8 @@ def _read_repo(repo: Repo, cache: Cache) -> dict:
         open_by_asker.setdefault(q["asker"], []).append(q)
 
     prs = cache.prs.get(repo.id, [])
-    merge_branches = {p.get("branch") or p.get("workspace") for p in _plans(repo)
-                      if any(s.get("kind") == "merge" and s.get("progress") not in FINISHED_STEPS
-                             for s in p.get("steps", []))}
     for pr in prs:
-        pr["waiting_merge"] = (pr["branch"] in merge_branches and not pr["draft"]) or \
-            pr["review"] == "approved"
+        pr["waiting_merge"] = pr["review"] == "approved"
 
     def node(name: str, depth: int) -> dict:
         a = agents[name]
@@ -458,15 +441,11 @@ def close_preview(repo: Repo, name: str, cache: Cache) -> dict:
         n_ahead = int(ahead.strip()) if ahead and ahead.strip().isdigit() else 0
         if n_dirty or n_ahead:
             work.append({"worktree": cwd, "uncommitted": n_dirty, "unpushed": n_ahead})
-    steps = [{"plan": p.get("id"), "step": s.get("id"), "owner": s.get("owner"),
-              "progress": s.get("progress"), "title": s.get("display") or s.get("name")}
-             for p in _plans(repo) for s in p.get("steps", [])
-             if s.get("owner") in names and s.get("progress") not in FINISHED_STEPS]
     branches = {r["branch"] or r["workspace"] for r in members}
     prs = [p for p in cache.prs.get(repo.id, []) if p["branch"] in branches]
     closing = (dry["result"] or {}).get("closed", []) if isinstance(dry["result"], dict) else []
     return {"ok": dry["ok"], "error": dry["error"], "closing": closing,
-            "questions": questions, "work": work, "steps": steps, "prs": prs}
+            "questions": questions, "work": work, "prs": prs}
 
 
 def _md_roots(repo: Repo) -> list[Path]:
