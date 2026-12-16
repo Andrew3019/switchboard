@@ -1373,11 +1373,11 @@ class BrokerTest(unittest.TestCase):
         self.assertIn("what did you find?", self.h.prompts[0][1])
         self.assertIn("[reply needed]", self.h.prompts[0][1])
 
-    def test_multiline_mail_uses_the_durable_inbox_fallback(self):
+    def test_multiline_mail_travels_inline_on_one_line(self):
         store.create_agent(self.db, name="a", role="lead")
         store.create_agent(self.db, name="b", role="worker", parent="a")
         (mid,) = self.b.tell(["b"], "first\nsecond", me="a")
-        self.assertIn("Run: sb inbox", self.h.prompts[0][1])
+        self.assertEqual(self.h.prompts[0][1], "[sb: from a] first second")
         self.assertIsNone(store.get_message(self.db, mid)["read_at"])
 
     def test_waiting_all_wakes_once_for_the_declared_live_cohort(self):
@@ -2577,13 +2577,12 @@ class BrokerTest(unittest.TestCase):
         """
         self.db.execute("UPDATE events SET created_at=created_at-? WHERE kind LIKE 'ring%'",
                         (seconds,))
+        self.db.execute("UPDATE messages SET created_at=created_at-?", (seconds,))
         self.db.commit()
 
     def _ring_and_age(self) -> str:
         """Ring w's doorbell, age it, and return the text that went out."""
-        # Multiline cannot travel in a provider prompt, so this deliberately exercises
-        # the fallback doorbell rather than the new inline fast path.
-        self.b.tell(["w"], "have a look\nat this", me=HUMAN)
+        self.b.tell(["w"], "x" * broker_mod.INLINE_MAIL_MAX, me=HUMAN)
         self._age_rings()
         return self.h.prompts[-1][1]
 
@@ -2630,7 +2629,7 @@ class BrokerTest(unittest.TestCase):
         self.assertEqual(kinds.count("ring_repaired"), 2)
         self.assertIn("ring_unconfirmed", kinds)
         [m] = store.unread_for(self.db, "w", mark=False)   # still there to be read
-        self.assertIn("have a look\nat this", m["body"])
+        self.assertEqual(m["body"], "x" * broker_mod.INLINE_MAIL_MAX)
 
     def test_confirmed_inline_mail_is_only_then_marked_read(self):
         self._target()
@@ -2671,29 +2670,81 @@ class BrokerTest(unittest.TestCase):
         self.assertIn("Run: sb inbox", self.h.prompts[-1][1])
         self.assertIsNone(store.get_message(self.db, mid)["read_at"])
 
-    def test_new_mail_does_not_supersede_an_unproved_inline_payload(self):
+    def _land(self, text: str) -> None:
+        with (self.bucket / "sess-w.jsonl").open("a") as fh:
+            fh.write(json.dumps({
+                "type": "queue-operation", "operation": "enqueue", "content": text,
+                "timestamp": datetime.now(timezone.utc).isoformat()}) + "\n")
+
+    def test_a_second_message_goes_inline_and_each_is_judged_on_its_own(self):
         self._target()
-        self.b.tell(["w"], "first instruction", me=HUMAN)
-        first = self.h.prompts[-1][1]
-        self.b.tell(["w"], "second instruction", me=HUMAN)
-        second = self.h.prompts[-1][1]
-        self.assertIn("first instruction", first)
-        self.assertNotIn("second instruction", second)
-        self.assertIn("Run: sb inbox", second)
+        (first,) = self.b.tell(["w"], "first\ninstruction", me=HUMAN)
+        (second,) = self.b.tell(["w"], "second instruction", me=HUMAN)
+        sent = [t for _, t in self.h.prompts]
+        self.assertIn("first instruction", sent[0])
+        self.assertIn("second instruction", sent[1])
         self.assertEqual(self.message_bodies("w"),
-                         ["first instruction", "second instruction"])
+                         ["first\ninstruction", "second instruction"])
+        self._age_rings()
+        self._land(sent[1])
+        self._confirm()
+        self.assertIsNone(store.get_message(self.db, first)["read_at"])
+        self.assertIsNotNone(store.get_message(self.db, second)["read_at"])
+        self.assertEqual(len(self.h.prompts), 3)
+        self.assertIn("Run: sb inbox", self.h.prompts[-1][1])
+
+    def test_an_unread_inbox_notice_is_not_followed_by_another(self):
+        self._target()
+        big = "x" * broker_mod.INLINE_MAIL_MAX
+        self.b.tell(["w"], big, me=HUMAN)
+        self.b.tell(["w"], big, me=HUMAN)
+        self.assertEqual(len(self.h.prompts), 1)
+        self.assertEqual(len(self.b.inbox(me="w")), 2)
+        self.b.tell(["w"], big, me=HUMAN)
+        self.assertEqual(len(self.h.prompts), 2)
+
+    def test_inbox_does_not_hand_back_mail_that_already_landed(self):
+        self._target()
+        self.b.tell(["w"], "already seen", me=HUMAN)
+        self._land(self.h.prompts[-1][1])
+        with mock.patch.dict(os.environ, {"HOME": str(self.home)}):
+            self.assertEqual(self.b.inbox(me="w"), [])
+        self.assertEqual(store.unread_for(self.db, "w", mark=False), [])
+
+    def test_a_drain_running_during_the_send_does_not_paste_the_message_again(self):
+        self._target()
+        other = self.restart_sb()
+        real = self.h.prompt
+
+        def prompt(name, text):
+            real(name, text)
+            if len(self.h.prompts) == 1:
+                other.flush_pending()
+
+        with mock.patch.object(self.h, "prompt", prompt):
+            self.b.tell(["w"], "once only", me=HUMAN)
+        self.assertEqual(len(self.h.prompts), 1)
+
+    def test_a_failed_prompt_gives_the_message_back_to_the_next_drain(self):
+        self._target()
+        with mock.patch.object(self.h, "prompt",
+                               side_effect=HerdrError("agent_blocked", "dialog")):
+            (mid,) = self.b.tell(["w"], "try again", me=HUMAN)
+        self.assertIsNone(store.get_message(self.db, mid)["delivered_at"])
+        self.b.flush_pending()
+        self.assertEqual(len(self.h.prompts), 1)
 
     def test_inline_fallback_has_one_claim_against_stale_confirmers(self):
         self._target()
         self.b.tell(["w"], "short instruction", me=HUMAN)
-        ring = self.b._last_ring("w")
+        ring = self.b._rings("w")[-1]
         self.assertTrue(ring["inline_ids"])
         claims = [self.b._claim_inline_fallback(
             "w", ring, reason="test", text="fallback") for _ in range(3)]
         self.assertEqual(claims, [True, False, False])
-        fallback = self.b._last_ring("w")
+        fallback = self.b._rings("w")[-1]
         self.assertEqual(fallback["text"], "fallback")
-        self.assertTrue(fallback["repair"])
+        self.assertTrue(fallback["notice_ids"])
 
     def test_the_repair_cap_holds_against_a_stale_read(self):
         """What `RING_REPAIRS` counts is the claim, not the count that decided to try.
@@ -2706,7 +2757,7 @@ class BrokerTest(unittest.TestCase):
         """
         self._target()
         self._ring_and_age()
-        ring = self.b._last_ring("w")
+        ring = self.b._rings("w")[-1]
         self.assertEqual(ring["tries"], 0)
         seen = [self.b._claim_repair("w", ring, store.now()) for _ in range(3)]
         self.assertEqual(seen, [1, 2, None])

@@ -284,7 +284,7 @@ a reviewer can name one; the gaps in them are deliberate.
 # write a sender into these strings; it is already there.
 
 # Fallback for a payload that cannot safely travel in one provider prompt (large,
-# multiline, mixed with held signals). Ordinary short mail is sent directly, still backed
+# or mixed with held signals). Ordinary short mail is sent directly, still backed
 # by its durable store row, so the recipient does not pay another turn to fetch it.
 #
 # So an agent that reads THIS string has already missed the inline delivery, and the text
