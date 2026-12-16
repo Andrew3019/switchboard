@@ -2008,6 +2008,7 @@ class BrokerTest(unittest.TestCase):
         url = "https://github.com/o/r/pull/1"
         self.db.execute("INSERT INTO task_prs (url, task_id, number, linked_by, linked_at, state, "
                         "ours) VALUES (?,?,1,'kid',?,'open',1)", (url, tid, store.now()))
+        self.db.commit()
         self.b.ask(HUMAN, "merge it?", parts=HUMAN_PARTS, me="kid", stage="Merge ready", prs=[url])
         [e] = self.db.execute("SELECT payload FROM events WHERE kind='question_asked'")
         self.assertEqual(json.loads(e["payload"])["prs"], [url])
