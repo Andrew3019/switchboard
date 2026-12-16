@@ -464,7 +464,7 @@ CREATE INDEX idx_questions_target ON questions(target, state);
 CREATE INDEX idx_questions_asker ON questions(asker, state);
 
 -- THE ONE EVENT LOG (v2 §13). Switchboard keeps mutable current state in the other tables
--- and this single append-only history beside them. Task, Plan, Step and Agent history are
+-- and this single append-only history beside them. Task and Agent history are
 -- filtered views of it (`history`), never logs of their own. Transcripts are not copied:
 -- an agent's `session_id` and `cwd` are what locate them. Retained indefinitely — `_reset`
 -- carries these rows across a rebuild.
@@ -474,17 +474,14 @@ CREATE TABLE events (
     kind          TEXT NOT NULL,
     payload       TEXT,               -- JSON
     created_at    INTEGER NOT NULL,
-    task_id       TEXT,               -- the Task this event is about, if any. NULL for
+    task_id       TEXT                -- the Task this event is about, if any. NULL for
                                       -- every row predating the column, which is what
                                       -- they always meant: about no Task in particular.
-    plan_id       TEXT,               -- the Plan this event is about, if any (same rule)
-    step_id       TEXT                -- the Step this event is about, if any (same rule)
 );
 CREATE INDEX idx_events_agent ON events(agent, id);
--- The Task and Plan/Step history views. Added to an EXISTING table, so `_reconcile`
--- ensures them the same way as the two indexes below.
+-- The Task history view. Added to an EXISTING table, so `_reconcile` ensures it the same
+-- way as the two indexes below.
 CREATE INDEX idx_events_task ON events(task_id, id);
-CREATE INDEX idx_events_plan ON events(plan_id, step_id, id);
 -- The board's per-agent aggregates over ALL history. `idx_events_agent` orders a group-by
 -- but still fetches every row (its key is `agent` alone), so on a large events table the
 -- collector's tick paid three full scans — the block-reason scan (since replaced by the
@@ -3101,16 +3098,14 @@ def open_questions_by_asker(db: sqlite3.Connection, target: str,
 
 def log_event(
     db: sqlite3.Connection, *, kind: str, agent: Optional[str] = None,
-    task_id: Optional[str] = None, plan_id: Optional[str] = None,
-    step_id: Optional[str] = None, commit: bool = True, **payload: Any
+    task_id: Optional[str] = None, commit: bool = True, **payload: Any
 ) -> Optional[int]:
     """Append-only. Every `sb` invocation lands here, including failures. -> the row id.
 
-    THE ONE LOG (v2 §13). Anything with a history — an agent, a Task, a Plan, a Step —
-    writes it here, naming what the row is about in `task_id` / `plan_id` / `step_id`, and
-    reads it back through `history`. Nothing keeps a second log of its own. Store raw,
-    structured facts in `payload` — full message text included — so metrics can be derived
-    later; nothing here aggregates.
+    THE ONE LOG (v2 §13). Anything with a history — an agent, a Task — writes it here,
+    naming what the row is about in `task_id`, and reads it back through `history`. Nothing
+    keeps a second log of its own. Store raw, structured facts in `payload` — full message
+    text included — so metrics can be derived later; nothing here aggregates.
 
     Never swallow an adapter error — a discarded stderr is why we still cannot say what
     caused one spawn failure during validation. What IS swallowed is the log's own failure
@@ -3121,28 +3116,26 @@ def log_event(
     `commit=False` is for a caller inside `mutation()`: the event is part of that
     transaction and is committed — or rolled back — with the mutation it records. It is
     NOT a payload key, so nothing that logs `commit=...` as a fact can reach it by
-    accident; `**payload` sees only what is left. The subject ids are not payload keys
+    accident; `**payload` sees only what is left. The subject id is not a payload key
     either, for the same reason.
 
     A row with no subject is written in exactly the shape it always was. A row WITH one,
-    on a degraded store that has not taken the subject columns yet, is still written — its
-    subjects go into the payload instead — because dropping a Plan's history on the floor
+    on a degraded store that has not taken the subject column yet, is still written — its
+    subject goes into the payload instead — because dropping a Task's history on the floor
     for the length of a fleet's drain is the one outcome worse than a row a column filter
     cannot find.
     """
-    subjects = {k: v for k, v in (("task_id", task_id), ("plan_id", plan_id),
-                                  ("step_id", step_id)) if v is not None}
     try:
-        if subjects:
+        if task_id is not None:
             try:
                 cur = db.execute(
-                    "INSERT INTO events (agent, kind, payload, created_at, task_id, plan_id, "
-                    "step_id) VALUES (?,?,?,?,?,?,?)",
+                    "INSERT INTO events (agent, kind, payload, created_at, task_id) "
+                    "VALUES (?,?,?,?,?)",
                     (agent, kind, json.dumps(payload, default=str) if payload else None,
-                     now(), task_id, plan_id, step_id),
+                     now(), task_id),
                 )
             except sqlite3.OperationalError:
-                payload = {**payload, **subjects}
+                payload = {**payload, "task_id": task_id}
                 cur = db.execute(
                     "INSERT INTO events (agent, kind, payload, created_at) VALUES (?,?,?,?)",
                     (agent, kind, json.dumps(payload, default=str), now()),
@@ -3161,21 +3154,19 @@ def log_event(
 
 def history(
     db: sqlite3.Connection, *, agent: Optional[str] = None, task_id: Optional[str] = None,
-    plan_id: Optional[str] = None, step_id: Optional[str] = None,
     kinds: Sequence[str] = (), limit: Optional[int] = None, newest_first: bool = False,
 ) -> list[sqlite3.Row]:
     """A filtered VIEW of the one event log. The only way any history is read.
 
-    Agent, Task, Plan and Step history are all this function with a different filter —
+    Agent and Task history are both this function with a different filter —
     never a log of their own (v2 §13). Filters AND together; none at all is the whole log.
     Oldest first unless `newest_first`, which is what a tail (`limit`) usually wants.
 
-    Asking for a subject on a store too old to have the subject columns answers empty
+    Asking for a subject on a store too old to have the `task_id` column answers empty
     rather than raising: nothing on such a store was ever written about one.
     """
     where, params = [], []
-    for col, val in (("agent", agent), ("task_id", task_id), ("plan_id", plan_id),
-                     ("step_id", step_id)):
+    for col, val in (("agent", agent), ("task_id", task_id)):
         if val:
             where.append(f"{col}=?")
             params.append(val)
@@ -3192,7 +3183,7 @@ def history(
     try:
         return db.execute(sql, params).fetchall()
     except sqlite3.OperationalError:
-        if task_id or plan_id or step_id:
+        if task_id:
             return []
         raise
 

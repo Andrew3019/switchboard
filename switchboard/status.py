@@ -372,12 +372,6 @@ STALLED_FLOOR = config.setting("timeouts.stalled_floor")
 # answer different questions, and a repo that raises one must be able to leave the other.
 STALL_THRESHOLD = config.setting("timeouts.stall_threshold")
 
-# How long a wake delivered to a stopped owner may go unacted on before the Step it still
-# holds is put in front of a person (§6, "a stopped owner does not hide an incomplete
-# Step"). Deliberately NOT `STALL_THRESHOLD`: §7 says tuning stall detection must not change
-# how long an unprocessed obligation survives.
-ATTENTION_TIMEOUT = config.setting("timeouts.attention_timeout")
-
 # APPENDIX A'S AGENT ROWS, as named states rather than as the loose phrases `idle_excuse`
 # has always carried. Seven words, and the tuple order IS the evaluation order the table
 # specifies — "Only one applies at a time; rows are evaluated top-to-bottom, so an explained
@@ -401,13 +395,6 @@ COMPLETED = "completed"
 STALLED = "stalled"
 DERIVED_STATES = (WORKING, WAITING_ON_CHILD, WAITING_ON_HUMAN, WAITING_ON_AGENT,
                   AWAITING_EXTERNAL, COMPLETED, STALLED)
-
-# The two derived Step words `collect` has an opinion about, spelled here rather than
-# imported from the plans plugin: sb must not depend on a plugin's module for a string, and
-# `switchboard/obligations.py` is the seam that keeps the dependency pointing the other way.
-# `blocked` is the one that excuses an owner (`awaiting external`); `active` and `failed`
-# are the two that are incomplete work somebody has to be doing.
-STEP_ACTIVE, STEP_BLOCKED, STEP_FAILED = "active", "blocked", "failed"
 
 # An explicit wait explains an idle turn, but not forever. The stored timestamp makes the
 # excuse ageable without mutating state from this read-only module; after this window the
@@ -496,13 +483,6 @@ DONE_TO_THE_AGENT = (
     # the poke reset the idle clock of the silence it was sent to break — the row read
     # `idle 0s` and not stalled immediately after being woken.
     "wait_expiry_pinged", "wait_expiry_ping_failed",
-    # The stopped-owner wake is the same sentence a third time (§6): `Broker
-    # .wake_stopped_owners` writes these against the agent it poked about a Step it still
-    # holds, and `ATTENTION_TIMEOUT` is timed from that poke. Counting one as the agent's own
-    # activity would reset the idle clock of the silence the poke was sent to break AND
-    # restart the very timeout the poke starts — the row would read `idle 0s`, stop being a
-    # stopped owner, and be woken again on the next tick, forever.
-    "step_wake_sent", "step_wake_failed",
 )
 
 # Not an agent, and not a mailbox holder: nothing is ever addressed to the human. The name
@@ -717,24 +697,6 @@ class AgentStatus:
     # published by a collector running older code both have to construct. None reads as "no
     # opinion" everywhere, which is what a row from before this existed is entitled to.
     derived_state: Optional[str] = None
-    # THE INCOMPLETE STEP A STOPPED OWNER IS STILL HOLDING (§6, "a stopped owner does not
-    # hide an incomplete Step") — `"<plan>/<step> <name>"`, or None when this agent has not
-    # stopped or holds no such Step.
-    #
-    # `active` or `failed` only. A `blocked` Step is deliberately excluded: its owner is by
-    # definition reactivatable and the Plan's own `Needs Human Review` item already
-    # represents that wait, so counting it here would put one PR in the queue twice.
-    #
-    # Non-None is what `sb reconcile` wakes on. Being woken is NOT the attention item —
-    # `step_attention` below is — because an ordinary Step-to-Step handoff to an agent that
-    # has reported `done` is exactly this shape, and summoning a person to every one of them
-    # would poison the queue with the fleet's normal working rhythm.
-    stopped_step: Optional[str] = None
-    # Whether that Step has reached `Needs You`: the owner cannot be woken at all (not
-    # restorable), or the wake was delivered and nothing has happened for
-    # `ATTENTION_TIMEOUT`. One more OR'd condition into `needs_human`, with `stopped_step`
-    # as its explanation string — the shape that queue already has, rather than a second one.
-    step_attention: bool = False
 
     @property
     def restorable(self) -> bool:
@@ -1159,24 +1121,16 @@ class AgentStatus:
         and there is no mechanism at all that will ever touch that row again. See that
         property for why it is not simply reaped.
 
-        `not_restorable` is §12's own item type ("agents that are not restorable — their
-        held Steps/Questions cannot resume themselves"), and it is the one row here that is
+        `not_restorable` is §12's own item type (an agent that is not restorable, so its
+        held messages cannot resume themselves), and it is the one row here that is
         beyond every mechanism at once: no doorbell, no stall nudge and no `sb restore`
         reaches it. Its restorable sibling is deliberately NOT here — that one is waiting
         for a command, not for a decision, and putting a whole restarted fleet in this
         queue is the flood §9 exists to prevent.
-
-        `step_attention` is the stopped-owner backstop (§6): this agent has stopped while
-        still owning an `active` or `failed` Step, and either it cannot be woken at all or
-        the wake it was sent has gone unacted on past `ATTENTION_TIMEOUT`. It is the one
-        condition here that is about work rather than about the agent, and it is here rather
-        than in a queue of its own for the reason every other row is: the queue is a
-        fleet-wide filter over this boolean plus a per-row explanation, and it is already
-        general enough. The wake comes first and is not this — see `stopped_step`.
         """
         return (self.blocked or self.at_prompt or self.unread > 0
                 or self.waiting_to_be_rung or self.stalled or self.signal_drift
-                or self.not_restorable or self.step_attention)
+                or self.not_restorable)
 
     @property
     def inferred_summons(self) -> bool:
@@ -1269,10 +1223,9 @@ class AgentStatus:
             # reads exactly the dataclass's own field names back.
             "liveness", "closed", "held",
             # Derived in `collect` and carried for the same reason `liveness` is: a
-            # renderer reading a published envelope cannot recompute any of the three.
-            # `derived_state` needs the whole fleet's obligations, and the two Step fields
-            # need a plugin's state directory — neither of which a board may open.
-            "derived_state", "stopped_step", "step_attention",
+            # renderer reading a published envelope cannot recompute it: `derived_state`
+            # needs the whole fleet's obligations.
+            "derived_state",
         )}
         # Derived, but part of the contract: a consumer must not have to re-derive drift
         # from a rule that lives in this file.
@@ -1631,8 +1584,7 @@ def _match(row, agent, tracks_terminal: bool):
     return agent
 
 
-def _bound_waits(agents: list, awaited_children: dict, plan_peers: dict,
-                 awaiting_reply: dict) -> None:
+def _bound_waits(agents: list, awaited_children: dict, awaiting_reply: dict) -> None:
     """Break a derived wait whose every subject is itself getting nowhere (§6).
 
     THE LOOPHOLE THIS CLOSES. A derived wait is an obligation, and an obligation held
@@ -1685,106 +1637,13 @@ def _bound_waits(agents: list, awaited_children: dict, plan_peers: dict,
             # `waiting on agent` is bounded "the same way", and the ring it has to cut is
             # its own: agents waiting on each other are each `waiting on agent`, so that
             # word joins `stalled` and the child chain in the unproductive set here.
-            awaited = sorted(set(plan_peers.get(a.name, ()))
-                             | set(awaiting_reply.get(a.name, ())))
+            awaited = sorted(awaiting_reply.get(a.name, ()))
             chained = (STALLED, WAITING_ON_CHILD, WAITING_ON_AGENT)
         else:
             continue
         if not awaited or not all(unproductive(n, chained) for n in awaited):
             continue
         a.stalled, a.idle_excuse, a.derived_state = True, None, STALLED
-
-
-def _stopped_owners(agents: list, duties, woken: dict, now: int) -> None:
-    """A stopped owner does not hide an incomplete Step (§6). -> nothing; rows are stamped.
-
-    EVALUATED ON EVERY READING and not only at a transition, which is the sentence §6 spends
-    a line on: "an owner that goes `stalled` while already holding an `active` Step is caught
-    like one that stopped earlier". There is no edge to hook — the owner did not do anything
-    when it stopped, that is what stopping is — so the only honest place for this is the
-    recompute that runs anyway.
-
-    `blocked` Steps are excluded, and the exclusion is load-bearing rather than tidy: a
-    `blocked` Step is a `Merge` whose PR is waiting on a person, its owner is by definition
-    reactivatable, and the Plan's `Needs Human Review` item is already that wait in the
-    queue. Including it would put one pull request in front of a person twice, under two
-    different headings, for as long as it took them to merge it.
-
-    TWO STAGES, and only the second one is an attention item. `stopped_step` says the Step
-    wants its owner woken — an ordinary Step-to-Step handoff to an agent that reported `done`
-    is exactly this shape, and it must stay inside the agent tree. `step_attention` is what
-    reaches a person: the owner cannot be woken at all, or a wake was delivered and nothing
-    happened for `ATTENTION_TIMEOUT`.
-    """
-    if not duties.steps:
-        return
-    rows = {a.name: a for a in agents}
-    for step in duties.steps:
-        if str(step.get("state") or "") not in (STEP_ACTIVE, STEP_FAILED):
-            continue
-        owner = rows.get(str(step.get("owner") or ""))
-        if owner is None or owner.stopped_step is not None:
-            continue
-        if not (owner.not_restorable or owner.derived_state in (COMPLETED, STALLED)):
-            continue
-        # `<plan>/<step>` first, because that is what somebody TYPES to act on it, and the
-        # display name after it only where it is one — a step whose author left it nameless
-        # falls back to its own id, and `p-1/step-4 step-4` says the id twice.
-        sid, label = str(step.get("step") or ""), str(step.get("name") or "")
-        owner.stopped_step = (f"{step.get('plan')}/{sid}"
-                              + (f" {label}" if label and label != sid else ""))
-        sent = woken.get((owner.name, step_ref(owner.stopped_step)))
-        owner.step_attention = bool(
-            owner.not_restorable or (sent is not None and now - sent >= ATTENTION_TIMEOUT))
-
-
-def step_ref(label: Optional[str]) -> str:
-    """The `<plan>/<step>` half of a `stopped_step` label — what somebody types.
-
-    A label is `"p-1/step-4 review"`: the reference first, then the step's display name
-    where it has one. Everything that has to MATCH two mentions of one step — the wake's
-    event and the timeout read against it — keys on the reference alone, because a display
-    name is renamed freely and a wake whose key changed under it would start its clock
-    again with nothing having happened.
-    """
-    return str(label or "").split(" ", 1)[0]
-
-
-def _step_wakes(db: sqlite3.Connection,
-                only: Optional[str] = None) -> dict[tuple[str, str], int]:
-    """When each Step's owner was last woken about it. -> (agent, `<plan>/<step>`) -> epoch.
-
-    The clock `ATTENTION_TIMEOUT` runs against, and it is read off the event log rather than
-    stored on a row for the reason every other timing here is: the wake IS an event, and a
-    column would be a second copy of it that could disagree. `Broker.wake_stopped_owners`
-    is the only writer.
-
-    KEYED ON THE STEP AND NOT ONLY THE AGENT. An agent keeps holding steps after it stops —
-    it completes one, stops again later still holding another — and an agent-keyed clock
-    hands the second step the first one's timestamp: an old wake makes a step that has never
-    been poked reach `Needs You` at once, and a recent one hides a step that has. Each wake
-    times the step it was actually sent about.
-
-    Scoped by `only` on the single-agent fast path, like every other scan in this file, so
-    `sb inspect` hits `idx_events_agent` rather than grouping the fleet's whole event table.
-    Read in Python rather than by a SQL `GROUP BY`, because the step is inside the payload
-    JSON — ordered by `id` so the last row
-    read is the latest.
-    """
-    scope = " AND agent = ?" if only is not None else ""
-    params = (only,) if only is not None else ()
-    out: dict[tuple[str, str], int] = {}
-    for r in db.execute(
-        "SELECT agent, payload, created_at FROM events "
-        f"WHERE kind='step_wake_sent' AND agent IS NOT NULL{scope} ORDER BY id", params
-    ):
-        try:
-            ref = step_ref((json.loads(r["payload"] or "{}") or {}).get("step"))
-        except json.JSONDecodeError:
-            continue
-        if ref:
-            out[(r["agent"], ref)] = int(r["created_at"])
-    return out
 
 
 def _derived_row(row, *, idle: bool, excuse: Optional[str], turn: Optional[str],
@@ -1798,7 +1657,7 @@ def _derived_row(row, *, idle: bool, excuse: Optional[str], turn: Optional[str],
 
     `working` is first and means what the table says — actively taking turns or running
     tools. A row that is not parked is working whatever else is true of it: an agent with a
-    live child, a pending reply and three owned Steps is not *waiting* on any of them while
+    live child and a pending reply is not *waiting* on either of them while
     it is mid-turn, it is at work, and drawing "waiting on child" over a running agent is the
     misread `idle_excuse` already refuses to make.
 
@@ -1939,21 +1798,6 @@ def collect(
     # The agent-targeted half of the same object — see `_agent_questions`.
     asked_agents = _agent_questions(db, only)
     summaries = _last_summaries(db, only)
-    # WHAT EVERY AGENT OWNS, from whichever plugins derive it (§6, Appendix A Step). One
-    # call for the whole fleet, and an empty answer on a caller with no repo — see
-    # `obligations` for the seam and for why sb asks a plugin rather than opening its files.
-    #
-    # Imported HERE and not at the top, for `store`'s reason one line up: this module is
-    # imported by both boards, and the seam reaches `plugins`, which reaches `store`.
-    from . import obligations as obligations_mod
-    duties = obligations_mod.collect_facts(repo)
-    # When each stopped owner was last poked about a Step it still holds. Read off the same
-    # event log everything else is, and NOT counted as the agent's own activity — see
-    # `DONE_TO_THE_AGENT`, where `step_wake_sent` is listed for exactly `wait_expiry_pinged`'s
-    # reason: a poke that reset the clock of the silence it was sent to break would make the
-    # timeout it starts unreachable.
-    woken = _step_wakes(db, only) if duties.steps else {}
-
     # THE CAPABILITY SIDE OF EVERY ROW, in two reads for the whole fleet rather than two
     # per agent: this runs on every draw of a board that redraws every two seconds.
     caps = store.all_capabilities(db)
@@ -2043,51 +1887,6 @@ def collect(
                 and liveness_of.get(row["name"]) != NOT_RESTORABLE):
             awaited_children.setdefault(row["parent"], []).append(row["name"])
     live_parent = set(awaited_children)
-    # THE TWO STEP-SHAPED OBLIGATIONS (§6). Both are statements about ONE agent read off the
-    # whole fleet's steps, which is why `obligations.Facts` carries every step rather than
-    # only the owned ones.
-    #
-    # `awaiting_external` is Appendix A verbatim: "idle owning ≥1 `blocked` Step and no
-    # `active` Step". `pending` steps do not defeat it — they are not work this agent can
-    # act on — and that falls out of testing for `active` rather than for "incomplete".
-    #
-    # `plan_peers` is the second half of `waiting on agent`: "owning a Plan end-to-end whose
-    # only incomplete Steps are owned by other `live`/`restorable` agents". THERE IS NO
-    # END-TO-END-OWNER FIELD to read — no plan document records one — so this is the step
-    # ownership derivation that stands in for it: an agent that owns at least one step of a
-    # plan (it is on the job), owns nothing incomplete of its own there (it has nothing to
-    # do), and whose plan still has incomplete steps owned by somebody else, is waiting on
-    # those somebodies. A recorded end-to-end owner would narrow it and is #329/#335
-    # territory; until one exists, this is what the plan actually says.
-    liveish = {name for name, v in liveness_of.items() if v != NOT_RESTORABLE}
-    awaiting_external: set[str] = set()
-    plan_peers: dict[str, set[str]] = {}
-    if duties.steps:
-        by_plan: dict[str, list[dict]] = {}
-        for step in duties.steps:
-            by_plan.setdefault(str(step.get("plan") or ""), []).append(step)
-        owned_states: dict[str, set[str]] = {}
-        for step in duties.steps:
-            owner = step.get("owner")
-            if owner:
-                owned_states.setdefault(owner, set()).add(str(step.get("state") or ""))
-        awaiting_external = {who for who, states in owned_states.items()
-                             if STEP_BLOCKED in states and STEP_ACTIVE not in states}
-        for pid, steps in by_plan.items():
-            incomplete = [s for s in steps
-                          if str(s.get("state") or "") in (STEP_ACTIVE, STEP_FAILED)]
-            others = {str(s.get("owner")) for s in incomplete if s.get("owner")}
-            if not others:
-                continue
-            for who in duties.owners.get(pid, ()):
-                # Nothing incomplete of its own here, and every agent that DOES hold this
-                # plan's incomplete work can still come back to it. An awaited owner that is
-                # not restorable is no explanation at all — §6's "an end-to-end owner whose
-                # driving agents all become not restorable falls through to the stopped-owner
-                # and stalled derivations rather than waiting on the dead forever".
-                rest = others - {who}
-                if who not in others and rest and rest <= liveish:
-                    plan_peers.setdefault(who, set()).update(rest)
     absent_since: dict[str, Optional[int]] = {}
     doubt_since: dict[str, Optional[int]] = {}
     agents = []
@@ -2191,12 +1990,6 @@ def collect(
                   else "waiting on children" if name in live_parent
                   else "waiting on a reply" if name in awaiting_reply
                   else "waiting on an answer from another agent" if name in asked_agents
-                  # THE TWO STEP-SHAPED OBLIGATIONS (§6), in Appendix A's own order —
-                  # `waiting on agent` above `awaiting external`. They join the ladder
-                  # rather than sitting beside it, which is what keeps `stalled` exactly
-                  # "idle and no excuse" with two more things now able to excuse a row.
-                  else "waiting on another agent's step" if name in plan_peers
-                  else "awaiting an external event" if name in awaiting_external
                   else "starting up" if starting
                   # LAST, so a row that has a reason of its own says that reason instead:
                   # every excuse above is a fact about the agent, and this one is only
@@ -2230,10 +2023,8 @@ def collect(
             # fact, so the two cannot come apart again.
             child=(name in live_parent or (wait_is_fresh and wait_mode in ("any", "all"))),
             awaiting_task=awaiting,
-            agent=(name in awaiting_reply or name in plan_peers
-                   or name in asked_agents),
-            external=(name in awaiting_external
-                      or (wait_is_fresh and wait_mode == "background")))
+            agent=(name in awaiting_reply or name in asked_agents),
+            external=(wait_is_fresh and wait_mode == "background"))
         agents.append(AgentStatus(
             name=name,
             role=row["role"],
@@ -2324,15 +2115,12 @@ def collect(
             **_capability_sets(row, caps, templates),
         ))
 
-    # THE TWO PASSES THAT NEED EVERY ROW FIRST (§6). Both are here rather than in the loop
-    # because both are statements about one row read against OTHER rows' finished verdicts —
-    # the same reason `live_parent` is computed in the pre-pass above, one level further on.
-    # The order matters and is the only order that works: bounding can CREATE a stall, and
-    # the backstop asks whether an owner has stopped, which a fresh stall is one way to have
-    # done. Everything downstream — the keypress probe, the debounce, the reap — then reads
-    # one settled verdict rather than a provisional one.
-    _bound_waits(agents, awaited_children, plan_peers, awaiting_reply)
-    _stopped_owners(agents, duties, woken, now)
+    # THE PASS THAT NEEDS EVERY ROW FIRST (§6). Here rather than in the loop because it is a
+    # statement about one row read against OTHER rows' finished verdicts — the same reason
+    # `live_parent` is computed in the pre-pass above, one level further on. Everything
+    # downstream — the keypress probe, the debounce, the reap — then reads one settled
+    # verdict rather than a provisional one.
+    _bound_waits(agents, awaited_children, awaiting_reply)
 
     # Every row is built before this and none is changed by it except in the one field it
     # stamps. It goes here, after the loop, because it needs the finished `stalled` verdict
@@ -2884,8 +2672,7 @@ def _held_counts(db: sqlite3.Connection, only: Optional[str] = None) -> dict[str
     an agent which cannot come back was holding nothing.
 
     A Question is a `messages` row with `needs_reply` set, so held Questions are counted
-    here by construction. Steps are the plans plugin's and are not in this store at all —
-    see the item itself for what the wording promises and what a count can say today.
+    here by construction.
     """
     where = "read_at IS NULL"
     params: tuple = ()
@@ -3757,16 +3544,13 @@ def _attention(snap: Snapshot) -> list[str]:
                 # the next `sb` command writes its backlog off (`_clear_unreadable_mail`)
                 # and `unread` drops to zero; what the mail lost there was its claim on a
                 # PERSON, not its existence, and this item is about what the agent is
-                # holding. Counted off `unread` the line said "0 Steps/Questions held" in
+                # holding. Counted off `unread` the line said "0 messages held" in
                 # exactly the case §9 wrote the sentence for.
                 #
-                # Steps and Questions are not first-class objects yet: a Question is a
-                # `messages` row with `needs_reply` and so is already counted, and Steps
-                # live in the plans plugin's own store, which this module must not open.
-                # The wording is §9's; when Steps become objects the count widens to them
-                # and this line does not have to change.
+                # A Question is a `messages` row with `needs_reply` and so is already
+                # counted.
                 out.append(f"  {a.name:<{w}}  is not restorable — {a.held} "
-                           f"Steps/Questions held"
+                           f"messages held"
                            f"  →  its work is on its branch: sb inspect {a.name}")
             elif a.blocked:
                 # Names the verb that actually closes it. A bare `sb tell` reaches the
@@ -3801,19 +3585,6 @@ def _attention(snap: Snapshot) -> list[str]:
                 out.append(f"  {a.name:<{w}}  idle {fmt_age(a.idle)} on a screen herdr "
                            f"cannot read  →  press a key in its pane: "
                            f"sb inspect {a.name}")
-            elif a.step_attention and a.stopped_step:
-                # ABOVE `stalled`, because the two can be true of one row and this is the
-                # one that says what is actually at stake. A stalled agent is a row nobody
-                # is moving; a stalled agent still holding an unfinished Step is a piece of
-                # a plan nobody is moving, and the Step is what a person needs to see —
-                # they may hand it to someone else rather than nurse this agent back.
-                #
-                # The wake has already been tried and has not worked (that is what
-                # `step_attention` means), so the advice is not "poke it" — it is the
-                # ownership verb, which is what actually clears the item.
-                out.append(f"  {a.name:<{w}}  stopped holding {a.stopped_step}"
-                           f"  →  hand it on: sb plugin plans take "
-                           f"{a.stopped_step.split(' ')[0]} --steal")
             elif a.stalled:
                 # After the mail branches, which are the more actionable read of the same
                 # agent: mail nobody announced is fixed by ringing it, and this is not.

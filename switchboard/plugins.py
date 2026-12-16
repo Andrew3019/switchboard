@@ -151,7 +151,7 @@ class EventLog:
     """The store's one append-only event log, as a plugin command may use it. Nothing else.
 
     A plugin still gets no database handle: it can append a row and read the filtered view
-    of rows about one Task, Plan or Step, which is what "history is a view of the one log"
+    of rows about one Task, which is what "history is a view of the one log"
     needs and all it needs (v2 §13). The connection lives in the two closures `bind` makes
     and on no attribute, so the object handed over is those two verbs and nothing else.
     Every row is stamped with the calling agent and the plugin's name, so a plugin cannot
@@ -180,21 +180,17 @@ class EventLog:
         return cls(append, history)
 
     def append(self, kind: str, *, task_id: Optional[str] = None,
-               plan_id: Optional[str] = None, step_id: Optional[str] = None,
                **payload: Any) -> Optional[int]:
         """Append one row. -> its id, or None when the store could not take it."""
         payload.pop("agent", None)          # stamped by sb, never chosen by the plugin
         payload.pop("commit", None)
-        return self._append(kind, task_id=task_id, plan_id=plan_id, step_id=step_id,
-                            **payload)
+        return self._append(kind, task_id=task_id, **payload)
 
-    def history(self, *, task_id: Optional[str] = None, plan_id: Optional[str] = None,
-                step_id: Optional[str] = None,
+    def history(self, *, task_id: Optional[str] = None,
                 kinds: Sequence[str] = ()) -> list[dict]:
         """Rows about this subject, oldest first, with `payload` already decoded."""
         out = []
-        for r in self._history(task_id=task_id, plan_id=plan_id, step_id=step_id,
-                               kinds=kinds):
+        for r in self._history(task_id=task_id, kinds=kinds):
             row = dict(r)
             try:
                 row["payload"] = json.loads(row["payload"]) if row["payload"] else {}
@@ -215,30 +211,6 @@ class Result:
     human: str = ""
     data: Any = None
     code: int = 0
-
-
-def compact_json(value: Any, *, limit: int = 600) -> Any:
-    """Bound free-text values in a structured response without changing its keys.
-
-    Plugin schemas are intentionally open, so sb cannot know every large field by name.
-    Recursive clipping preserves stable structure while keeping default JSON useful for
-    agent decisions. A conventional artifact object is reduced to its identity and
-    summary, as required by the v2 output contract.
-    """
-    if isinstance(value, str):
-        if len(value) <= limit:
-            return value
-        return value[:max(0, limit - 1)] + "…"
-    if isinstance(value, list):
-        return [compact_json(item, limit=limit) for item in value]
-    if isinstance(value, dict):
-        if ("id" in value and "type" in value
-                and ("summary" in value or any(
-                    key in value for key in ("content", "body", "data", "text", "path")))):
-            return {key: compact_json(value[key], limit=limit)
-                    for key in ("id", "type", "summary") if key in value}
-        return {key: compact_json(item, limit=limit) for key, item in value.items()}
-    return value
 
 
 # -- registration --------------------------------------------------------------
@@ -462,10 +434,6 @@ class Loaded:
     commands: dict[str, Command] = field(default_factory=dict)
     error: str = ""
     traceback: str = ""
-    # The imported package, for the seams that ask a plugin to DO something rather than to
-    # declare a command — `switchboard/assignment.py` looks for a named function on it. Not
-    # in `as_dict`: a module object is not a row anybody renders.
-    module: Optional[Any] = None
 
     def as_dict(self) -> dict:
         return {"name": self.name, "version": self.version, "status": self.status,
@@ -531,7 +499,6 @@ def load(repo: Optional[Path], name: str, path: Optional[Path] = None,
     except BaseException as e:                  # noqa: BLE001 — see the docstring
         return broken(_first_line(_where(e, path)), traceback.format_exc())
 
-    p.module = mod
     p.version = str(getattr(mod, "VERSION", "—"))
     p.help = _first_line((mod.__doc__ or "").strip())
     api = getattr(mod, "API", None)
@@ -769,10 +736,7 @@ def locked(d: Path, want: bool = True) -> Iterator[None]:
     and is the simplest thing that works.
 
     Per state directory, so plugins never contend with each other. `LOCK = False` for an
-    append-only plugin that genuinely needs none — and for the shipped `plans`, which takes
-    its own finer locks inside. The spawn path holds it too now, around the one handler it
-    runs (`assignment._call`, for `sb delegate --assign-step`), and only around that: a
-    spawn does not hold a plugin's lock over `agent start`.
+    append-only plugin that genuinely needs none.
     """
     if not want:
         yield

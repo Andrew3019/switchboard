@@ -173,8 +173,8 @@ class RoleBundleTest(Fixture, unittest.TestCase):
 
         It replaces §6.2's table (`dispatcher` no `fork`, `researcher` and `qa` no
         `write-tracked`, and so on), which was the permission classes this change removed."""
-        self.assertEqual(sorted(self.b.roles), ["dispatcher", "planner", "researcher",
-                                                "reviewer", "worker"])
+        self.assertEqual(sorted(self.b.roles), ["dispatcher", "researcher", "reviewer",
+                                                "worker"])
         for role in self.b.roles:
             with self.subTest(role=role):
                 self.assertEqual(self.b.seed_for(role, is_top=False),

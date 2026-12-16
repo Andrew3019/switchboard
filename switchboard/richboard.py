@@ -570,9 +570,9 @@ def layout(snap, *, top: int, height: int, width: int, msg: str,
     pane: `board.split_panels` divides the pane and `board.section_window` windows the
     lower half of it, and both are shared with the plain renderer for `stats_rows`'s
     reason. A section line is owned by a `_SectionZone` — the plain sentinel for chrome, a
-    `_PlanZone` naming a workspace for a plan's own rows — which is what tells a wheel which
+    `_LinkedZone` naming a workspace for a linked row — which is what tells a wheel which
     of the two panels it is over, and is false, so every caller that asks `if a` for an agent
-    still sees none there while a click on a plan still finds its main agent.
+    still sees none there while a click on a linked row still finds its main agent.
 
     `cursor` is the SECOND highlight: the agent the arrow keys are over, or None. `here`
     says where the human's own pane is and is always drawn; this one says where their
@@ -650,8 +650,8 @@ def layout(snap, *, top: int, height: int, width: int, msg: str,
     #
     # THE PANE IS DIVIDED RATHER THAN SPENT IN ORDER — see `board.split_panels`, shared
     # with the plain renderer. The section used to be sized first and the tree given the
-    # remainder, which took a board with a dozen plans on it down to one agent row and cut
-    # the plans off anyway. Each panel now has a share and scrolls inside it, and the tree
+    # remainder, which took a board with a lot of section on it down to one agent row and cut
+    # the section off anyway. Each panel now has a share and scrolls inside it, and the tree
     # has a floor (`board.MIN_AGENTS`) that a section cannot take it below.
     def split() -> tuple[int, int]:
         return board.split_panels(capacity - head_lines - 1 - len(needs) - gap_min,
@@ -798,8 +798,8 @@ def layout(snap, *, top: int, height: int, width: int, msg: str,
     # The plugin sections, windowed into the share of the pane they were given: the two
     # scroll lines are theirs to spend, exactly as the tree spends its own. Each carries the
     # owner `_plugin_sections` built for it — the section sentinel for chrome and the two
-    # scroll lines, a `_PlanZone` for a plan's own rows — so a WHEEL over any of them scrolls
-    # the section (every one is a `_SectionZone`) while a CLICK on a plan row focuses its
+    # scroll lines, a `_LinkedZone` for a linked row — so a WHEEL over any of them scrolls
+    # the section (every one is a `_SectionZone`) while a CLICK on a linked row focuses its
     # main agent and a click on chrome still misses. Already carrying their own blank line
     # above, so there is nothing to remember here about padding.
     below: list[tuple[Any, object]] = []
@@ -1059,20 +1059,20 @@ def _plugin_sections(rows: list[Any], inner: int, pan: int = 0,
                      cursor: Optional[str] = None) -> list[tuple[Any, object]]:
     """Every plugin section as `(line, owner)` pairs: a blank, a bar, and the plugin's lines.
 
-    THE OWNER IS WHAT MAKES A PLAN ROW MORE THAN CHROME. The blank and the bar own the
-    section sentinel — a wheel scrolls, a click misses. A plan's own line owns a `_PlanZone`
+    THE OWNER IS WHAT MAKES A LINKED ROW MORE THAN CHROME. The blank and the bar own the
+    section sentinel — a wheel scrolls, a click misses. A linked line owns a `_LinkedZone`
     naming its workspace (`board._section_owner`), so a click on it focuses that workspace's
-    main agent (item 1) and a wheel over it still scrolls the plans (`_PlanZone` is a
+    main agent (item 1) and a wheel over it still scrolls the section (`_LinkedZone` is a
     `_SectionZone`).
 
     AND IT IS WHERE ITEM 3 IS DRAWN. `here` — the agent this board sits beside — and
-    `cursor` — the one the arrow keys are over — each resolve to a workspace, and a plan
+    `cursor` — the one the arrow keys are over — each resolve to a workspace, and a linked
     line whose workspace matches gets the same wash the matching agent row does: the cursor
     colour when the keys are on it, the here colour otherwise, cursor winning where both
-    land, exactly as `_row` decides it. So landing on any agent lights the plan that is
-    theirs, which is the whole of "on any agent, if they have a plan, we know which one".
+    land, exactly as `_row` decides it. So landing on any agent lights the lines that are
+    theirs.
     Nothing is drawn when the plugin is off — there are no sections to draw — so the board
-    with plans turned off is byte for byte the one before this.
+    with no section drawn is byte for byte the one before this.
 
     A BAR IN `SECTION_STYLE`, like `STATS`, `AGENTS` and `NEEDS YOU`, because that is what
     a section looks like on this board and one drawn any other way reads as a section that
@@ -1091,10 +1091,10 @@ def _plugin_sections(rows: list[Any], inner: int, pan: int = 0,
     """
     from rich.text import Text
 
-    # An agent's name resolved to the workspace it is in, so a plan line's workspace can be
+    # An agent's name resolved to the workspace it is in, so a linked line's workspace can be
     # matched against where `here` and `cursor` are. The main agent's name IS its workspace,
     # so this maps it to itself; a child working in the workspace maps to the same string —
-    # either way a plan filed under that workspace lights for it.
+    # either way a line filed under that workspace lights for it.
     name_ws = {getattr(r, "name", None): getattr(r, "workspace", None) for r in rows}
     here_ws = name_ws.get(here) if here else None
     cursor_ws = name_ws.get(cursor) if cursor else None
@@ -1114,7 +1114,7 @@ def _plugin_sections(rows: list[Any], inner: int, pan: int = 0,
                                   no_wrap=True, overflow="crop")
             line.truncate(inner, overflow="crop")
             # Item 3, after the truncate so the wash covers the whole row: cursor wins over
-            # here where a plan is both, the same order `_row` gives the two highlights.
+            # here where a line is both, the same order `_row` gives the two highlights.
             if assoc and cursor_ws is not None and assoc == cursor_ws:
                 _wash(line, inner, CURSOR_STYLE)
             elif assoc and here_ws is not None and assoc == here_ws:

@@ -109,8 +109,8 @@ at maximum effort — and `worker` is one of the two roles it is not refused for
 being `builder`. It is for DIRECT-path work: requirements already settled, straight to
 implement/verify/review/land. The refusal that is mechanical covers `lead`, `dispatcher`
 and `reviewer` (`forbidden_roles` in `defaults/models.toml`); whether a given job is
-actually direct is judgment, and it is written in the plan guide's "WHICH PATH THIS WORK IS
-ON" — where this file already sends a worker — rather than repeated in the prompt below.
+actually direct is judgment, and it is written in the tier's own note in `models.toml`
+rather than repeated in the prompt below.
 The tier ships ON (`[routing] gpt_luna_direct_enabled`), and `sb models` says which it is
 here. No role defaults to it — `builder` did between 2026-09-07 and 2026-09-10 — so naming
 it is how either leaf gets it, and on a worker it is still not refused.
@@ -128,10 +128,8 @@ parent widen it, split it or take it back. Handing back what does not fit is the
 quietly returning the part you could finish is not.
 
 One thing is not "beyond it": if you are the only agent on your worktree, with nobody above
-you running it, you are that worktree's owner, and shaping the job is yours. Deciding how the work is carried is how the task is carried, not work you took on.
-When that decision is yours, you read the plan guide before you make it, every time — it
-holds the skip / direct / shaped choice and the signals that tell them apart, and which one
-a job is is not something its size tells you.
+you running it, you are that worktree's owner, and shaping the job is yours. Deciding how the
+work is carried is how the task is carried, not work you took on.
 
 Make the whole change before you verify it, then run the smallest checks that tell it
 working from broken. A build or a suite between two halves of one change costs minutes and

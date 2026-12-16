@@ -272,11 +272,7 @@ class ChannelTest(Fixture, unittest.TestCase):
 
     def test_the_hook_says_nothing_when_no_rule_fires(self):
         """Obj. 3 — zero added context, zero regression. The turn edge is still written,
-        which is the other half of the same call.
-
-        A `reviewer`: the plans nudge is keyed to the roles that land changes, so the
-        fixture's default `worker` now hears something on turn one and would prove the
-        opposite of what this asserts."""
+        which is the other half of the same call."""""
         self.agent("w1", role="reviewer", session_id="sess-1")
         said = hooks.run_activity(self.payload(), db_path=self.repo / "state.db")
         self.assertEqual(said, "")
@@ -393,7 +389,7 @@ class DiscoverabilityTest(Fixture, unittest.TestCase):
         that is why it went: agents put workers on the cheap tier because the ledger kept
         offering it, at the one moment a model choice cannot be taken back. The tier is
         untouched and still resolves — `test_models` and `test_roles` pin that — and where
-        it is the right choice is written in the plans guide and the two leaf role files,
+        it is the right choice is written in `models.toml` and the two leaf role files,
         where an agent deciding already looks.
 
         Asserted over `ledger()` — every shipped row, not the ones one agent happens to
@@ -444,33 +440,8 @@ class DiscoverabilityTest(Fixture, unittest.TestCase):
         self.assertNotIn("hand-children-up-when-you-step-out", ids("lead-x"))
 
 
-class PlansNudgeTest(Fixture, unittest.TestCase):
-    """Issue #285 — remind leads about plans before they decompose a task."""
-
-    def test_the_plans_nudge_reaches_every_role_that_lands_a_change(self):
-        """The reminder arrives before any child exists, then stays quiet for that agent.
-
-        Every role that lands a change, not just `lead`: a worker or builder told about
-        plans only in the spawn payload ignores it, which is the gap this row was widened
-        to close. A dispatcher delegates rather than lands, and still gets nothing."""
-        for i, (name, role) in enumerate(
-                [("lead-x", "lead"), ("worker-x", "worker"), ("builder-x", "builder")]):
-            self.agent(name, role=role, session_id=f"sess-{i}")
-            ids = [r.id for r in guidance.resolve(self.db, name, repo=self.repo)]
-            self.assertIn("lead-plans-at-turn-start", ids, f"{role} should hear it")
-            first = guidance.deliver(self.db, name, repo=self.repo)
-            self.assertIn("sb plugin plans create", first)
-            self.assertIn("sb plugin plans record", first)
-            self.assertIn("without a plan", first)
-            # Points at the cheap path-decision read, not the full plan-authoring
-            # reference: a trigger carries a pointer, never the procedure.
-            self.assertIn("sb plugin plans guide --short", first)
-            # Once per agent, not once per turn.
-            self.assertEqual(guidance.deliver(self.db, name, repo=self.repo), "")
-
-        self.agent("disp-x", role="dispatcher", session_id="sess-9")
-        self.assertNotIn("lead-plans-at-turn-start", [r.id for r in guidance.resolve(
-            self.db, "disp-x", repo=self.repo)])
+class RoleKeyTest(Fixture, unittest.TestCase):
+    """What a row's `role` key accepts."""
 
     def test_a_rule_takes_one_role_or_a_list_of_them(self):
         """One norm usually covers several roles, and three near-copies of a row drift."""

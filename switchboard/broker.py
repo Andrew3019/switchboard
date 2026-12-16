@@ -57,9 +57,8 @@ from . import sweep as sweep_mod
 from . import validate
 from . import herdr as herdr_mod
 from .herdr import WORKING, Agent, Herdr, HerdrError
-from . import status as status_mod
-from .status import (ATTENTION_TIMEOUT, GONE_CONFIRM_GRACE, GONE_STATE, REAPABLE, RUNNING,
-                     WAIT_EXCUSE_GRACE, fmt_age, is_closed, step_ref, working_again)
+from .status import (GONE_CONFIRM_GRACE, GONE_STATE, REAPABLE, RUNNING,
+                     WAIT_EXCUSE_GRACE, fmt_age, is_closed, working_again)
 from . import live
 
 # Vocabulary, read from `defaults/settings.toml` rather than written here. The two
@@ -185,8 +184,6 @@ LIFECYCLE_PROMPTS = (
      "a child finished and its report could not be delivered inline"),
     ("notify.wait_expired",
      "a declared `sb waiting` outlived `timeouts.wait_excuse_grace`"),
-    ("notify.step_wake",
-     "a plan Step this agent owns is incomplete while this agent has stopped"),
     ("notify.interrupt",
      "`sb tell --interrupt` cancels what this agent is doing, mid-turn"),
     ("notify.needs_reply",
@@ -213,7 +210,7 @@ LIFECYCLE_PROMPTS = (
 # PROMPT SEPARATION (INV-62, spec §5). Starting configuration stays conceptually separate
 # rather than mashed into one opaque generated prompt:
 #
-#     Role guidance | Custom agent prompt | Preset A | Preset B | Task/Plan assignment
+#     Role guidance | Custom agent prompt | Preset A | Preset B | Task assignment
 #
 # The assembly has always BEEN a list of segments — `effective_instructions` below builds
 # one, each row knowing its kind, its source file and who owns it — and the structure was
@@ -229,7 +226,7 @@ LIFECYCLE_PROMPTS = (
 # as a system-prompt file, and a heading reads as one in both.
 #
 # The fifth column of the spec's diagram is NOT here, and that is the separation working:
-# the Task/Plan assignment is delivered as a separate first user message and never joins
+# the Task assignment is delivered as a separate first user message and never joins
 # the standing prompt at all (see `delivery.initial_task` and the external boundaries).
 #
 # The table in `prompts.toml` holding one heading per segment KIND. The words are not here
@@ -4813,8 +4810,8 @@ class Broker:
 
         Same precedence as `config.roles`: repo markdown, repo TOML, enabled-plugin role,
         shipped role. Provenance is part of effective-instruction observability; inventing
-        `defaults/roles/planner.md` for a prompt actually supplied by the plans plugin makes
-        the manifest point maintainers at a file that does not exist.
+        a `defaults/roles/` path for a prompt actually supplied by a plugin makes the
+        manifest point maintainers at a file that does not exist.
         """
         role_dir = config.path_for("roles_dir", self.repo)
         if role_dir is not None:
@@ -5939,13 +5936,11 @@ class Broker:
         **ASSEMBLY, NOT LANDING.** It writes to exactly one branch — the caller's own,
         already checked out in the caller's own workspace, so there is no scratch clone —
         and it never pushes, never touches `main`, and opens no pull request. Landing the
-        assembled branch is the second act, it happens once, and it is the step that
-        already exists (`create-pr` -> `change-approval` -> `review` -> `merge`). That is
-        also why this sits OUTSIDE the plans merge gate and bypasses nothing: the gate is a
-        property of a plan STEP (`defaults/plugins/plans/__init__.py:97-113`), nothing in
-        the plugin clears one, and a verb that reaches no push and no PR reaches no gated
-        step. One PR at the end survives for free — every child folds into the same branch,
-        so that branch still lands as one change.
+        assembled branch is the second act, it happens once, and it is a pull request like any
+        other. That is also why this sits OUTSIDE the merge gate and bypasses nothing: a
+        verb that reaches no push and no PR reaches nothing gated. One PR at the end
+        survives for free — every child folds into the same branch, so that branch still
+        lands as one change.
 
         **The side-effect class is checked on the CHILD, not the caller.** This is the
         sb-mediated chokepoint for that class (§2.1), and the question it asks is whether
@@ -6340,26 +6335,6 @@ class Broker:
             n += 1
         return f"{stem}-{n}"
 
-    def prospective_name(self, *, role: str, topic: Optional[str]) -> str:
-        """What `delegate` WOULD name this spawn, without spawning it.
-
-        For the one caller that has to know a name before there is an agent to hold it:
-        `sb delegate --assign-step` checks the assignment before it spawns, and a step
-        PRE-STAGED onto that name (`take <step> --for <name>`) reads as owned by somebody
-        else unless the check is told which name is about to exist.
-
-        The alias resolution is here and not left to the caller, because the name is built
-        from the role a spawn RESOLVES to and not from what was typed — a `--role lead` in
-        a repo that retired it composes `worker-…`, and a check that guessed `lead-…`
-        would be asking about an agent that will never exist.
-
-        NOT A RESERVATION. `_compose_name` picks the first free suffix against the store
-        and herdr as they stand, and both can move between here and the spawn. The
-        assignment itself is the authority; this only lets the early check ask the right
-        question.
-        """
-        return self._compose_name(roles_mod.get(self.roles, role, self.repo).name, topic)
-
     def _herdr_names(self) -> set[str]:
         """The names herdr enforces machine-wide right now — the OTHER namespace this
         clone's store cannot see.
@@ -6631,57 +6606,6 @@ class Broker:
                                 mode=wait["mode"], cohort=wait["cohort"])
                 woken.append(who)
         return woken
-
-    def wake_stopped_owners(self, rows: Iterable) -> list[str]:
-        """Poke each stopped agent that still owns an unfinished Step. -> who was poked.
-
-        THE FIRST HALF OF THE BACKSTOP (migration_sb_v2.md §6): "Switchboard first wakes the
-        owner — delivering a message that reactivates a `completed`-but-live owner, held for
-        a not-live one until restore — which keeps an ordinary Step-to-Step handoff inside
-        the agent tree rather than poisoning `Needs You`." A person is only reached if this
-        does not work, and `status.ATTENTION_TIMEOUT` is timed from the poke this sends.
-
-        `wake_expired_waits`' shape, deliberately, and the same two guards. The condition is
-        rechecked against a live read rather than trusted from the collector's snapshot, and
-        a prompt that will not go leaves nothing stamped — so an unobserved failure shows up
-        as the item this was trying to avoid, never as a silently renewed quiet.
-
-        HELD FOR A NOT-LIVE OWNER, and this is what "held ... until restore" is in code: a
-        prompt into a pane herdr does not have raises, nothing is written down, and the next
-        pass tries again. So the timeout never starts running against an agent that was
-        never actually reached, and a restored agent is woken on the first pass after it
-        comes back. Nothing queues, nothing expires, and there is no second mechanism.
-
-        ONE POKE PER `ATTENTION_TIMEOUT` WINDOW. This runs on the collector's timer, so
-        without a gap a stopped owner would be prompted every ten seconds for as long as it
-        stayed stopped — and the whole point of the timer is that a poke is given time to
-        work. The stamp is the event `status._step_wakes` reads, so the gap and the timeout
-        are one clock rather than two that could disagree.
-        """
-        poked = []
-        for row in rows:
-            who, step = row.name, row.stopped_step
-            if not step:
-                continue
-            # KEYED ON THE STEP, matching `status._step_wakes` exactly: an agent-keyed gap
-            # would skip the first poke about a second step because an unrelated first one
-            # was poked recently. `step_ref` is the one rule for what "the same step" means.
-            ref = step_ref(step)
-            last = max((w for (name, r), w in status_mod._step_wakes(self.db, who).items()
-                        if name == who and r == ref), default=None)
-            if last is not None and store.now() - last < ATTENTION_TIMEOUT:
-                continue
-            plan = ref.split("/", 1)[0]
-            text = f"{tag('sb')} {self._say('notify.step_wake', step=step, plan=plan)}"
-            try:
-                self.h.prompt(who, text)
-            except HerdrError as e:
-                store.log_event(self.db, kind="step_wake_failed", agent=who,
-                                step=step, error=str(e))
-                continue
-            store.log_event(self.db, kind="step_wake_sent", agent=who, step=ref)
-            poked.append(who)
-        return poked
 
     def _inline_mail(self, mine: Sequence[sqlite3.Row]) -> Optional[str]:
         """The whole of `mine` as one prompt line, or None if it needs an inbox notice.
@@ -7616,11 +7540,9 @@ class Broker:
         store.put_message(self.db, from_agent=by, to_agent=asker, kind="tell", body=body)
         self._ring(asker, f"{tag(by)} {self._say('notify.mail')}", mode=NORMAL, answer=True)
 
-    def _open_work(self, who: str, duties) -> list[str]:
-        """What holds an agent back from cleanup (#331): incomplete Steps it owns, Questions it asked."""
-        work = [f"step {s.get('plan')}/{s.get('step')} ({s.get('state')})"
-                for s in duties.owned_by(who) if s.get("state") != "complete"]
-        return work + [f"question {q['id']}" for q in store.open_questions(self.db, asker=who)]
+    def _open_work(self, who: str) -> list[str]:
+        """What holds an agent back from cleanup (#331): the Questions it asked."""
+        return [f"question {q['id']}" for q in store.open_questions(self.db, asker=who)]
 
     def _drop_questions(self, who: str, *, by: str) -> None:
         """A closing agent's open Questions end with it — no separate `sb withdraw` first.
@@ -7769,8 +7691,6 @@ class Broker:
             a["name"]: kids for a in candidates
             if a["name"] != me and (kids := self.live_descendants(a["name"]))
         }
-        from . import obligations
-        duties = obligations.EMPTY if force else obligations.collect_facts(self.repo)
         if held and names:
             raise ValueError(
                 "still working underneath: "
@@ -8016,7 +7936,7 @@ class Broker:
                               + (". --force closes it: the message survives in its inbox"
                                  if names else ""))
                     continue
-                if work := self._open_work(a["name"], duties):
+                if work := self._open_work(a["name"]):
                     refuse(a, "still owns open work: " + ", ".join(work)
                               + (". --force closes it anyway" if names else ""))
                     continue

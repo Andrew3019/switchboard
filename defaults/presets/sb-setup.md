@@ -2,7 +2,7 @@
 Notes for whoever edits this file. HTML comments are stripped on the way out, so this is
 free; everything outside it is read whole by whoever ran `sb presets sb-setup`.
 
-READ AS PROSE, NEVER FLATTENED — like `adversarial` and `design-gate`, and unlike
+READ AS PROSE, NEVER FLATTENED — like `adversarial`, and unlike
 `evidence`/`verify`. Nothing binds this file to a role or to `all`; it is reached by a
 person asking for it, or by a dispatcher offering it from the operator-skills menu and the
 human saying yes. So its layout IS load-bearing: the tables below are read as tables, and
@@ -31,7 +31,7 @@ safe default and there is no anti-tag; the tag IS the allowlist.
 
 WHY TIER 3 STOPS AT PRESETS AND ROLES. Both are discovered by filesystem glob with no
 registration step, so generating one is a file write and nothing else. A plugin is Python
-that ships and runs on other people's machines — that is a change that lands, with a plan
+that ships and runs on other people's machines — that is a change that lands, with a review
 and a PR, and not something a walkthrough authors on the spot.
 
 THE GUARDRAILS ARE FIRST FOR A REASON. `.switchboard/` is symlinked worktree→main, so the

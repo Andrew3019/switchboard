@@ -9,11 +9,10 @@ type Preview = {
   closing: string[];
   questions: { id: number; asker: string; target: string; body: string }[];
   work: { worktree: string; uncommitted: number; unpushed: number }[];
-  steps: { plan: string; step: string; owner: string; progress: string; title: string | null }[];
   prs: PR[];
 };
 
-const NO_PREVIEW: Preview = { ok: false, error: null, closing: [], questions: [], work: [], steps: [], prs: [] };
+const NO_PREVIEW: Preview = { ok: false, error: null, closing: [], questions: [], work: [], prs: [] };
 
 function PrLine({ p }: { p: PR }) {
   return (
@@ -69,11 +68,6 @@ function CloseConfirm({ repo, tree, onCancel }: { repo: string; tree: Tree; onCa
             {w.worktree}: {w.uncommitted ? `${w.uncommitted} uncommitted change${w.uncommitted > 1 ? "s" : ""}` : ""}
             {w.uncommitted && w.unpushed ? ", " : ""}
             {w.unpushed ? `${w.unpushed} commit${w.unpushed > 1 ? "s" : ""} not pushed` : ""}
-          </li>
-        ))}
-        {preview.steps.map((s) => (
-          <li key={`${s.plan}-${s.step}`} className="warn-text">
-            Plan step {s.title || s.step} ({s.plan}) owned by {s.owner} is {s.progress}, not complete.
           </li>
         ))}
       </ul>

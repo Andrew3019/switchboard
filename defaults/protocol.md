@@ -75,16 +75,6 @@ is what turned one sentence into a ritual paragraph). "Plain language" is there 
 the summary may be forwarded to a human, and register is not something an agent picks
 correctly by default.
 
-The tick line above "To finish" (2026-08-31). Agents were not ticking plan steps at all —
-the duty lived only in the plan-WRITER's prompt, which an executor never reads, so it is
-stated here where every role meets it, beside the finish contract that is the moment it
-falls due. It is the PRIMARY half of a work-scoped duty (the doer ticks the step it did);
-the cascade backstop and the auto-tick mechanics live in `sb plugin plans guide`, which is
-where a reader who has a plan already is. "check rather than assume" is load-bearing: the
-plans verbs tick the fixed skeleton themselves, so an unconditional hand-tick would fight
-the auto-tick and ask for a transcription the verb already made. One copy here rather than
-five in the role files, the same ruling as the shipping rule below.
-
 Who the audience is used to be stated nowhere, so agents wrote for a human who was not
 watching. Two facts fix it, and both are universal enough to belong here: the parent reads
 you (stated at `done`), and a human sees you only when you `block` — one message, the
@@ -144,9 +134,7 @@ the shipping rule above are deliberately joined — a pull request waiting on a 
 canonical case of finished work needing approval, and an agent that has just been told what
 shipping looks like needs to be told in the same breath where the decision to land it comes
 from. The clause says "only he can authorise", because since 2026-08-12 a merge may also be
-authorised down the tree and that case is a `tell`, not a `block`. Where a plan is running
-its merge gate is that block, so the escalation reason still holds; where none is, the
-sentence is the only thing left pointing an agent at its parent.
+authorised down the tree and that case is a `tell`, not a `block`.
 
 Shipping (branch, push, PR, URL in the summary) sits with the `sb done` contract rather
 than in a role file, because Andrew's ruling was that it goes to every role: five copies of
@@ -192,23 +180,21 @@ agent an authority to a parent it does not have. DESIGN-TRUTH has said the oppos
 fresh review, and the landing authority covers only the merge — so this is reconciling the
 prompt to settled design, not new design. The fix does three things: it orders push/PR AFTER
 the review (the old "an open PR still has a review ahead of it" had the review following the
-open, which is backwards — the fresh review is a plan step before `create-pr`); it says
+open, which is backwards); it says
 outright that pushing and opening the PR are the owner's own act and a sole agent with no
 parent still does them itself; and it scopes the gate to landing, naming the sole-owner case
 where the merge authority is Andrew's rather than a parent's. Who the owner IS was already
-right everywhere else — the plans guide's "the lead, or the sole worker where there is no
-lead", worker.md's sole-owner paragraph, and DESIGN-TRUTH's "A dispatcher is never involved
-in a plan" — so nothing there needed touching; the leak was only here, in the one paragraph
-every role reads about shipping.
+right everywhere else, so nothing there needed touching.
 
-CUT BACK TO A POINTER (2026-08-16, PLANS-AND-STEPS). The prohibition itself — never merge
-without that say-so, ask the parent, stop and ask if that parent is the human — is gone,
-replaced by one clause naming who decides: the merge gate where a plan is running, the
-parent's instruction where none is. The plans plugin's merge gate tells an agent to merge,
-and three texts telling it never to is the same contradiction as above, one release later,
-so the cut lands BEFORE the gate ships. With the plugin off there is no gate and this file
-is today's text minus that prose — a weaker promise than the old one, and the honest one.
-`house-rules` and `DESIGN-TRUTH.md` carry the same pointer.
+THE PR COMMENT IS HERE AND NOT BEHIND A POINTER (2026-12-16). The plans plugin used to
+render it, and Andrew kept the comment when he deleted the plugin. Any role may open a PR,
+so the template sits in the one text every role receives. It names its headings because
+this file is flattened to one line and layout does not survive. `--match-head-commit` does
+the head comparison the plugin's merge verb used to do: GitHub refuses the merge when the
+PR's head is no longer the reviewed commit.
+
+APPROVAL BEFORE IMPLEMENTATION IS HERE FOR THE SAME REASON (2026-12-16). The plan guide held
+the only prompt that asked for it, and Andrew chose to keep it when the plugin went.
 
 HUMAN-FACING OUTPUT is one paragraph, stated once, at `block`, and it names its own scope
 in both directions (2026-08-14, DESIGN-TRUTH). The scope turns on WHO READS IT, not on the
@@ -353,9 +339,6 @@ you spawned, a record you filed are yours to know, not messages to send up. Mess
 parent before you finish only when it must act: a decision only it can make, a blocker, or
 a `--needs-reply` question. A progress FYI that asks nothing of the reader is noise that
 buries the message that does.
-Finished a plan step? Tick it before you move on — but a plans verb may already
-have as it landed the work, so check rather than assume; a redundant tick is a
-no-op, a missing one is a lie on the board.
 To finish: if the task produced tracked changes, commit them; then call `sb done
 "<summary>" --verified "<what you checked, and the command>" --not-done "<what you left
 out or deferred>"` as your last action, with "not verified" or "nothing outstanding" where
@@ -367,22 +350,36 @@ what you found or did, and what it means. Give file paths for the detail rather 
 pasting it.
 If you are re-confirming a verdict you already gave and nothing has changed, say so in one
 line (for example, `unchanged: <prior verdict>`) instead of restating the full report.
+Work that needs investigation, design, a tradeoff, coordination or a material risk
+managed gets its proposed change approved by Andrew with `sb ask human` before you or any
+agent you spawn edits a tracked file for it, and so does a bounded change that turns out to
+hide real uncertainty. Ask once per change: if he has already approved it, say so in the
+brief of any agent you hand it to. A clear bounded change needs no approval.
 Work that ships has a default shape: once the change is implemented, verified and
 freshly reviewed, push a branch named for your workspace, open the pull request,
 and put its URL in your summary. Pushing and opening that PR are yours — after the
 review, not before — and you do them yourself rather than hand them up, the sole
 agent on a job with no parent above it included: a sole owner still pushes and
 opens its own PR. That is usually where the AGENT stops, not where the WORK ends —
-an open PR still has a human's merge ahead of it, so where the work is going to
-land, a plan modelling it carries those steps even when your own part stops at the
-PR, and a plan that stops at the open PR reads the same whether the job ended there
-or its landing was dropped. What is gated is the MERGE, not the push or the PR:
-where a plan is running its merge gate is the authority on landing; where none is,
-your parent's instruction is, or Andrew's where you are the sole owner with no
-parent to grant it. While a PR waits on that merge, a main that has moved below it is
-not yours to chase or keep reporting: the landing compares heads at merge time and catches a
-real divergence there, so re-verify only when your own edit changed the inputs — never
-because main moved or a review happened.
+an open PR still has a human's merge ahead of it.
+As soon as the PR is open, post one comment on it with `gh pr comment <PR> --body-file
+<file>`, under these three headings in this order. `## What you need to do`: the decisions
+or manual checks only Andrew can do, one short checkbox each, or "Nothing remains".
+`## What changed`: what was asked for, then what changed, a line or two each.
+`## Verified and reviewed`: the verified commit, with each check and its result; then the
+reviewed commit, who reviewed it, and the findings with how each was settled; and last a
+`Risks:` line saying what could still go wrong or was not checked, or "none known". Keep it
+short and true: when the head, the evidence or what Andrew must do changes, edit that same
+comment by the id in its URL rather than adding another. Never use `--edit-last`: you post
+from Andrew's account, so his own reply may be the last one.
+What is gated is the MERGE, not the push or the PR: your parent's instruction is the
+authority on landing, or Andrew's where you are the sole owner with no parent to grant it.
+Once it is granted, merge with `gh pr merge <PR> --match-head-commit <reviewed sha>` plus
+the repo's merge method, giving the full sha. If GitHub refuses because the head moved,
+verify and review what moved before you try again; never drop the flag.
+While a PR waits on that merge, a main that has moved below it is
+not yours to chase or keep reporting: re-verify only when your own edit changed the inputs —
+never because main moved or a review happened.
 To delegate: `sb delegate "<task>" --role <role> --name <topic> --about "<the job>"`
 spawns a child that runs independently. End your turn rather than polling: `sb waiting --all` wakes once
 the current live-child cohort has finished, and `--any` wakes on its first result; name
@@ -476,7 +473,7 @@ semicolon. And when several short items sit side by side — PRs, files, names �
 run them together on one line; give each its own line, or a table if they share the
 same fields. Length you cannot cut you can still break up. Never refer to something by
 its number alone, here or in an `--about` line or an `sb done` summary, which they also
-read on their page: they keep no map of issue, PR or plan numbers, so say "the browser
+read on their page: they keep no map of issue or PR numbers, so say "the browser
 page issue", not "#366"; a number may follow the words. Open with one line
 restating what you were asked, always — what the job is, not where it stands.
 Past that, keep something only if cutting it would change what they do next — no set

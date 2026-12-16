@@ -4,7 +4,7 @@ Three decisions, one test each, and each one is a thing that was TRUE BEFORE and
 come back:
 
 * the shipped role set is the v2 set — `worker` the general-purpose default, `researcher`,
-  `reviewer`, `planner`, `dispatcher` — with `lead`, `builder`, `qa` and `py-qa` gone;
+  `reviewer`, `dispatcher` — with `lead`, `builder`, `qa` and `py-qa` gone;
 * no role restricts what an agent may do: every role resolves to the whole vocabulary, and
   the role that used to be read-only is refused nothing;
 * nothing running is orphaned: a row seeded under the old narrow templates, under a role
@@ -38,10 +38,9 @@ class ShippedRoleSetTest(Fixture, unittest.TestCase):
 
     def test_the_shipped_set_is_the_v2_set_and_worker_is_the_default(self):
         """The vocabulary itself, and the two settings that decide what a spawn with no
-        `--role` gets and what an unknown stored role reads as. `planner` is in the set and
-        comes from the plans plugin, which ships enabled."""
+        `--role` gets and what an unknown stored role reads as."""""
         self.assertEqual(sorted(self.b.roles),
-                         ["dispatcher", "planner", "researcher", "reviewer", "worker"])
+                         ["dispatcher", "researcher", "reviewer", "worker"])
         for setting in ("default_role", "fallback_role"):
             with self.subTest(setting=setting):
                 self.assertEqual(
