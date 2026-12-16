@@ -290,7 +290,7 @@ class CliBoundaryTest(unittest.TestCase):
                          [{"label": "A", "detail": "because", "recommended": True},
                           {"label": "B", "detail": None, "recommended": False}])
         self.assertEqual(args.parts["links"],
-                         [{"title": "Note", "target": str(note), "kind": "file"},
+                         [{"title": "Note", "target": str(note.resolve()), "kind": "file"},
                           {"title": None, "target": "https://example.com/pr/1",
                            "kind": "url"}])
 

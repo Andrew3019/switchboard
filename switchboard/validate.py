@@ -186,7 +186,8 @@ def question_parts(*, about: Optional[str] = None, context: Optional[str] = None
     The text parts never reach herdr, so they may be multi-line. `context` is the whole
     explanation from the agent's chat — the human may read only the page — so it is capped
     like a message, not like a part. A file link is resolved
-    against `cwd` and stored in full, symlinks followed, because whoever reads it later stands somewhere else.
+    against `cwd` and stored in full, symlinks followed, because whoever reads it later
+    stands somewhere else.
     """
     options = list(options)
     links = list(links)
