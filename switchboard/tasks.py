@@ -183,14 +183,11 @@ def _next_spawn(db: sqlite3.Connection, m: dict) -> int:
 
 
 def _ended(db: sqlite3.Connection, m: dict) -> int:
-    """When a closed agent ended. A deleted one's last event is the nearest thing left."""
-    if not m["deleted"]:
-        return m["ended_at"]
-    row = db.execute("SELECT MAX(id) AS id FROM events WHERE agent=? AND id<?",
-                     (m["name"], _next_spawn(db, m))).fetchone()
-    at = row["id"] and db.execute("SELECT created_at FROM events WHERE id=?",
-                                  (row["id"],)).fetchone()["created_at"]
-    return at or m["created_at"] or 0
+    """When an agent's pane was closed. Its row says only when it reported."""
+    row = db.execute("SELECT MAX(created_at) AS at FROM events WHERE agent=? AND id>? AND id<? "
+                     "AND kind IN ('cleanup', 'self_closed')",
+                     (m["name"], m["spawn"] or 0, _next_spawn(db, m))).fetchone()
+    return row["at"] or m["ended_at"] or m["created_at"] or 0
 
 
 # ---------------------------------------------------------------------------

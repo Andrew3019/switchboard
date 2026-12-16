@@ -48,6 +48,19 @@ class TaskTest(unittest.TestCase):
         store.set_state(self.db, name, "done")
         store.update_agent(self.db, name, pane_id=None)
 
+    def test_github_must_answer_after_the_close_not_after_the_report(self):
+        tid = self.agent("a")
+        with mock.patch.object(store, "now", lambda: 2_000_000_000):
+            store.set_state(self.db, "a", "done")
+            tasks.sync(self.db, self.repo)
+        with mock.patch.object(store, "now", lambda: 2_000_000_100):
+            store.update_agent(self.db, "a", pane_id=None)
+            store.log_event(self.db, kind="cleanup", agent="a")
+        self.assertFalse(self.task(tid)["finished"])
+        with mock.patch.object(store, "now", lambda: 2_000_000_200):
+            tasks.sync(self.db, self.repo)
+        self.assertTrue(self.task(tid)["finished"])
+
     def task(self, tid):
         return next(t for t in tasks.load(self.db) if t["id"] == tid)
 

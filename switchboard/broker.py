@@ -5737,6 +5737,10 @@ class Broker:
         # so the wait stays outside the window `status.SPAWN_GRACE` covers.
         self._ready_pane(name, pane, where, env=env)
 
+        task_id = in_task["id"] if in_task else None
+        if not in_task and not is_top:
+            task_id = tasks.create(self.db, title=about, by=me)
+
         # Claim the name BEFORE herdr is asked to start anything. `agents.name` is a
         # PRIMARY KEY, and that index is the only arbiter two concurrent spawners share —
         # so the insert has to come first and be the thing that decides who wins. Doing it
@@ -5747,9 +5751,6 @@ class Broker:
         # below. `pane_id` is set from the start so the claim can be told apart from a husk
         # — a row with neither pane nor session is a dead run's leftovers and is safe to
         # replace, whereas this one belongs to a spawn that is happening right now.
-        task_id = in_task["id"] if in_task else None
-        if not in_task and not is_top:
-            task_id = tasks.create(self.db, title=about, by=me)
         claim = dict(
             name=name, role=role, parent=(None if me == HUMAN else me), task=task,
             cwd=str(where), workspace=ws, branch=branch,
@@ -7316,7 +7317,8 @@ class Broker:
             # OUTSIDE the transaction — the doorbell is a herdr subprocess (see `done`).
             if not repeat and not replay:
                 if parent:
-                    self._ring(parent, f"{self.tag_for(me, parent)} {self._say('notify.child_done')}",
+                    self._ring(parent, f"{self.tag_for(me, parent)} "
+                                       f"{self._say('notify.child_done')}",
                                mode=WHEN_IDLE, hold=self._burst_possible(parent))
                     reported = True
                 else:
@@ -7566,7 +7568,8 @@ class Broker:
             raise ValueError(f"question {qid} is already the human's")
         store.escalate_question(self.db, qid)
         store.log_event(self.db, kind="question_escalated", agent=q["asker"],
-                        question=qid, task_id=q["task_id"], by=me, was=q["target"], why=q["body"][:EVENT_CLIP])
+                        question=qid, task_id=q["task_id"], by=me, was=q["target"],
+                        why=q["body"][:EVENT_CLIP])
         self._surface(q["asker"], q["body"])
         return {"id": qid, "asker": q["asker"], "target": HUMAN}
 
