@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from switchboard import store, web
+from switchboard import store, tasks, web
 
 
 class WebTest(unittest.TestCase):
@@ -75,6 +75,18 @@ class Guard(WebTest):
         self.assertEqual(self.req("POST", "/api/q/repo/1/resolve", body="a=b", headers={
             **jar, "Origin": f"http://127.0.0.1:{self.port}",
             "Content-Type": "application/x-www-form-urlencoded"}).status, 415)
+
+
+class Card(WebTest):
+    def test_an_open_question_is_on_the_card_once(self):
+        tid = tasks.create(self.db, title="t", by="human")
+        store.create_agent(self.db, name="w", role="worker", task_id=tid)
+        qid = store.create_question(self.db, asker="w", target="human", body="look?", task_id=tid)
+        store.log_event(self.db, kind="question_asked", agent="w", task_id=tid, text="look?",
+                        question=qid, target="human")
+        [t] = web._read_repo(self.repo, web.Cache(web.Discovery([])))["tasks"]
+        self.assertEqual([q["id"] for q in t["questions"]], [qid])
+        self.assertEqual(([x["text"] for x in t["timeline"]], t["entries"]), (["Started"], 2))
 
 
 class MarkdownReader(WebTest):

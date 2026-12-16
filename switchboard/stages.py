@@ -266,6 +266,7 @@ class History:
             life = self.life(x["agent"], x["id"]) if x["agent"] else None
             out.append({
                 "id": x["id"], "at": x["at"], "kind": x["kind"], "text": x["text"],
+                "question": x.get("question"),
                 "more": x.get("more"), "stage": x.get("stage"), "answer": x.get("answer"),
                 "helper": bool(x.get("helper")),
                 "pr": pr and {"url": pr["url"], "title": pr["title"], "number": pr["number"]},
