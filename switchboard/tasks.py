@@ -337,8 +337,7 @@ def load(db: sqlite3.Connection) -> list[dict]:
     """Every task that was not moved into another, newest first.
 
     `finished` is true after a close somebody asked for, or once every agent is closed, no
-    pull request or question is open, and GitHub has answered since the last of that
-    happened. Until GitHub has answered, the task stays and `unchecked` says why.
+    pull request or question is open, and GitHub has answered since the last agent closed. Until GitHub has answered, the task stays and `unchecked` says why.
     """
     if not ready(db):
         return []
@@ -364,12 +363,10 @@ def load(db: sqlite3.Connection) -> list[dict]:
              "links": links.get(r["id"], []), "questions": questions.get(r["id"], [])}
         over = (all(m["closed"] for m in t["agents"]) and not t["questions"]
                 and not any(p["state"] == "open" for p in t["prs"]))
-        ended = None
-        if over:
-            ended = max([t["created_at"]] + [_ended(db, m) for m in t["agents"]]
-                        + [p["ended_at"] or 0 for p in t["prs"]])
-        t["finished"] = t["closed_at"] is not None or (over and ok_at >= ended)
-        t["finished_at"] = (t["closed_at"] or ended) if t["finished"] else None
+        left = max([t["created_at"]] + [_ended(db, m) for m in t["agents"]]) if over else 0
+        t["finished"] = t["closed_at"] is not None or (over and ok_at >= left)
+        t["finished_at"] = (t["closed_at"] or max(
+            [left] + [p["ended_at"] or 0 for p in t["prs"]])) if t["finished"] else None
         t["unchecked"] = not t["finished"] and (over or any(p["unchecked"] for p in t["prs"]))
         out.append(t)
     return out
@@ -616,7 +613,7 @@ def move(db: sqlite3.Connection, what: str, to: str, *, me: str) -> dict:
                 raise ValueError(f"{what} works under {agent['parent']}, and an agent and "
                                  f"everything under it stay in one task. Move the top of "
                                  f"its tree")
-            src, title = agent["task_id"], agent["about"] or what
+            src, title = agent["task_id"], agent["about"]
         dst = create(db, title=title, by=me, commit=False) if to == NEW \
             else resolve(db, to)["id"]
         if dst == src:

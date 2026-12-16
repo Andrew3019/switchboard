@@ -82,7 +82,7 @@ class TaskTest(unittest.TestCase):
         tasks.link(self.db, PR["url"], me="human", cwd=self.repo, task=tid)
         tasks.sync(self.db, self.repo)
         self.assertFalse(self.task(tid)["finished"], "its pull request is open")
-        self.gh[PR["url"]].update(state="MERGED", mergedAt="2020-01-01T00:00:00Z")
+        self.gh[PR["url"]].update(state="MERGED", mergedAt="2030-01-02T00:00:00Z")
         tasks.sync(self.db, self.repo)
         self.assertTrue(self.task(tid)["finished"])
 
