@@ -199,12 +199,14 @@ def catch_up(db: sqlite3.Connection, cwd) -> list[str]:
     closed = {m["name"] for found in past.agents.values() for m in found if m["closed"]}
     said = []
     for row in list(past.prs.values()):
+        if row["ours"] == 0:
+            continue
         if row["state"] == "open" and row["summary"] is None and row["summary_next"] is None \
                 and row["linked_by"] in closed and stages.told(db, row["linked_by"]):
             db.execute("UPDATE task_prs SET summary='' WHERE url=?", (row["url"],))
             db.commit()
             row = tasks._pr_row(db, row["url"])
-        if row["ours"] == 1 and _due(db, row, past):
+        if row["ours"] and _due(db, row, past):
             said += push(db, [row["url"]], cwd)
     return said
 
@@ -244,13 +246,13 @@ def _push(db: sqlite3.Connection, url: str, cwd) -> tuple[Optional[str], Optiona
                 cwd, {"body": compose(summary or STUB, entries)})
             if error:
                 return error, None
-            _save(db, url, posted=newest, comment_id=got["id"], summary=summary)
+            _save(db, url, posted=newest, comment_id=got["id"], summary=summary, posting=new)
             return None, None
         before, after = split(found["body"])
         if new:
             known = STUB if row["summary"] == "" else row["summary"]
             if before not in (known, new, STUB):
-                _save(db, url, comment_id=found["id"], summary=before)
+                _save(db, url, comment_id=found["id"], summary=before, posting=new)
                 return None, before
         _, error = tasks._gh(
             ["api", "--hostname", host, "-X", "PATCH",
@@ -261,14 +263,14 @@ def _push(db: sqlite3.Connection, url: str, cwd) -> tuple[Optional[str], Optiona
         # `summary` stays as we wrote it, so an edit of Andrew's is still seen as one.
         kept = new or (row["summary"] if row["summary"] is not None and row["comment_id"]
                        else "" if before == STUB else before)
-        _save(db, url, posted=newest, comment_id=found["id"], summary=kept)
+        _save(db, url, posted=newest, comment_id=found["id"], summary=kept, posting=new)
         return None, None
 
 
-def _save(db: sqlite3.Connection, url: str, **columns) -> None:
-    """Save what GitHub has now. A summary that was waiting has been posted or refused."""
-    if "summary" in columns:
-        columns["summary_next"] = None
-    db.execute(f"UPDATE task_prs SET {', '.join(f'{c}=?' for c in columns)} WHERE url=?",
-               (*columns.values(), url))
+def _save(db: sqlite3.Connection, url: str, *, posting: Optional[str] = None, **columns) -> None:
+    """Save what GitHub has now. `posting` is the waiting summary this settled, so that one
+    written meanwhile still waits."""
+    db.execute(f"UPDATE task_prs SET {', '.join(f'{c}=?' for c in columns)}, "
+               "summary_next=NULLIF(summary_next, ?) WHERE url=?",
+               (*columns.values(), posting, url))
     db.commit()

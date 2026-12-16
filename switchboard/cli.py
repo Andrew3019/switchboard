@@ -1676,7 +1676,9 @@ def _task_text(t: dict, *, full: bool = False) -> str:
             lines.append("  reports by helpers:")
             lines += [_entry_text(x) for x in helpers]
         elif helpers or left:
-            lines.append(f"    {left} earlier, {len(helpers)} reports by helpers: add --full")
+            rest = [f"{n} {what}" for n, what in (
+                (left, "earlier"), (len(helpers), "by helpers")) if n]
+            lines.append(f"    and {', '.join(rest)}: add --full")
     return "\n".join(lines)
 
 

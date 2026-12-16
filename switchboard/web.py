@@ -325,8 +325,10 @@ def _read_repo(repo: Repo, cache: Cache) -> dict:
                    "done": None, "closed": True}
                   for m in t["agents"] if m["deleted"]]
         own = [x for x in t["timeline"] if not x["helper"]]
+        waiting = {q["id"] for q in t["questions"]}
+        newest = [x for x in own if x.get("question") not in waiting][:ENTRIES_SHOWN]
         shown.append({**{k: v for k, v in t.items() if k != "agents"},
-                      "timeline": own[:ENTRIES_SHOWN], "entries": len(own),
+                      "timeline": newest, "entries": len(own),
                       "helper_reports": len(t["timeline"]) - len(own),
                       "nodes": nodes,
                       "roots": [n for n in rows if n in running

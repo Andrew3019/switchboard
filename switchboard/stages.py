@@ -192,16 +192,19 @@ class History:
                         "stage": stage}
                 for u in urls:
                     self._pr.setdefault(u, []).append(line)
-                homes = {self.prs[u]["task_id"]: u for u in urls if u in self.prs}
-                for tid, u in (homes or {home: None}).items():
-                    self._add(tid, u, line)
+                homes: dict[Optional[str], list[str]] = {}
+                for u in urls:
+                    if u in self.prs:
+                        homes.setdefault(self.prs[u]["task_id"], []).append(u)
+                for tid, on in (homes or {home: []}).items():
+                    self._add(tid, on[0] if len(on) == 1 else None, line)
                 continue
             bare = {**row, "kind": "stage", "stage": stage, "text": None}
             for u in moved:
                 self._pr.setdefault(u, []).append(bare)
             if kind in ("question_asked", "question_escalated"):
                 if kind == "question_escalated" or p.get("target") == tasks.HUMAN:
-                    full = {**row, "kind": "question", "stage": stage,
+                    full = {**row, "kind": "question", "question": p["question"], "stage": stage,
                             "text": p.get("text") or p.get("why")}
                     asked[p["question"]] = full
                 else:
@@ -231,13 +234,14 @@ class History:
                 stage_of[url] = p["stage"]
             return
         said = []
+        theirs = url in self.prs and self.prs[url]["ours"] == 0
         if kind == "pr_linked":
             stage_of[url] = p.get("stage")
-            said.append(("Pull request linked" if p.get("ours") == 0 else "Pull request opened",
-                         p.get("opened_at"), None))
-        state = p.get("state") if kind == "pr_linked" else kind[3:]
+            said.append(("Somebody else's pull request linked", None, None) if theirs
+                        else ("Pull request opened", p.get("opened_at"), None))
+        state = kind[3:] if kind != "pr_linked" else None if theirs else p.get("state")
         if state == "merged":
-            said.append(("Pull request merged", p.get("ended_at"), DONE))
+            said.append(("Pull request merged", p.get("ended_at"), None if theirs else DONE))
         elif state in ("closed", "reopened"):
             said.append(("Closed without merging" if state == "closed"
                          else "Pull request reopened", p.get("ended_at"), None))
