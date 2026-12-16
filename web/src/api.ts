@@ -25,6 +25,7 @@ export type Node = {
   about: string | null;
   question: { id: number; target: string; body: string; created_at: number } | null;
   done: { text: string | null; at: number } | null;
+  closed?: boolean;
 };
 
 export type PR = {
@@ -49,19 +50,35 @@ export type Question = {
   escalated_from: string | null;
   last_reply_at: number | null;
   parts: Parts | null;
-  top: string;
-  top_about: string | null;
+  task_id: string | null;
+  task_title: string | null;
   tree: Node[];
 };
 
-export type Tree = {
-  top: string;
-  about: string | null;
+export type TaskPR = Partial<PR> & {
+  url: string;
+  number: number;
+  title: string | null;
+  state: "open" | "merged" | "closed";
+  ended_at: number | null;
+  unchecked: boolean;
+};
+
+export type Task = {
+  id: string;
+  title: string | null;
   created_at: number;
+  finished: boolean;
+  finished_at: number | null;
+  unchecked: boolean;
+  activity: "needs you" | "working" | "stuck" | "idle" | "finished";
   nodes: Node[];
-  needs_you: number;
+  roots: string[];
+  prs: TaskPR[];
+  issues: { target: string; title: string | null }[];
+  files: { target: string; title: string | null }[];
+  questions: { id: number; asker: string; target: string; body: string }[];
   latest_report: { agent: string; text: string; at: number } | null;
-  prs: PR[];
 };
 
 export type Stuck = {
@@ -79,7 +96,8 @@ export type RepoState = {
   error?: string;
   status_error?: string | null;
   pr_error?: string | null;
-  trees: Tree[];
+  tasks: Task[];
+  no_task: PR[];
   questions: Question[];
   between: Question[];
   stuck: Stuck[];
@@ -114,6 +132,10 @@ export async function post(url: string, body: object = {}): Promise<Result> {
 }
 
 export const enc = encodeURIComponent;
+
+export function taskName(t: { id: string; title: string | null }): string {
+  return t.title || `Untitled task ${t.id}`;
+}
 
 export function ago(now: number, then: number | null | undefined): string {
   if (!then) return "never";

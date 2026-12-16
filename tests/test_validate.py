@@ -8,6 +8,7 @@ the flag that caused them, or as a shell that hangs for the full timeout.
 from __future__ import annotations
 
 import inspect
+import os
 import sys
 import tempfile
 import unittest
@@ -297,7 +298,10 @@ class CliBoundaryTest(unittest.TestCase):
         args = parse(["answer", "1", "yes\nand use main"])
         _validate(args)
         self.assertIn("\n", args.answer)
-        self.bad(["delegate", "do it", "--name", "x"])
+        with mock.patch.dict(os.environ, {"SB_AGENT": "lead-x"}):
+            self.bad(["delegate", "do it", "--name", "x"])
+        with mock.patch.dict(os.environ, clear=True):
+            _validate(parse(["delegate"]))
         # Not `sb start`: only a human runs it, and they are who `--about` is written for.
         _validate(parse(["start", "--name", "lore2"]))
         self.bad(["start", "--about", "two\nlines"])
@@ -356,7 +360,7 @@ class CliBoundaryTest(unittest.TestCase):
         from switchboard import broker as broker_mod
         sig = inspect.signature(broker_mod.Broker.ask)
         self.assertEqual([p for p in sig.parameters if p != "self"],
-                         ["target", "body", "parts", "me"])
+                         ["target", "body", "parts", "me", "task"])
         self.assertNotIn("timeout", sig.parameters)
 
     def test_agent_lookups_are_checked_too(self):

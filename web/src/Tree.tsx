@@ -2,7 +2,7 @@ import { Node, ago, span } from "./api";
 
 export function dotColor(n: Node): string {
   if (n.question?.target === "human") return "var(--amber)";
-  if (n.finished) return "var(--grey)";
+  if (n.finished || n.closed) return "var(--grey)";
   if (n.gone || n.derived === "stalled") return "var(--red)";
   return "var(--green)";
 }
@@ -13,6 +13,7 @@ export function say(n: Node, now: number): string {
       ? `Waiting on you: ${n.question.body}`
       : `Waiting on ${n.question.target} · ${span(now - n.question.created_at)}`;
   }
+  if (n.closed) return n.done?.text ? `Closed: ${n.done.text}` : "Closed";
   if (n.finished) return n.done?.text ? `Done: ${n.done.text}` : "Done";
   if (n.gone) return "Pane gone";
   const what = n.display || n.derived || n.state;
@@ -38,7 +39,7 @@ export function TreeList({
         const hot = n.name === highlight || (detail && n.question?.target === "human");
         return (
           <div
-            key={n.name}
+            key={`${n.name}-${n.created_at}`}
             className={`node${hot ? " hot" : ""}${n.depth === base ? " root" : ""}`}
             style={{ marginLeft: (n.depth - base) * 16 }}
           >

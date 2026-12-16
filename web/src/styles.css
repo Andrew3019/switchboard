@@ -161,7 +161,7 @@ main { max-width: 1376px; margin: 0 auto; padding: 28px 32px 64px; }
 .opt-detail { font-size: 13px; color: var(--muted); }
 .links { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 14px; }
 .file-link { display: inline-flex; gap: 6px; align-items: baseline; }
-textarea {
+textarea, select, form input {
   font: inherit;
   font-size: 15px;
   padding: 10px 12px;
@@ -216,20 +216,11 @@ textarea {
 .stuck { display: flex; gap: 10px; align-items: flex-start; }
 
 .activity { display: flex; flex-direction: column; gap: 32px; }
-.tcard { display: flex; flex-wrap: wrap; }
-.tree {
-  flex: 1 1 340px;
-  min-width: 0;
-  background: var(--soft);
-  border-right: 1px solid var(--line-2);
-  padding: 18px;
-  border-radius: 10px 0 0 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.tree .node.root { background: var(--card); outline: 1px solid var(--line); }
-.info { flex: 999 1 420px; min-width: 0; padding: 20px 24px; display: flex; flex-direction: column; gap: 14px; }
+.task { padding: 20px 24px; display: flex; flex-direction: column; gap: 14px; }
+.agents { background: var(--soft); border-radius: 8px; padding: 10px 14px; }
+.agents summary { cursor: pointer; font-size: 14px; }
+.agents[open] summary { margin-bottom: 8px; }
+.agents .node.root { background: var(--card); outline: 1px solid var(--line); }
 .ttitle { margin: 0; font-size: 18px; font-weight: 600; }
 .pill { font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 12px; background: #e2eef0; text-decoration: none; }
 .pill.amber { background: var(--amber); color: var(--ink); }
@@ -260,5 +251,5 @@ textarea {
   header.top { padding: 0 16px; }
   main { padding: 20px 16px 48px; }
   .md { padding: 20px 16px; }
-  .qtree, .tree { border-radius: 0 0 10px 10px; border-left: none; border-right: none; }
+  .qtree { border-radius: 0 0 10px 10px; border-left: none; border-right: none; }
 }

@@ -37,6 +37,7 @@ from . import presets as presets_mod
 from . import roles as roles_mod
 from . import status as status_mod
 from . import store
+from . import tasks
 from . import usage as usage_mod
 from . import validate
 from . import broker as broker_mod
@@ -200,6 +201,10 @@ def build_parser() -> argparse.ArgumentParser:
     # THE SPEC'S NAME FOR THE POSITIONAL (§11), not a second thing to carry. One call sets
     # the whole configuration, and a caller writing that call out flag by flag should not
     # have to remember which single item is positional.
+    d.add_argument("--task", dest="join_task", metavar="ID",
+                   help="put this agent in an existing task (see `sb task list`) instead "
+                        "of starting one. For a person or a dispatcher: an agent spawned "
+                        "by anyone else joins its caller's task")
     d.add_argument("--assignment", metavar="TASK",
                    help="the task, named as §11 names it — the same thing as the "
                         "positional TASK and refused beside it")
@@ -444,6 +449,10 @@ def build_parser() -> argparse.ArgumentParser:
                     help="an http(s) URL or an existing file path, optionally titled "
                          "(repeatable)")
 
+    ak.add_argument("--task", metavar="ID",
+                    help="the task this is about (see `sb task list`). A dispatcher says "
+                         "so; any other agent's question is filed under its own task")
+
     an = cmd("answer", help="answer somebody's question and wake them",
              description="Records the answer against the question, resolves it, and rings "
                          "the asker's doorbell with it.")
@@ -622,6 +631,38 @@ def build_parser() -> argparse.ArgumentParser:
     # is what is left of workspaces once that is true: the two read/teardown halves, which
     # are the human's, not an agent's. See DESIGN-TRUTH.md's "`sb workspace new` is
     # deleted, provided the other commands cover it fully".
+    tk = cmd("task", help="tasks: what was asked for, its agents, pull requests and files")
+    tsub = tk.add_subparsers(dest="tcmd", required=True, metavar="COMMAND")
+
+    def tcmd(name, **kw):
+        return tsub.add_parser(name, parents=[common], **kw)
+
+    tl = tcmd("list", help="the open tasks, and those that finished in the last week")
+    tl.add_argument("--all", action="store_true", help="every finished task too")
+    ts = tcmd("show", help="one task in full; your own when no id is given")
+    ts.add_argument("id", nargs="?", metavar="ID")
+    tr = tcmd("rename", help="name the task")
+    tr.add_argument("title")
+    tr.add_argument("--task", metavar="ID", help="default: your own")
+    tn = tcmd("link", help="tie a pull request, an issue or a file to the task")
+    tn.add_argument("target", metavar="TARGET",
+                    help="a pull request URL, an issue URL or a file path")
+    tn.add_argument("--task", metavar="ID", help="default: your own")
+    ti = tcmd("ignore", help="stop listing a pull request that belongs to no task")
+    ti.add_argument("url", metavar="URL")
+    tm = tcmd("move", help="move an agent and everything under it, a pull request, or "
+                           "everything in a task, into another task")
+    tm.add_argument("what", metavar="WHAT", help="an agent, a pull request URL or a task id")
+    tm.add_argument("--to", required=True, metavar="ID",
+                    help=f"the task to move it into, or `{tasks.NEW}` for one of its own")
+    tc = tcmd("close", help="close a task's agents and withdraw its questions",
+              description="Shows what closing would take and changes nothing, until --yes. "
+                          "Pull requests, worktrees and branches are left alone.")
+    tc.add_argument("id", metavar="ID")
+    tc.add_argument("--yes", dest="confirm", action="store_true", help="close it")
+    tcmd("sync", help="bring the tasks up to date with GitHub and the running agents; "
+                      "`list` and `sb web` run this themselves")
+
     w = cmd("workspace", help="workspaces (worktree + herdr workspace + lead)")
     wsub = w.add_subparsers(dest="wcmd", required=True)
 
@@ -807,7 +848,13 @@ def _validate(args) -> None:
             args.task = validate.line(args.task, "task")
         elif args.task is not None:
             args.task = validate.line(args.task, "task")
-        args.about = _about(args.about)
+        # A person may leave it out: their agent names the task once it knows the job.
+        if args.about is not None:
+            args.about = validate.line(args.about, "--about", max_len=validate.MAX_ABOUT)
+        elif _agent_caller(HUMAN) is not None:
+            raise validate.Invalid(
+                "--about is required: one plain line on what the job is, written for the "
+                "human. It is the title they read on the task's card.")
         # Not slugified here: the role is a user-facing lookup key. The resolver accepts
         # unique case/punctuation variants and refuses unknown or ambiguous values.
         args.role = validate.line(args.role, "--role", max_len=validate.MAX_TOKEN)
@@ -951,6 +998,9 @@ def _validate(args) -> None:
     elif cmd == "answer":
         args.answer = validate.text(args.answer, "answer")
 
+    elif cmd == "task" and args.tcmd == "rename":
+        args.title = validate.line(args.title, "title", max_len=validate.MAX_ABOUT)
+
     elif cmd == "workspace":
         # `list` takes no arguments at all and `close` takes only a name, so each one is
         # checked for what it actually carries.
@@ -993,16 +1043,6 @@ def _validate(args) -> None:
 
     elif cmd == "plugin":
         _validate_plugin(args)
-
-def _about(value: Optional[str]) -> str:
-    """`--about` on `sb delegate`. Required here and only here: not in `Broker.delegate`,
-    which `sb start` and plugins reach directly, and not on `sb start` (see `_validate`)."""
-    if value is None:
-        raise validate.Invalid(
-            '--about is required: one plain line on what the job is, written for the '
-            'human. It is the title they read on the agent\'s card.')
-    return validate.line(value, "--about", max_len=validate.MAX_ABOUT)
-
 
 def _plugins_file() -> str:
     """Where enablement is written, spelled the way the config says. See `_preset_dir_help`."""
@@ -1080,7 +1120,7 @@ def _validate_plugin(args) -> None:
 #
 # `workspace` left the list with `workspace new`: what is left of the verb reads and tears
 # down, and a store too old to spawn into is exactly when a human still needs both.
-_NEEDS_FRESH_SCHEMA = {"start", "delegate", "restore"}
+_NEEDS_FRESH_SCHEMA = {"start", "delegate", "restore", "task"}
 
 
 # Markers that say the typing is not being done by a human, any one of which is enough.
@@ -1422,11 +1462,14 @@ def _context_data(b: Broker, db, me: str, *, full: bool = False) -> dict:
     task = store._value(row, "task")
     if not full and isinstance(task, str):
         task = status_mod.clip(task, 240)
+    tid = store._value(row, "task_id")
+    mine = tasks.resolve(db, tid) if tid else None
     data = {
         "agent": me,
         "role": row["role"],
         "task": task,
         "assignment": task,
+        "in_task": ({"id": mine["id"], "title": mine["title"]} if mine else None),
         "parent": store._value(row, "parent"),
         "workspace": store._value(row, "workspace"),
         "pending_messages": len(unread),
@@ -1446,14 +1489,115 @@ def _context_data(b: Broker, db, me: str, *, full: bool = False) -> dict:
     return data
 
 
+# How long a finished task stays in a plain `sb task list`.
+TASKS_RECENT = 7 * 86400
+
+
+def _task(args, b: Broker, db, h, me: str) -> int:
+    """`sb task ...`."""
+    verb = args.tcmd
+    if verb == "sync":
+        r = tasks.sync(db, b.repo)
+        _emit(args, f"{len(r['prs'])} open pull request(s), {len(r['no_task'])} of yours "
+                    f"with no task" + (f"; not checked: {r['error']}" if r["error"] else ""), r)
+    elif verb in ("list", "show"):
+        synced = tasks.sync(db, b.repo) if verb == "list" else {}
+        snap = status_mod.collect(db, h, repo=b.repo)
+        found = tasks.view(db, {a.name: a.as_dict() for a in snap.agents},
+                           synced.get("prs", ()))
+        seen = b.tree_of(me)
+        for t in found:
+            t["agents_elsewhere"] = sum(m["name"] not in seen for m in t["agents"]) \
+                if seen is not None else 0
+            if t["agents_elsewhere"]:
+                t["agents"] = [m for m in t["agents"] if m["name"] in seen]
+                t["questions"] = [q for q in t["questions"] if q["asker"] in seen]
+                if t["latest_report"] and t["latest_report"]["agent"] not in seen:
+                    t["latest_report"] = None
+        if verb == "show":
+            tid = (tasks.resolve(db, args.id) if args.id
+                   else tasks.own_or(db, me, None))["id"]
+            t = next(t for t in found if t["id"] == tid)
+            _emit(args, _task_text(t), t)
+            return 0
+        if not args.all:
+            since = store.now() - TASKS_RECENT
+            found = [t for t in found if not t["finished"] or t["finished_at"] >= since]
+        lines = [_task_line(t) for t in found] or ["no tasks"]
+        lines += [f"No task yet: {p['title']}  {p['url']}" for p in synced["no_task"]]
+        if synced["error"]:
+            lines.append(f"GitHub was not checked: {synced['error']}")
+        _emit(args, "\n".join(lines), {"tasks": found, "no_task": synced["no_task"],
+                                       "error": synced["error"]})
+    elif verb == "rename":
+        r = tasks.rename(db, args.title, me=me, task=args.task)
+        _emit(args, f"task {tasks.label({'id': r['task'], 'title': r['title']})}", r)
+    elif verb == "link":
+        r = tasks.link(db, args.target, me=me, cwd=Path.cwd(), task=args.task)
+        _emit(args, f"linked {r['target']} to task {r['task']}"
+                    + (f" (GitHub was not checked: {r['error']})" if r["error"] else ""), r)
+    elif verb == "ignore":
+        r = tasks.ignore(db, args.url, me=me)
+        _emit(args, f"ignored {r['ignored']}", r)
+    elif verb == "move":
+        r = tasks.move(db, args.what, args.to, me=me)
+        _emit(args, f"moved {r['moved']} from task {r['from']} to {r['to']}"
+                    + (f" with {', '.join(r['agents'])}" if r["agents"] else ""), r)
+    elif args.confirm:
+        r = tasks.close(b, args.id, me=me)
+        _emit(args, f"closed task {tasks.label({'id': r['task'], 'title': r['title']})}"
+                    + (f" and {', '.join(r['closed'])}" if r["closed"] else ""), r)
+    else:
+        r = tasks.close_preview(b, args.id, me=me)
+        lines = [f"Closing task {tasks.label({'id': r['task'], 'title': r['title']})} would:",
+                 f"  close these agents: {', '.join(r['closing']) or 'none'}"]
+        lines += [f"  fail on {n}: {why}" for n, why in r["refused"]]
+        lines += [f"  withdraw {q['asker']}'s question {q['id']}: {q['body']}"
+                  for q in r["questions"]]
+        lines += [f"  leave {w['worktree']} with {w['uncommitted']} uncommitted change(s) "
+                  f"and {w['unpushed']} unpushed commit(s)" for w in r["work"]]
+        lines += [f"  leave this pull request open: {p['title'] or p['url']}"
+                  for p in r["prs"]]
+        lines.append(f"Nothing has changed. To close it: sb task close {r['task']} --yes")
+        _emit(args, "\n".join(lines), r)
+    return 0
+
+
+def _task_line(t: dict) -> str:
+    state = "finished" if t["finished"] else t["activity"]
+    total = len(t["agents"]) + t["agents_elsewhere"]
+    prs = [f"PR {p['number']} {p['state']}" for p in t["prs"]]
+    return f"{tasks.label(t)}  {state}" + (", not checked" if t["unchecked"] else "") \
+        + f"  {total} agent(s)" + (f"  {', '.join(prs)}" if prs else "")
+
+
+def _task_text(t: dict) -> str:
+    lines = [_task_line(t)]
+    lines += [f"  agent {m['name']} ({'closed' if m['closed'] else m['state']})"
+              for m in t["agents"]]
+    if t["agents_elsewhere"]:
+        lines.append(f"  {t['agents_elsewhere']} agent(s) under another dispatcher")
+    lines += [f"  pull request {p['state']}: {p['title'] or ''} {p['url']}" for p in t["prs"]]
+    lines += [f"  issue: {x['title'] or ''} {x['target']}" for x in t["issues"]]
+    lines += [f"  file: {x['target']}" for x in t["files"]]
+    lines += [f"  question {q['id']} from {q['asker']} to {q['target']}: {q['body']}"
+              for q in t["questions"]]
+    if t["latest_report"]:
+        lines.append(f"  latest report, {t['latest_report']['agent']}: "
+                     f"{status_mod.clip(t['latest_report']['text'], 400)}")
+    return "\n".join(lines)
+
+
 def _context_text(data: dict) -> str:
     """Render context vertically so it remains skimmable in a narrow pane."""
     def shown(value) -> str:
         return str(value) if value not in (None, "") else "none"
 
+    mine = data.get("in_task")
     lines = [
         f"Agent: {shown(data.get('agent'))}",
         f"Role: {shown(data.get('role'))}",
+        f"In task: {tasks.label(mine) if mine else 'none'}",
         f"Task: {shown(data.get('task'))}",
         f"Assignment: {shown(data.get('assignment'))}",
         f"Parent: {shown(data.get('parent'))}",
@@ -1937,7 +2081,7 @@ def _dispatch(args, b: Broker, db, h: Herdr) -> int:
         name = b.delegate(args.task, role=args.role, as_prompt=args.as_prompt,
                           topic=args.name, isolation=args.isolation,
                           model=args.model, with_=args.with_, me=me, handoff=args.handoff,
-                          about=args.about,
+                          about=args.about, join_task=args.join_task,
                           emit_guidance=not getattr(args, "json", False), **join)
         where = f" (joined workspace '{args.workspace}')" if args.workspace else ""
         # A spawn can end in three places, not two: confirmed, confirmed-nowhere-but-the
@@ -1967,6 +2111,9 @@ def _dispatch(args, b: Broker, db, h: Herdr) -> int:
                           f"  state     {agent['state']}")
         _emit(args, human, receipt)
         return 0
+
+    if cmd == "task":
+        return _task(args, b, db, h, me)
 
     if cmd == "grant":
         r = b.grant(args.agent, args.cap, delegable=args.delegable,
@@ -2099,11 +2246,11 @@ def _dispatch(args, b: Broker, db, h: Herdr) -> int:
             payload.append(item)
             if full:
                 # Full preserves the pre-v2 multiline inbox rendering.
-                lines.append(f"[{m['id']}] {broker_mod.tag(m['from_agent'])} {m['body']}")
+                lines.append(f"[{m['id']}] {b.tag_for(m['from_agent'], me)} {m['body']}")
                 if _no_reply(m):
                     lines.append("    " + config.prompt("notify.no_reply", b.repo))
             else:
-                lines.append(f"[{m['id']}] {broker_mod.tag(m['from_agent'])} "
+                lines.append(f"[{m['id']}] {b.tag_for(m['from_agent'], me)} "
                              f"{status_mod.clip(m['body'], 240)}")
                 if _no_reply(m):
                     lines.append("    " + config.prompt("notify.no_reply", b.repo))
@@ -2194,7 +2341,7 @@ def _dispatch(args, b: Broker, db, h: Herdr) -> int:
         return 0
 
     if cmd == "ask":
-        r = b.ask(args.target, args.question, parts=args.parts, me=me)
+        r = b.ask(args.target, args.question, parts=args.parts, me=me, task=args.task)
         if r["target"] == HUMAN:
             # Says WHAT they read, not just that they were told. "The board", not `sb
             # board`: this is read by an agent, and the verb is deliberately not part of an

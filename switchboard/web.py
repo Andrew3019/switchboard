@@ -3,7 +3,8 @@
 One foreground process, started by hand. It reads each repo's store read-only and never
 writes to one: every write runs this checkout's `bin/sb` as a child, in the repo's main
 checkout, with the agent environment removed so the caller is the human. Agent states come
-from `sb status --json` run in each repo, so no repo's plugin code is loaded in here.
+from `sb status --json` run in each repo, so no repo's plugin code is loaded in here, and
+pull requests from `sb task sync`, which is also what saves the links between them and tasks.
 """
 
 from __future__ import annotations
@@ -26,16 +27,17 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Optional
 
-from . import codex, collector, config, output, store, usage, validate
+from . import codex, collector, config, output, store, tasks, usage, validate
 
 HOST = "127.0.0.1"
 COOKIE = "sbweb"
 TOKEN_ENV = "SB_WEB_TOKEN"
 STATUS_EVERY = 5
-PR_EVERY = 30
+SYNC_EVERY = 30
 SOURCE_EVERY = 5
 SB_TIMEOUT = 60
 CLOSE_TIMEOUT = 600
+SYNC_TIMEOUT = 180
 TRANSCRIPT_LINES = 200
 MAX_BODY = 200_000
 HUMAN = "human"
@@ -167,50 +169,26 @@ def _json(text: Optional[str]) -> Any:
         return None
 
 
-def _summary(payload: Optional[str]) -> Optional[str]:
-    p = _json(payload) or {}
-    text = p.get("text") or p.get("summary")
-    return text.split(" | verified: ")[0] if text else None
-
-
-def _pr_line(pr: dict) -> dict:
-    review = {"APPROVED": "approved", "CHANGES_REQUESTED": "changes requested",
-              "REVIEW_REQUIRED": "review pending"}.get(pr.get("reviewDecision") or "",
-                                                      "no review yet")
-    checks = [c.get("conclusion") or c.get("state") or c.get("status")
-              for c in pr.get("statusCheckRollup") or []]
-    if not checks:
-        check = None
-    elif any(c in ("FAILURE", "ERROR", "TIMED_OUT", "CANCELLED") for c in checks):
-        check = "checks failing"
-    elif all(c in ("SUCCESS", "NEUTRAL", "SKIPPED") for c in checks):
-        check = "checks passing"
-    else:
-        check = "checks running"
-    return {"number": pr.get("number"), "title": pr.get("title"), "url": pr.get("url"),
-            "branch": pr.get("headRefName"), "draft": bool(pr.get("isDraft")),
-            "review": review, "checks": check, "created_at": pr.get("createdAt"),
-            "waiting_merge": False}
-
-
 class Cache:
-    """Per-repo `sb status --json` and `gh pr list`, refreshed in the background."""
+    """Per-repo `sb status --json` and `sb task sync`, refreshed in the background."""
 
     def __init__(self, discovery: Discovery):
         self.discovery = discovery
         self.status: dict[str, dict] = {}
         self.status_error: dict[str, str] = {}
-        self.prs: dict[str, list[dict]] = {}
+        self.synced: dict[str, dict] = {}
         self.pr_error: dict[str, str] = {}
-        self.pr_at: dict[str, float] = {}
+        self.sync_at: dict[str, float] = {}
         self.pool = ThreadPoolExecutor(max_workers=8)
 
     def tick(self) -> None:
         repos = list(self.discovery.refresh().values())
         list(self.pool.map(self._status, repos))
         now = time.time()
-        due = [r for r in repos if now - self.pr_at.get(r.id, 0) >= PR_EVERY]
-        list(self.pool.map(self._prs, due))
+        for repo in repos:
+            if now - self.sync_at.get(repo.id, 0) >= SYNC_EVERY:
+                self.sync_at[repo.id] = now
+                self.pool.submit(self._sync, repo)
 
     def _status(self, repo: Repo) -> None:
         r = run_sb(repo, ["status", "--json", "--all"], poll=True)
@@ -220,28 +198,16 @@ class Cache:
         else:
             self.status_error[repo.id] = r["error"] or "sb status gave no JSON"
 
-    def _prs(self, repo: Repo) -> None:
-        self.pr_at[repo.id] = time.time()
-        try:
-            p = subprocess.run(
-                ["gh", "pr", "list", "--state", "open", "--limit", "50", "--json",
-                 "number,title,url,headRefName,reviewDecision,isDraft,createdAt,"
-                 "statusCheckRollup"],
-                cwd=str(repo.checkout), env=child_env(), capture_output=True, text=True,
-                timeout=20)
-        except (OSError, subprocess.TimeoutExpired) as e:
-            self.pr_error[repo.id] = str(e)
+    def _sync(self, repo: Repo) -> None:
+        r = run_sb(repo, ["task", "sync", "--json"], timeout=SYNC_TIMEOUT, poll=True)
+        if not (r["ok"] and isinstance(r["result"], dict)):
+            self.pr_error[repo.id] = r["error"] or "sb task sync gave no JSON"
             return
-        if p.returncode != 0 and ("none of the git remotes" in p.stderr
-                                  or "no git remotes found" in p.stderr):
-            self.prs[repo.id] = []
+        if not r["result"]["error"]:
+            self.synced[repo.id] = r["result"]
             self.pr_error.pop(repo.id, None)
-            return
-        if p.returncode != 0:
-            self.pr_error[repo.id] = p.stderr.strip() or "gh pr list failed"
-            return
-        self.prs[repo.id] = [_pr_line(x) for x in json.loads(p.stdout or "[]")]
-        self.pr_error.pop(repo.id, None)
+        else:
+            self.pr_error[repo.id] = r["result"]["error"]
 
     def loop(self) -> None:
         while True:
@@ -252,13 +218,6 @@ class Cache:
             time.sleep(STATUS_EVERY)
 
 
-def latest_report(reports: list[tuple]) -> Optional[dict]:
-    if not reports:
-        return None
-    at, agent, text = max(reports)
-    return {"agent": agent, "text": text, "at": at}
-
-
 def _read_repo(repo: Repo, cache: Cache) -> dict:
     """Everything the page shows for one repo, from its store and the caches."""
     db = store.connect(path=repo.db_path, readonly=True)
@@ -266,15 +225,16 @@ def _read_repo(repo: Repo, cache: Cache) -> dict:
         agents = {r["name"]: dict(r) for r in db.execute(
             "SELECT * FROM agents ORDER BY created_at, name")}
         qcols = _columns(db, "questions")
-        parts_col = ", q.parts AS parts" if "parts" in qcols else ", NULL AS parts"
+        optional = "".join(f", q.{c}" if c in qcols else f", NULL AS {c}"
+                           for c in ("parts", "task_id"))
         questions = [dict(r) for r in db.execute(
-            f"SELECT q.id, q.asker, q.target, q.body, q.created_at, q.escalated_at{parts_col} "
+            f"SELECT q.id, q.asker, q.target, q.body, q.created_at, q.escalated_at{optional} "
             "FROM questions q JOIN agents a ON a.name = q.asker "
             "WHERE q.state = 'open' AND a.ended_at IS NULL ORDER BY q.id")]
         replied = dict(db.execute(
             "SELECT to_agent, MAX(created_at) FROM messages WHERE from_agent = ? "
             "GROUP BY to_agent", (HUMAN,)).fetchall())
-        done = {r["agent"]: {"text": _summary(r["payload"]), "at": r["created_at"]}
+        done = {r["agent"]: {"text": tasks.report_text(r["payload"]), "at": r["created_at"]}
                 for r in db.execute(
                     "SELECT agent, payload, created_at FROM events WHERE id IN "
                     "(SELECT MAX(id) FROM events WHERE kind = 'done' GROUP BY agent)")}
@@ -286,10 +246,14 @@ def _read_repo(repo: Repo, cache: Cache) -> dict:
                     "AND json_extract(payload, '$.question') = ? ORDER BY id DESC LIMIT 1",
                     (q["id"],)).fetchone()
                 escalated[q["id"]] = (_json(row["payload"]) or {}).get("was") if row else None
+        status = cache.status.get(repo.id)
+        synced = cache.synced.get(repo.id, {})
+        settled = {r["url"] for r in db.execute("SELECT url FROM task_prs")} \
+            if tasks.ready(db) else set()
+        found = tasks.view(db, status or {}, synced.get("prs", ()))
     finally:
         db.close()
 
-    status = cache.status.get(repo.id)
     for name, a in agents.items():
         s = (status or {}).get(name)
         a["status"] = s
@@ -310,10 +274,6 @@ def _read_repo(repo: Repo, cache: Cache) -> dict:
         q["last_reply_at"] = replied.get(q["asker"])
         open_by_asker.setdefault(q["asker"], []).append(q)
 
-    prs = cache.prs.get(repo.id, [])
-    for pr in prs:
-        pr["waiting_merge"] = pr["review"] == "approved"
-
     def node(name: str, depth: int) -> dict:
         a = agents[name]
         s = a["status"] or {}
@@ -332,40 +292,38 @@ def _read_repo(repo: Repo, cache: Cache) -> dict:
             "done": done.get(name),
         }
 
-    trees, top_of = [], {}
-    for top in tops:
-        nodes: list[dict] = []
+    def walk(name: str, depth: int) -> list[dict]:
+        return [node(name, depth)] + [n for c in children.get(name, [])
+                                      for n in walk(c, depth + 1)]
 
-        def walk(name: str, depth: int) -> None:
-            top_of[name] = top
-            nodes.append(node(name, depth))
-            for c in children.get(name, []):
-                walk(c, depth + 1)
-
-        walk(top, 0)
-        shown = [n for n in nodes if n["visible"]]
-        if not shown:
-            continue
-        names = {n["name"] for n in shown}
-        reports = [(n["done"]["at"], n["name"], n["done"]["text"]) for n in shown
-                   if n["done"] and n["done"]["text"]]
-        branches = {n["branch"] or n["workspace"] for n in shown}
-        trees.append({
-            "top": top, "about": agents[top].get("about"),
-            "created_at": agents[top]["created_at"], "nodes": shown,
-            "needs_you": sum(1 for q in questions if q["asker"] in names
-                             and q["target"] == HUMAN),
-            "latest_report": latest_report(reports),
-            "prs": [p for p in prs if p["branch"] in branches],
-        })
-
-    tree_by_top = {t["top"]: t for t in trees}
+    trees = {top: walk(top, 0) for top in tops}
+    top_of = {n["name"]: top for top, nodes in trees.items() for n in nodes}
+    known = {t["id"]: t for t in found}
     for q in questions:
-        top = top_of.get(q["asker"], q["asker"])
-        q["top"] = top
-        q["top_about"] = agents[top].get("about")
-        q["tree"] = (tree_by_top[top]["nodes"] if top in tree_by_top
-                     else [node(q["asker"], 0)])
+        top = top_of.get(q["asker"])
+        task = known.get(q["task_id"])
+        q["task_title"] = task and task["title"]
+        q["tree"] = ([n for n in trees[top] if n["visible"]] if top else []) \
+            or [node(q["asker"], 0)]
+
+    shown = []
+    for t in found:
+        rows = {m["name"]: m for m in t["agents"] if not m["deleted"]}
+        nodes, roots = [], []
+        for name in rows:
+            if rows[name]["parent"] not in rows:
+                inside = [n for n in walk(name, 0) if n["name"] in rows]
+                nodes += [{**n, "closed": rows[n["name"]]["closed"]} for n in inside]
+                if not rows[name]["closed"]:
+                    roots.append(name)
+        nodes += [{"name": m["name"], "parent": m["parent"], "depth": 0, "role": m["role"],
+                   "state": "closed", "derived": None, "display": None, "gone": False,
+                   "finished": True, "last_activity": None, "created_at": m["created_at"],
+                   "branch": m["branch"], "about": m["about"], "question": None,
+                   "done": None, "closed": True}
+                  for m in t["agents"] if m["deleted"]]
+        shown.append({**{k: v for k, v in t.items() if k != "agents"},
+                      "nodes": nodes, "roots": roots})
 
     stuck = []
     for name, a in agents.items():
@@ -381,12 +339,13 @@ def _read_repo(repo: Repo, cache: Cache) -> dict:
         "id": repo.id, "name": repo.checkout.name, "checkout": str(repo.checkout),
         "status_error": cache.status_error.get(repo.id),
         "pr_error": cache.pr_error.get(repo.id),
-        "trees": trees,
+        "tasks": shown,
+        "no_task": [p for p in synced.get("no_task", []) if p["url"] not in settled],
         "questions": [q for q in questions if q["target"] == HUMAN],
         "between": [q for q in questions if q["target"] != HUMAN
                     and agents.get(q["target"], {}).get("ended_at") is None],
         "stuck": stuck,
-        "prs": prs,
+        "prs": synced.get("prs", []),
     }
 
 
@@ -397,55 +356,9 @@ def state(cache: Cache) -> dict:
             repos.append(_read_repo(repo, cache))
         except (sqlite3.Error, OSError) as e:
             repos.append({"id": repo.id, "name": repo.checkout.name,
-                          "checkout": str(repo.checkout), "error": str(e), "trees": [],
-                          "questions": [], "between": [], "stuck": [], "prs": []})
+                          "checkout": str(repo.checkout), "error": str(e), "tasks": [],
+                          "no_task": [], "questions": [], "between": [], "stuck": [], "prs": []})
     return {"now": int(time.time()), "repos": repos}
-
-
-def _subtree(repo: Repo, name: str) -> list[sqlite3.Row]:
-    db = store.connect(path=repo.db_path, readonly=True)
-    try:
-        rows = db.execute("SELECT * FROM agents").fetchall()
-    finally:
-        db.close()
-    kids: dict[str, list] = {}
-    for r in rows:
-        kids.setdefault(r["parent"], []).append(r)
-    out, todo = [], [r for r in rows if r["name"] == name]
-    while todo:
-        r = todo.pop()
-        out.append(r)
-        todo.extend(kids.get(r["name"], []))
-    return out
-
-
-def close_preview(repo: Repo, name: str, cache: Cache) -> dict:
-    """What closing this tree would take with it, read from the same verb that will run."""
-    dry = run_sb(repo, ["cleanup", "--json", "--force", "--dry-run", name])
-    members = _subtree(repo, name)
-    names = {r["name"] for r in members}
-    db = store.connect(path=repo.db_path, readonly=True)
-    try:
-        questions = [dict(r) for r in db.execute(
-            "SELECT id, asker, target, body FROM questions WHERE state = 'open'")
-            if r["asker"] in names or r["target"] in names]
-    finally:
-        db.close()
-    work = []
-    for cwd in sorted({r["cwd"] for r in members if r["cwd"]}):
-        if Path(cwd).resolve() == repo.checkout or not Path(cwd).is_dir():
-            continue
-        dirty = _git(cwd, "status", "--porcelain")
-        ahead = _git(cwd, "rev-list", "--count", "HEAD", "--not", "--remotes")
-        n_dirty = len(dirty.splitlines()) if dirty else 0
-        n_ahead = int(ahead.strip()) if ahead and ahead.strip().isdigit() else 0
-        if n_dirty or n_ahead:
-            work.append({"worktree": cwd, "uncommitted": n_dirty, "unpushed": n_ahead})
-    branches = {r["branch"] or r["workspace"] for r in members}
-    prs = [p for p in cache.prs.get(repo.id, []) if p["branch"] in branches]
-    closing = (dry["result"] or {}).get("closed", []) if isinstance(dry["result"], dict) else []
-    return {"ok": dry["ok"], "error": dry["error"], "closing": closing,
-            "questions": questions, "work": work, "prs": prs}
 
 
 def _md_roots(repo: Repo) -> list[Path]:
@@ -457,8 +370,12 @@ def _md_roots(repo: Repo) -> list[Path]:
 
 
 def _linked(repo: Repo, path: str) -> bool:
+    """Was this exact path linked to a task, or from a question?"""
     db = store.connect(path=repo.db_path, readonly=True)
     try:
+        if _columns(db, "task_links") and db.execute(
+                "SELECT 1 FROM task_links WHERE kind='file' AND target=?", (path,)).fetchone():
+            return True
         if "parts" not in _columns(db, "questions"):
             return False
         for r in db.execute("SELECT parts FROM questions WHERE parts LIKE ?",
@@ -476,7 +393,7 @@ def read_markdown(repo: Repo, path: str) -> tuple[int, dict]:
     if not p.is_absolute() or p.suffix.lower() != ".md" or ".git" in p.parts:
         return 403, {"error": "only absolute .md paths outside .git"}
     if not _linked(repo, path):
-        return 403, {"error": "that file is not linked from any question"}
+        return 403, {"error": "that file is not linked to a task or from a question"}
     for parent in [p, *p.parents]:
         if parent.is_symlink():
             return 403, {"error": "a symlink in the path"}
@@ -632,6 +549,34 @@ class Handler(BaseHTTPRequestHandler):
             "https://fonts.googleapis.com; font-src https://fonts.gstatic.com; "
             "img-src 'self' data:; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"})
 
+    @staticmethod
+    def _task_argv(key: str, verb: str, body: dict) -> Optional[list[str]]:
+        """The `sb task` command behind a button, or None when the call makes no sense.
+
+        `key` is a task id, or `pr` for a pull request that has no task.
+        """
+        def arg(name: str) -> Optional[str]:
+            v = body.get(name)
+            return v if isinstance(v, str) and v.strip() else None
+
+        base = ["task", verb, "--json"]
+        if key == "pr":
+            url, to = arg("url"), arg("task")
+            if verb == "ignore" and url:
+                return [*base, "--", url]
+            if verb == "link" and url and to:
+                return [*base, f"--task={to}", "--", url]
+            return None
+        if not tasks.ID.match(key):
+            return None
+        if verb == "rename" and (title := arg("title")):
+            return [*base, f"--task={key}", "--", title]
+        if verb == "move" and (to := arg("to")):
+            return [*base, f"--to={to}", key]
+        if verb == "preview":
+            return ["task", "close", "--json", key]
+        return [*base, "--yes", key] if verb == "close" else None
+
     def do_POST(self):
         if not self._guard():
             return
@@ -666,6 +611,9 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(400, {"error": "the answer is empty"})
                 return self._json(200, run_sb(repo, ["answer", "--json", key, "--", text]))
             return self._json(200, run_sb(repo, [verb, "--json", key]))
+        if kind == "task" and (argv := self._task_argv(key, verb, body)):
+            return self._json(200, run_sb(
+                repo, argv, timeout=CLOSE_TIMEOUT if verb == "close" else SB_TIMEOUT))
         name = self._name(key)
         if name is None:
             return
@@ -682,11 +630,6 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"ok": p.returncode == 0,
                                     "error": (p.stderr or p.stdout).strip() or None
                                     if p.returncode else None})
-        if kind == "tree" and verb == "preview":
-            return self._json(200, close_preview(repo, name, self.server.cache))
-        if kind == "tree" and verb == "close":
-            return self._json(200, run_sb(repo, ["cleanup", "--json", "--force", name],
-                                          timeout=CLOSE_TIMEOUT))
         self._json(404, {"error": "no such call"})
 
 

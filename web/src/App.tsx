@@ -47,12 +47,9 @@ export function App() {
 
   const at = where.params.get("at");
   useEffect(() => {
-    if (where.view === "needs" && at && state) document.getElementById(at)?.scrollIntoView({ block: "start" });
+    if (at && state) document.getElementById(at)?.scrollIntoView({ block: "start" });
   }, [where.view, at, state !== null]);
 
-  const go = (h: string) => {
-    window.location.hash = h;
-  };
   const all = state?.repos ?? [];
   const repos = repo ? all.filter((r) => r.id === repo) : all;
   const asking = all.reduce((n, r) => n + r.questions.length, 0);
@@ -94,7 +91,7 @@ export function App() {
       {error && <div className="banner">Cannot reach sb web: {error}</div>}
       {!state && !error && <main className="empty">Loading…</main>}
       {state && where.view === "needs" && <NeedsYou state={state} repos={repos} />}
-      {state && where.view === "activity" && <Activity state={state} repos={repos} go={go} />}
+      {state && where.view === "activity" && <Activity state={state} repos={repos} at={at} />}
       {state && where.view === "read" && (
         <Reader
           repo={where.params.get("repo") || ""}

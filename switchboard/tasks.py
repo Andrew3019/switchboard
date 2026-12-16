@@ -1,0 +1,874 @@
+"""Tasks: what a person asked for, with its agents, pull requests, questions and files.
+
+Agents, questions, pull requests and links each name one task. An agent whose row has been
+deleted keeps its place through the last `task_joined` event of its spawn. Whether a task is
+finished is worked out here on every read; only a close somebody asked for is saved.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import sqlite3
+import subprocess
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Iterable, Optional
+
+from . import config, store
+
+HUMAN = config.setting("vocabulary.human")
+MAIN = config.setting("vocabulary.main_role")
+NEW = "new"
+BY_SB = "sb"
+JOINED = "task_joined"
+HISTORY_READ = "task_history_read"
+SPAWN_WINDOW = 600
+GH_TIMEOUT = 20
+OPEN_LIMIT = 100
+OK_AT, TRIED_AT = "tasks:github_ok_at", "tasks:github_tried_at"
+
+ID = re.compile(r"t\d+\Z")
+_GITHUB = re.compile(r"(https?://[^/\s?#]+/[^/\s?#]+/[^/\s?#]+/(pull|issues)/(\d+))(?:[/?#]\S*)?\Z",
+                     re.I)
+_LIST_FIELDS = ("number,title,url,headRefName,reviewDecision,isDraft,createdAt,"
+                "statusCheckRollup,isCrossRepository")
+_VIEW_FIELDS = _LIST_FIELDS + ",state,mergedAt,closedAt"
+
+
+# ---------------------------------------------------------------------------
+# One task
+# ---------------------------------------------------------------------------
+
+
+def resolve(db: sqlite3.Connection, tid: str) -> sqlite3.Row:
+    """The task with this id, or the one it was moved into."""
+    row = db.execute("SELECT * FROM tasks WHERE id=?", (tid,)).fetchone()
+    if row is None:
+        raise KeyError(f"no such task: {tid} (see: sb task list)")
+    return resolve(db, row["moved_to"]) if row["moved_to"] else row
+
+
+def label(row) -> str:
+    """`t3 "Export reports"`, for a line a person or an agent reads."""
+    return f'{row["id"]} "{row["title"]}"' if row["title"] else f'{row["id"]} (untitled)'
+
+
+def of_agent(db: sqlite3.Connection, name: str) -> Optional[str]:
+    row = store.get_agent(db, name)
+    return store._value(row, "task_id") if row is not None else None
+
+
+def elsewhere(db: sqlite3.Connection, sender: str, to: str) -> str:
+    """` (task t3 "Export")` when `sender` works in a task and `to` is not in it, else ``."""
+    theirs = of_agent(db, sender)
+    if theirs is None or theirs == of_agent(db, to):
+        return ""
+    return f" (task {label(resolve(db, theirs)).replace(']', ')')})"
+
+
+def chooses(db: sqlite3.Connection, me: str) -> bool:
+    """May `me` start or pick a task? Only a person or a dispatcher, which are in none."""
+    if me == HUMAN:
+        return True
+    row = store.get_agent(db, me)
+    return row is not None and bool(row["is_top"])
+
+
+def require_choice(db: sqlite3.Connection, me: str, what: str) -> None:
+    if not chooses(db, me):
+        raise ValueError(f"only a person or a dispatcher can {what}: you work inside one "
+                         f"task. Report it to your parent instead")
+
+
+def create(db: sqlite3.Connection, *, title: Optional[str], by: str,
+           at: Optional[int] = None, commit: bool = True) -> str:
+    cur = db.execute(
+        "INSERT INTO tasks (id, title, created_by, created_at) "
+        "SELECT 't' || (COALESCE(MAX(CAST(SUBSTR(id, 2) AS INTEGER)), 0) + 1), ?, ?, ? "
+        "FROM tasks", (title, by, at or store.now()))
+    tid = db.execute("SELECT id FROM tasks WHERE rowid=?", (cur.lastrowid,)).fetchone()["id"]
+    if commit:
+        db.commit()
+    return tid
+
+
+def discard(db: sqlite3.Connection, tid: str) -> None:
+    """Delete a task whose first agent never started."""
+    db.execute("UPDATE agents SET task_id=NULL WHERE task_id=?", (tid,))
+    db.execute("DELETE FROM tasks WHERE id=?", (tid,))
+    db.commit()
+
+
+def reopen(db: sqlite3.Connection, tid: str, *, commit: bool = True) -> None:
+    """Forget a person's close: something in the task is live again."""
+    cur = db.execute("UPDATE tasks SET closed_at=NULL, closed_by=NULL "
+                     "WHERE id=? AND closed_at IS NOT NULL", (tid,))
+    if cur.rowcount:
+        store.log_event(db, kind="task_reopened", task_id=tid, commit=False)
+    if commit:
+        db.commit()
+
+
+def _log_join(db: sqlite3.Connection, tid: str, agent: dict) -> None:
+    """Logged against no agent, because an event that names one counts as its activity."""
+    store.log_event(db, kind=JOINED, task_id=tid, commit=False, **{
+        k: agent[k] for k in ("name", "spawn", "role", "parent", "branch", "workspace",
+                              "about", "created_at")})
+
+
+def joined(db: sqlite3.Connection, name: str) -> None:
+    """Record that a newly spawned agent entered the task on its row."""
+    row = store.get_agent(db, name)
+    spawn = db.execute("SELECT MAX(id) AS id FROM events WHERE kind='delegate' AND agent=?",
+                       (name,)).fetchone()["id"]
+    _log_join(db, row["task_id"], {**dict(row), "spawn": spawn})
+    reopen(db, row["task_id"])
+
+
+# ---------------------------------------------------------------------------
+# Who is in a task
+# ---------------------------------------------------------------------------
+
+
+def pane_closed(row) -> bool:
+    """Closed by `sb cleanup` or `sb close`. Neither a report nor a crash counts."""
+    return row["ended_at"] is not None and row["pane_id"] is None
+
+
+def _joins(db: sqlite3.Connection) -> dict[tuple, dict]:
+    """The latest join of every spawn, keyed `(name, spawn)`: names are reused."""
+    out = {}
+    for e in db.execute("SELECT task_id, payload, created_at FROM events WHERE kind=? "
+                        "ORDER BY id", (JOINED,)):
+        p = json.loads(e["payload"])
+        out[(p["name"], p["spawn"])] = {**p, "task_id": e["task_id"],
+                                         "joined_at": e["created_at"]}
+    return out
+
+
+def members(db: sqlite3.Connection) -> dict[str, list[dict]]:
+    """Every agent of every task, the deleted ones included, oldest first."""
+    rows = {r["name"]: r for r in db.execute("SELECT * FROM agents")}
+    last = dict(db.execute("SELECT agent, MAX(id) FROM events WHERE kind='delegate' "
+                           "GROUP BY agent").fetchall())
+    out: dict[str, list[dict]] = {}
+    for (name, spawn), j in _joins(db).items():
+        row = rows.get(name)
+        if row is not None and last.get(name) == spawn and row["created_at"] <= j["joined_at"]:
+            continue
+        out.setdefault(j["task_id"], []).append({
+            "name": name, "spawn": spawn, "role": j["role"], "parent": j["parent"],
+            "branch": j["branch"], "workspace": j["workspace"], "about": j["about"],
+            "created_at": j["created_at"], "state": None, "closed": True, "ended_at": None,
+            "deleted": True, "cwd": None})
+    for name, r in rows.items():
+        if r["task_id"]:
+            out.setdefault(r["task_id"], []).append({
+                "name": name, "spawn": last.get(name), "role": r["role"],
+                "parent": r["parent"], "branch": r["branch"], "workspace": r["workspace"],
+                "about": r["about"], "created_at": r["created_at"], "state": r["state"],
+                "closed": pane_closed(r), "ended_at": r["ended_at"], "deleted": False,
+                "cwd": r["cwd"]})
+    for found in out.values():
+        found.sort(key=lambda m: (m["created_at"] or 0, m["name"]))
+    return out
+
+
+def _next_spawn(db: sqlite3.Connection, m: dict) -> int:
+    row = db.execute("SELECT MIN(id) AS id FROM events WHERE kind='delegate' AND agent=? "
+                     "AND id>?", (m["name"], m["spawn"] or 0)).fetchone()
+    return row["id"] or 2 ** 62
+
+
+def _ended(db: sqlite3.Connection, m: dict) -> int:
+    """When a closed agent ended. A deleted one's last event is the nearest thing left."""
+    if not m["deleted"]:
+        return m["ended_at"]
+    row = db.execute("SELECT MAX(id) AS id FROM events WHERE agent=? AND id<?",
+                     (m["name"], _next_spawn(db, m))).fetchone()
+    at = row["id"] and db.execute("SELECT created_at FROM events WHERE id=?",
+                                  (row["id"],)).fetchone()["created_at"]
+    return at or m["created_at"] or 0
+
+
+# ---------------------------------------------------------------------------
+# Giving a task to agents that have none
+# ---------------------------------------------------------------------------
+
+
+def _lives(db: sqlite3.Connection) -> list[dict]:
+    """One entry per spawn the store still knows, from the event log and the agent rows,
+    each with the entry that roots its tree: the spawn directly under a person or a
+    dispatcher."""
+    lives: list[dict] = []
+    by_name: dict[str, list[dict]] = {}
+    for e in db.execute("SELECT id, agent, payload, created_at FROM events "
+                        "WHERE kind='delegate' ORDER BY id"):
+        p = json.loads(e["payload"] or "{}")
+        life = {"name": e["agent"], "spawn": e["id"], "created_at": e["created_at"],
+                "role": p.get("role"), "parent": p.get("parent"), "branch": p.get("branch"),
+                "workspace": p.get("workspace"), "about": p.get("about"), "row": None}
+        lives.append(life)
+        by_name.setdefault(e["agent"], []).append(life)
+    current: dict[str, dict] = {}
+    for r in db.execute("SELECT * FROM agents ORDER BY created_at"):
+        past = by_name.setdefault(r["name"], [])
+        if not past or past[-1]["created_at"] < r["created_at"]:
+            life = {"name": r["name"], "spawn": None}
+            lives.append(life)
+        else:
+            life = past[-1]
+        life.update(row=r, created_at=r["created_at"], role=r["role"], parent=r["parent"],
+                    branch=r["branch"], workspace=r["workspace"], about=r["about"])
+        current[r["name"]] = life
+
+    def parent_of(life: dict) -> Optional[dict]:
+        name = life["parent"]
+        if not name or name == HUMAN:
+            return None
+        if life["row"] is not None and name in current:
+            return current[name]
+        before = [p for p in by_name.get(name, [])
+                  if life["spawn"] is None or p["spawn"] < life["spawn"]]
+        return before[-1] if before else None
+
+    def top(life: dict) -> bool:
+        if life["row"] is not None:
+            return bool(life["row"]["is_top"])
+        return life["role"] == MAIN and life["parent"] in (None, HUMAN)
+
+    for life in lives:
+        life["top"] = top(life)
+        life["up"] = parent_of(life)
+    for life in lives:
+        cur, seen = life, {id(life)}
+        while cur["up"] is not None and not cur["up"]["top"] and id(cur["up"]) not in seen:
+            cur = cur["up"]
+            seen.add(id(cur))
+        life["root"] = cur
+    return lives
+
+
+def adopt(db: sqlite3.Connection, *, only: Optional[str] = None) -> list[str]:
+    """Give every running tree with no task one of its own. -> the ids of the new tasks.
+
+    For trees that were running before tasks existed, and for agents an older `sb` spawned.
+    A tree with every pane closed is left alone. `only` limits it to one agent's tree.
+    """
+    homeless = [r for r in db.execute(
+        "SELECT * FROM agents WHERE task_id IS NULL AND is_top=0") if not pane_closed(r)]
+    if not any(only in (None, r["name"]) for r in homeless):
+        return []
+    made = []
+    with store.mutation(db):
+        lives = _lives(db)
+        has = {key: j["task_id"] for key, j in _joins(db).items()}
+
+        def task_of(life: dict) -> Optional[str]:
+            if life["row"] is not None:
+                return life["row"]["task_id"]
+            return has.get((life["name"], life["spawn"]))
+
+        done = set()
+        for life in lives:
+            row, root = life["row"], life["root"]
+            if row is None or life["top"] or row["task_id"] or pane_closed(row) \
+                    or id(root) in done or only not in (None, life["name"]):
+                continue
+            if only is None and life["spawn"] is None \
+                    and store.now() - row["created_at"] < SPAWN_WINDOW:
+                continue                    # still being spawned; its event is not in yet
+            done.add(id(root))
+            tree = [x for x in lives if x["root"] is root and not x["top"]]
+            fallback = next((task_of(x) for x in tree if task_of(x)), None)
+            if fallback is None:
+                about = root["about"] or next(
+                    (x["about"] for x in tree if x["row"] is not None and x["about"]), None)
+                fallback = create(db, title=about or root["name"], by=BY_SB,
+                                  at=root["created_at"], commit=False)
+                store.log_event(db, kind="task_created", task_id=fallback, commit=False,
+                                title=about or root["name"], by=BY_SB)
+                made.append(fallback)
+            for x in tree:
+                if task_of(x):
+                    continue
+                up = x["up"]
+                while up is not None and not up["top"] and up is not root and not task_of(up):
+                    up = up["up"]
+                tid = (task_of(up) if up is not None and not up["top"] else None) or fallback
+                _log_join(db, tid, x)
+                if x["row"] is not None:
+                    db.execute("UPDATE agents SET task_id=? WHERE name=?", (tid, x["name"]))
+                    db.execute("UPDATE questions SET task_id=? WHERE asker=? AND "
+                               "task_id IS NULL AND created_at>=?",
+                               (tid, x["name"], x["created_at"]))
+                    if not pane_closed(x["row"]):
+                        reopen(db, tid, commit=False)
+    return made
+
+
+def ensure(db: sqlite3.Connection, name: str) -> Optional[str]:
+    """The task this agent works in, giving its tree one if it has none."""
+    tid = of_agent(db, name)
+    if tid is None:
+        adopt(db, only=name)
+        tid = of_agent(db, name)
+    return tid
+
+
+# ---------------------------------------------------------------------------
+# Reading
+# ---------------------------------------------------------------------------
+
+
+def _meta(db: sqlite3.Connection, key: str) -> int:
+    row = db.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
+    return int(row["value"]) if row is not None else 0
+
+
+def ready(db: sqlite3.Connection) -> bool:
+    """Has this store been given the task tables yet?"""
+    return bool(store._columns(db, "tasks")) and "task_id" in store._columns(db, "questions")
+
+
+def load(db: sqlite3.Connection) -> list[dict]:
+    """Every task that was not moved into another, newest first.
+
+    `finished` is true after a close somebody asked for, or once every agent is closed, no
+    pull request or question is open, and GitHub has answered since the last of that
+    happened. Until GitHub has answered, the task stays and `unchecked` says why.
+    """
+    if not ready(db):
+        return []
+    ok_at, tried_at = _meta(db, OK_AT), _meta(db, TRIED_AT)
+    agents = members(db)
+    prs: dict[str, list] = {}
+    for r in db.execute("SELECT * FROM task_prs WHERE task_id IS NOT NULL ORDER BY linked_at"):
+        prs.setdefault(r["task_id"], []).append({
+            **dict(r), "unchecked": r["state"] == "open" and (r["checked_at"] or 0) < tried_at})
+    links: dict[str, list] = {}
+    for r in db.execute("SELECT * FROM task_links ORDER BY linked_at"):
+        links.setdefault(r["task_id"], []).append(dict(r))
+    questions: dict[str, list] = {}
+    for r in db.execute(
+            "SELECT q.id, q.task_id, q.asker, q.target, q.body FROM questions q JOIN agents a "
+            "ON a.name=q.asker WHERE q.state='open' AND a.ended_at IS NULL "
+            "AND q.task_id IS NOT NULL ORDER BY q.id"):
+        questions.setdefault(r["task_id"], []).append(dict(r))
+    out = []
+    for r in db.execute("SELECT * FROM tasks WHERE moved_to IS NULL "
+                        "ORDER BY created_at DESC, rowid DESC"):
+        t = {**dict(r), "agents": agents.get(r["id"], []), "prs": prs.get(r["id"], []),
+             "links": links.get(r["id"], []), "questions": questions.get(r["id"], [])}
+        over = (all(m["closed"] for m in t["agents"]) and not t["questions"]
+                and not any(p["state"] == "open" for p in t["prs"]))
+        ended = None
+        if over:
+            ended = max([t["created_at"]] + [_ended(db, m) for m in t["agents"]]
+                        + [p["ended_at"] or 0 for p in t["prs"]])
+        t["finished"] = t["closed_at"] is not None or (over and ok_at >= ended)
+        t["finished_at"] = (t["closed_at"] or ended) if t["finished"] else None
+        t["unchecked"] = not t["finished"] and (over or any(p["unchecked"] for p in t["prs"]))
+        out.append(t)
+    return out
+
+
+def activity(task: dict, status: dict[str, dict]) -> str:
+    """`status` is `sb status --json`'s agents by name. The first match wins."""
+    if task["finished"]:
+        return "finished"
+    if any(q["target"] == HUMAN for q in task["questions"]):
+        return "needs you"
+    live = [(m, status.get(m["name"]) or {}) for m in task["agents"] if not m["closed"]]
+    if any(s.get("derived_state") == "working" and not s.get("gone") for _, s in live):
+        return "working"
+    if any(s.get("gone") or s.get("stalled") or m["state"] == "failed" for m, s in live):
+        return "stuck"
+    return "idle"
+
+
+def latest_report(db: sqlite3.Connection, task: dict) -> Optional[dict]:
+    """The newest `sb done` of any agent in the task, the deleted ones included."""
+    newest = 0
+    for m in task["agents"]:
+        row = db.execute("SELECT MAX(id) AS id FROM events WHERE kind='done' AND agent=? "
+                         "AND id>? AND id<?",
+                         (m["name"], m["spawn"] or 0, _next_spawn(db, m))).fetchone()
+        newest = max(newest, row["id"] or 0)
+    if not newest:
+        return None
+    e = db.execute("SELECT * FROM events WHERE id=?", (newest,)).fetchone()
+    text = report_text(e["payload"])
+    return {"agent": e["agent"], "text": text, "at": e["created_at"]} if text else None
+
+
+def report_text(payload: Optional[str]) -> Optional[str]:
+    p = json.loads(payload or "{}")
+    text = p.get("text") or p.get("summary")
+    return text.split(" | verified: ")[0] if text else None
+
+
+def files(db: sqlite3.Connection, task: dict) -> list[dict]:
+    """The files linked to the task, then the ones its questions linked."""
+    out = {x["target"]: {"target": x["target"], "title": x["title"]}
+           for x in task["links"] if x["kind"] == "file"}
+    for q in db.execute("SELECT parts FROM questions WHERE task_id=? AND parts IS NOT NULL "
+                        "ORDER BY id", (task["id"],)):
+        for x in json.loads(q["parts"]).get("links") or []:
+            if x["kind"] == "file":
+                out.setdefault(x["target"], {"target": x["target"], "title": x["title"]})
+    return list(out.values())
+
+
+def view(db: sqlite3.Connection, status: dict[str, dict],
+         prs: Iterable[dict] = ()) -> list[dict]:
+    """Every task as a readout shows it. `prs` is `sync`'s, for checks and review."""
+    live = {p["url"]: p for p in prs}
+    out = []
+    for t in load(db):
+        out.append({
+            **{k: t[k] for k in ("id", "title", "created_by", "created_at", "closed_by",
+                                 "finished", "finished_at", "unchecked", "agents",
+                                 "questions")},
+            "activity": activity(t, status),
+            "prs": [{**{k: p[k] for k in ("url", "number", "branch", "title", "state",
+                                          "ended_at", "unchecked")},
+                     **(live.get(p["url"]) or {})} for p in t["prs"]],
+            "issues": [{"target": x["target"], "title": x["title"]}
+                       for x in t["links"] if x["kind"] == "issue"],
+            "files": files(db, t), "latest_report": latest_report(db, t)})
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Writing
+# ---------------------------------------------------------------------------
+
+
+def own_or(db: sqlite3.Connection, me: str, tid: Optional[str]) -> sqlite3.Row:
+    """The task a command is about: the one named, or the caller's own."""
+    if chooses(db, me):
+        if tid is None:
+            raise ValueError("you are in no task, so name one with --task (see: sb task list)")
+        return resolve(db, tid)
+    mine = ensure(db, me)
+    if mine is None:
+        raise ValueError("you are in no task yet")
+    if tid is not None and resolve(db, tid)["id"] != mine:
+        require_choice(db, me, "pick another task")
+    return resolve(db, mine)
+
+
+def _by(me: str) -> Optional[str]:
+    return None if me == HUMAN else me
+
+
+def rename(db: sqlite3.Connection, title: str, *, me: str, task: Optional[str] = None) -> dict:
+    t = own_or(db, me, task)
+    db.execute("UPDATE tasks SET title=? WHERE id=?", (title, t["id"]))
+    store.log_event(db, kind="task_renamed", agent=_by(me), task_id=t["id"],
+                    title=title, was=t["title"])
+    return {"task": t["id"], "title": title}
+
+
+def github_url(target: str) -> Optional[tuple[str, str, int]]:
+    """`(url, "pull"|"issues", number)` for a pull request or issue URL, else None."""
+    m = _GITHUB.match(target)
+    return (m[1], m[2].lower(), int(m[3])) if m else None
+
+
+def _pr_row(db: sqlite3.Connection, url: str) -> Optional[sqlite3.Row]:
+    return db.execute("SELECT * FROM task_prs WHERE url=?", (url,)).fetchone()
+
+
+def _save_pr(db: sqlite3.Connection, pr: dict, tid: str, *, by: Optional[str], how: str,
+             checked_at: Optional[int]) -> None:
+    state, ended = _state(pr)
+    db.execute(
+        "INSERT OR REPLACE INTO task_prs (url, task_id, number, branch, title, linked_by, "
+        "linked_how, linked_at, state, ended_at, checked_at, ignored) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?,0)",
+        (pr["url"], tid, pr["number"], pr.get("headRefName"), pr.get("title"), by or HUMAN,
+         how, store.now(), state, ended, checked_at))
+    store.log_event(db, kind="pr_linked", agent=by, task_id=tid, commit=False,
+                    url=pr["url"], how=how, state=state)
+
+
+def link(db: sqlite3.Connection, target: str, *, me: str, cwd: Path,
+         task: Optional[str] = None) -> dict:
+    """Tie a pull request, an issue or a file to a task."""
+    t = own_or(db, me, task)
+    tid, found = t["id"], github_url(target)
+    if found and found[1] == "pull":
+        pr, error = _view(found[0], cwd)
+        seen = store.now() if pr else None
+        pr = pr or {"url": found[0], "number": found[2]}
+        with store.mutation(db):
+            was = _pr_row(db, pr["url"])
+            if was is not None and was["task_id"] not in (None, tid):
+                owner = resolve(db, was["task_id"])
+                raise ValueError(
+                    f"that pull request already belongs to task {label(owner)}. A person or "
+                    f"the dispatcher can move it: sb task move {pr['url']} --to {tid}")
+            if was is None or was["task_id"] is None:
+                _save_pr(db, pr, tid, by=_by(me), how="command", checked_at=seen)
+                if _state(pr)[0] == "open":
+                    reopen(db, tid, commit=False)
+        return {"task": tid, "kind": "pr", "target": pr["url"], "title": pr.get("title"),
+                "error": error}
+    if found:
+        issue, error = _gh(["issue", "view", found[0], "--json", "title,url"], cwd)
+        kind, target, title = "issue", (issue or {}).get("url") or found[0], \
+            (issue or {}).get("title")
+    else:
+        path = (cwd / Path(target).expanduser()).resolve()
+        if not path.is_file():
+            raise ValueError(f"{target!r} is not a pull request URL, an issue URL or an "
+                             f"existing file")
+        kind, target, title, error = "file", str(path), None, None
+    cur = db.execute("INSERT OR IGNORE INTO task_links (task_id, kind, target, title, "
+                     "linked_by, linked_at) VALUES (?,?,?,?,?,?)",
+                     (tid, kind, target, title, me, store.now()))
+    if cur.rowcount:
+        store.log_event(db, kind=f"{kind}_linked", agent=_by(me), task_id=tid, target=target)
+    db.commit()
+    return {"task": tid, "kind": kind, "target": target, "title": title, "error": error}
+
+
+def ignore(db: sqlite3.Connection, target: str, *, me: str) -> dict:
+    """Stop listing a pull request that belongs to no task."""
+    require_choice(db, me, "ignore a pull request")
+    found = github_url(target)
+    if not found or found[1] != "pull":
+        raise ValueError(f"{target!r} is not a pull request URL")
+    with store.mutation(db):
+        was = _pr_row(db, found[0])
+        if was is not None and was["task_id"]:
+            raise ValueError(f"that pull request belongs to task "
+                             f"{label(resolve(db, was['task_id']))}, so it cannot be ignored")
+        if was is None:
+            db.execute("INSERT INTO task_prs (url, number, linked_by, linked_at, ignored) "
+                       "VALUES (?,?,?,?,1)", (found[0], found[2], me, store.now()))
+            store.log_event(db, kind="pr_ignored", agent=_by(me), commit=False, url=found[0])
+    return {"ignored": found[0]}
+
+
+def _put_agents(db: sqlite3.Connection, moving: Iterable[dict], src: str, dst: str) -> None:
+    for m in moving:
+        _log_join(db, dst, m)
+        if not m["deleted"]:
+            db.execute("UPDATE agents SET task_id=? WHERE name=?", (dst, m["name"]))
+        db.execute("UPDATE questions SET task_id=? WHERE task_id=? AND asker=?",
+                   (dst, src, m["name"]))
+
+
+def _put_rest(db: sqlite3.Connection, src: str, dst: str, where: str = "1",
+              params: tuple = ()) -> None:
+    """Move the links `where` picks out, dropping any the destination already has."""
+    db.execute(f"UPDATE OR IGNORE task_links SET task_id=? WHERE task_id=? AND {where}",
+               (dst, src, *params))
+    db.execute(f"DELETE FROM task_links WHERE task_id=? AND {where}", (src, *params))
+
+
+def _tree(found: list[dict], root: str) -> list[dict]:
+    names, out = {root}, []
+    grew = True
+    while grew:
+        grew = False
+        for m in found:
+            if m not in out and (m["name"] == root or m["parent"] in names):
+                out.append(m)
+                names.add(m["name"])
+                grew = True
+    return out
+
+
+def move(db: sqlite3.Connection, what: str, to: str, *, me: str) -> dict:
+    """Move an agent tree, a pull request, or everything in a task into another task.
+
+    A tree takes the pull requests and links its own agents made. `to` may be `new` for a
+    tree or a pull request that should have been separate work.
+    """
+    require_choice(db, me, "move work between tasks")
+    with store.mutation(db):
+        url = github_url(what)
+        whole = ID.match(what) and db.execute("SELECT 1 FROM tasks WHERE id=?",
+                                               (what,)).fetchone()
+        title = None
+        if url:
+            pr = _pr_row(db, url[0])
+            if pr is None or pr["task_id"] is None:
+                raise ValueError(f"that pull request is in no task: put it in one with "
+                                 f"sb task link {url[0]} --task <id>")
+            src, title = pr["task_id"], pr["title"] or pr["branch"] or f"Pull request {url[2]}"
+        elif whole:
+            src = resolve(db, what)["id"]
+            if to == NEW:
+                raise ValueError(f"everything in {src} is already a task of its own")
+        else:
+            agent = store.get_agent(db, what)
+            if agent is None or not agent["task_id"]:
+                raise KeyError(f"no agent in a task, task or linked pull request: {what}")
+            boss = agent["parent"] and store.get_agent(db, agent["parent"])
+            if boss and boss["task_id"]:
+                raise ValueError(f"{what} works under {agent['parent']}, and an agent and "
+                                 f"everything under it stay in one task. Move the top of "
+                                 f"its tree")
+            src, title = agent["task_id"], agent["about"] or what
+        dst = create(db, title=title, by=me, commit=False) if to == NEW \
+            else resolve(db, to)["id"]
+        if dst == src:
+            raise ValueError(f"it is already in task {dst}")
+        found = members(db).get(src, [])
+        moved: list[dict] = []
+        if url:
+            db.execute("UPDATE task_prs SET task_id=? WHERE url=?", (dst, pr["url"]))
+            live = pr["state"] == "open"
+        else:
+            moved = found if whole else _tree(found, what)
+            _put_agents(db, moved, src, dst)
+            if whole:
+                db.execute("UPDATE questions SET task_id=? WHERE task_id=?", (dst, src))
+                prs = [r["url"] for r in db.execute(
+                    "SELECT url FROM task_prs WHERE task_id=?", (src,))]
+                _put_rest(db, src, dst)
+            else:
+                names = {m["name"] for m in moved}
+                others = {m["branch"] for m in found if m["name"] not in names}
+                branches = {m["branch"] for m in moved} - others - {None}
+                prs = [r["url"] for r in db.execute(
+                    "SELECT url, linked_by, branch FROM task_prs WHERE task_id=?", (src,))
+                    if r["linked_by"] in names or r["branch"] in branches]
+                _put_rest(db, src, dst, f"linked_by IN ({','.join('?' * len(names))})",
+                          tuple(names))
+            db.executemany("UPDATE task_prs SET task_id=? WHERE url=?",
+                           [(dst, u) for u in prs])
+            live = any(not m["closed"] for m in moved) or any(
+                _pr_row(db, u)["state"] == "open" for u in prs)
+        left = members(db).get(src) or any(
+            db.execute(f"SELECT 1 FROM {t} WHERE task_id=?", (src,)).fetchone()
+            for t in ("task_prs", "task_links", "questions"))
+        if whole or not left:
+            db.execute("UPDATE tasks SET moved_to=? WHERE id=?", (dst, src))
+        for tid in (src, dst):
+            store.log_event(db, kind="task_moved", agent=_by(me), task_id=tid, commit=False,
+                            what=what, source=src, into=dst)
+        if live:
+            reopen(db, dst, commit=False)
+    return {"moved": what, "from": src, "to": dst, "agents": [m["name"] for m in moved]}
+
+
+def close_preview(b, tid: str, *, me: str) -> dict:
+    """What closing this task would take with it. Changes nothing."""
+    require_choice(b.db, me, "close a task")
+    t = next(x for x in load(b.db) if x["id"] == resolve(b.db, tid)["id"])
+    live = [m["name"] for m in t["agents"] if not m["closed"]]
+    dry = b.cleanup(live, force=True, dry_run=True, me=me) if live else []
+    questions = [dict(q) for q in b.db.execute(
+        "SELECT id, asker, target, body, task_id FROM questions WHERE state='open' ORDER BY id")
+        if q["task_id"] == t["id"] or q["asker"] in live or q["target"] in live]
+    work = []
+    for cwd in sorted({m["cwd"] for m in t["agents"] if m["cwd"]}):
+        if Path(cwd).resolve() == b._primary_checkout() or not Path(cwd).is_dir():
+            continue
+        dirty = _git(cwd, "status", "--porcelain") or ""
+        ahead = _git(cwd, "rev-list", "--count", "HEAD", "--not", "--remotes") or "0"
+        if dirty or int(ahead):
+            work.append({"worktree": cwd, "uncommitted": len(dirty.splitlines()),
+                         "unpushed": int(ahead)})
+    return {"task": t["id"], "title": t["title"], "closing": list(dry),
+            "refused": [list(x) for x in getattr(dry, "refused", [])],
+            "questions": questions, "work": work,
+            "prs": [{k: p[k] for k in ("url", "number", "title")}
+                    for p in t["prs"] if p["state"] == "open"]}
+
+
+def close(b, tid: str, *, me: str) -> dict:
+    """Close a task: its agents' panes and its open questions. Nothing on GitHub changes."""
+    require_choice(b.db, me, "close a task")
+    db, t = b.db, resolve(b.db, tid)
+    live = [m["name"] for m in members(db).get(t["id"], []) if not m["closed"]]
+    closed = b.cleanup(live, force=True, me=me) if live else []
+    still = [m["name"] for m in members(db).get(t["id"], []) if not m["closed"]]
+    if still:
+        why = dict(getattr(closed, "refused", []))
+        raise ValueError(f"task {t['id']} is still open, because these agents would not "
+                         f"close: " + "; ".join(f"{n} ({why.get(n, 'no reason given')})"
+                                                for n in still))
+    b.drop_task_questions(t, by=me)
+    db.execute("UPDATE tasks SET closed_at=?, closed_by=? WHERE id=?",
+               (store.now(), me, t["id"]))
+    store.log_event(db, kind="task_closed", agent=_by(me), task_id=t["id"],
+                    closed=list(closed))
+    return {"task": t["id"], "title": t["title"], "closed": list(closed)}
+
+
+# ---------------------------------------------------------------------------
+# GitHub
+# ---------------------------------------------------------------------------
+
+
+def _git(cwd, *args: str) -> Optional[str]:
+    p = subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True,
+                       timeout=GH_TIMEOUT)
+    return p.stdout if p.returncode == 0 else None
+
+
+def _gh(args: list[str], cwd) -> tuple[Any, Optional[str]]:
+    """`(parsed JSON, None)`, or `(None, why not)`."""
+    try:
+        p = subprocess.run(["gh", *args], cwd=str(cwd), capture_output=True, text=True,
+                           timeout=GH_TIMEOUT)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return None, str(e)
+    if p.returncode != 0:
+        return None, p.stderr.strip() or f"gh {args[0]} {args[1]} failed"
+    return json.loads(p.stdout or "null"), None
+
+
+def _view(url: str, cwd) -> tuple[Optional[dict], Optional[str]]:
+    return _gh(["pr", "view", url, "--json", _VIEW_FIELDS], cwd)
+
+
+def _epoch(stamp: Optional[str]) -> Optional[int]:
+    return int(datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()) \
+        if stamp else None
+
+
+def _state(pr: dict) -> tuple[str, Optional[int]]:
+    """`(open|merged|closed, when it ended)`. `gh pr list` of open ones carries no state."""
+    state = (pr.get("state") or "open").lower()
+    return state, _epoch(pr.get("mergedAt") or pr.get("closedAt")) if state != "open" else None
+
+
+def pr_line(pr: dict) -> dict:
+    """What a readout shows of an open pull request."""
+    review = {"APPROVED": "approved", "CHANGES_REQUESTED": "changes requested",
+              "REVIEW_REQUIRED": "review pending"}.get(pr.get("reviewDecision") or "",
+                                                      "no review yet")
+    checks = [c.get("conclusion") or c.get("state") or c.get("status")
+              for c in pr.get("statusCheckRollup") or []]
+    if not checks:
+        check = None
+    elif any(c in ("FAILURE", "ERROR", "TIMED_OUT", "CANCELLED") for c in checks):
+        check = "checks failing"
+    elif all(c in ("SUCCESS", "NEUTRAL", "SKIPPED") for c in checks):
+        check = "checks passing"
+    else:
+        check = "checks running"
+    return {"number": pr["number"], "title": pr["title"], "url": pr["url"],
+            "branch": pr["headRefName"], "draft": bool(pr["isDraft"]), "review": review,
+            "checks": check, "created_at": pr["createdAt"],
+            "waiting_merge": review == "approved"}
+
+
+def _branches(db: sqlite3.Connection, repo: Path) -> dict[str, dict[str, int]]:
+    """`{branch: {task: when its first agent started}}`, from every spawn in the event log
+    and from what each live worktree has checked out now."""
+    checked_out, path = {}, None
+    for line in (_git(repo, "worktree", "list", "--porcelain") or "").splitlines():
+        if line.startswith("worktree "):
+            path = Path(line[9:]).resolve()
+        elif line.startswith("branch refs/heads/"):
+            checked_out[path] = line[18:]
+    out: dict[str, dict[str, int]] = {}
+
+    def add(branch: Optional[str], tid: str, at: Optional[int]) -> None:
+        if branch:
+            tasks = out.setdefault(branch, {})
+            tasks[tid] = min(tasks.get(tid, at or 0), at or 0)
+
+    main = Path(store.main_checkout(repo)).resolve()
+    for tid, found in members(db).items():
+        for m in found:
+            add(m["branch"], tid, m["created_at"])
+            here = Path(m["cwd"]).resolve() if m["cwd"] else main
+            if here != main:
+                add(checked_out.get(here), tid, m["created_at"])
+    for j in _joins(db).values():
+        add(j["branch"], j["task_id"], j["created_at"])
+    return out
+
+
+def _saw(db: sqlite3.Connection, pr: dict, at: int) -> None:
+    """Save what GitHub just said about a linked pull request."""
+    row = _pr_row(db, pr["url"])
+    if row is None or row["task_id"] is None:
+        return
+    state, ended = _state(pr)
+    db.execute("UPDATE task_prs SET title=?, branch=?, state=?, ended_at=?, checked_at=? "
+               "WHERE url=?", (pr["title"], pr["headRefName"], state, ended, at, pr["url"]))
+    if state != row["state"]:
+        store.log_event(db, kind="pr_reopened" if state == "open" else f"pr_{state}",
+                        task_id=row["task_id"], commit=False, url=pr["url"])
+        if state == "open":
+            reopen(db, row["task_id"], commit=False)
+
+
+def sync(db: sqlite3.Connection, repo: Path) -> dict:
+    """Bring the task tables up to date with the running agents and with GitHub.
+
+    Gives running trees a task, asks GitHub about the open pull requests and every linked
+    one not yet merged or closed, and links an open one whose branch belongs to exactly one
+    task. A failed call changes nothing saved and is returned in `error`.
+    """
+    at = store.now()
+    adopted = adopt(db)
+    listed, error = _gh(["pr", "list", "--state", "open", "--limit", str(OPEN_LIMIT),
+                         "--json", _LIST_FIELDS], repo)
+    if error and ("none of the git remotes" in error or "no git remotes found" in error):
+        listed, error = [], None
+    listed = listed or []
+    urls = {p["url"].lower() for p in listed}
+    pending = [r["url"] for r in db.execute(
+        "SELECT url FROM task_prs WHERE task_id IS NOT NULL AND state='open'")
+        if r["url"].lower() not in urls]
+    branches = _branches(db, repo)
+    unread = [r["id"] for r in db.execute(
+        "SELECT id FROM tasks t WHERE created_by=? AND moved_to IS NULL AND NOT EXISTS "
+        "(SELECT 1 FROM events WHERE task_id=t.id AND kind=?)", (BY_SB, HISTORY_READ))]
+    old = [(b, tid) for b, tasks in branches.items() if len(tasks) == 1
+           for tid in tasks if tid in unread] if not error else []
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        viewed = list(pool.map(lambda u: _view(u, repo), pending))
+        past = list(pool.map(lambda x: _gh(
+            ["pr", "list", "--state", "all", "--head", x[0], "--limit", "20", "--json",
+             _VIEW_FIELDS], repo), old)) if listed or not error else []
+    elsewhere = [pr for pr, _ in viewed if pr]
+    with store.mutation(db):
+        for pr in listed + elsewhere:
+            _saw(db, pr, at)
+        for pr in listed:
+            owners = branches.get(pr["headRefName"], {})
+            if len(owners) == 1 and not pr["isCrossRepository"] \
+                    and _pr_row(db, pr["url"]) is None:
+                tid = resolve(db, next(iter(owners)))
+                _save_pr(db, pr, tid["id"], by=None, how="branch", checked_at=at)
+                if _epoch(pr["createdAt"]) > (tid["closed_at"] or 0):
+                    reopen(db, tid["id"], commit=False)
+        failed = set()
+        for (branch, tid), (found, why) in zip(old, past):
+            if why:
+                failed.add(tid)
+            for pr in found or []:
+                if not pr["isCrossRepository"] and _pr_row(db, pr["url"]) is None \
+                        and _epoch(pr["createdAt"]) >= branches[branch][tid]:
+                    _save_pr(db, pr, tid, by=None, how="branch", checked_at=at)
+        if not error:
+            for tid in set(unread) - failed:
+                store.log_event(db, kind=HISTORY_READ, task_id=tid, commit=False)
+    loose = {p["url"] for p in listed if _pr_row(db, p["url"]) is None}
+    if loose:
+        mine, why = _gh(["pr", "list", "--state", "open", "--author", "@me", "--limit",
+                         str(OPEN_LIMIT), "--json", "url"], repo)
+        error = error or why
+        loose &= {p["url"] for p in mine or []}
+    for key in (TRIED_AT,) if error else (TRIED_AT, OK_AT):
+        db.execute("INSERT OR REPLACE INTO meta(key, value) VALUES(?, ?)", (key, str(at)))
+    db.commit()
+    return {"error": error, "adopted": adopted,
+            "prs": [pr_line(p) for p in listed + [p for p in elsewhere
+                                                  if _state(p)[0] == "open"]],
+            "no_task": [pr_line(p) for p in listed if p["url"] in loose]}

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link as QLink, Question, RepoState, State, ago, enc, post, safeUrl, span } from "./api";
+import { Link as QLink, Question, RepoState, State, ago, enc, post, safeUrl, span, taskName } from "./api";
 import { Legend, TreeList } from "./Tree";
 import { AgentActions } from "./Agent";
 
@@ -7,9 +7,16 @@ export function readerHref(repo: string, path: string, back: string): string {
   return `#/read?repo=${enc(repo)}&path=${enc(path)}&back=${enc(back)}`;
 }
 
-function LinkItem({ link, repo, back }: { link: QLink; repo: string; back: string }) {
+export function LinkItem({ link, repo, back }: { link: QLink; repo: string; back: string }) {
   if (link.kind === "file") {
     const short = link.target.split("/").slice(-2).join("/");
+    if (!link.target.toLowerCase().endsWith(".md")) {
+      return (
+        <span>
+          {link.title} <span className="mono small wrap">{link.target}</span>
+        </span>
+      );
+    }
     return (
       <a href={readerHref(repo, link.target, back)} className="file-link">
         {link.title || short} {link.title && <span className="mono small muted">{short}</span>}
@@ -188,21 +195,22 @@ export function NeedsYou({ state, repos }: { state: State; repos: RepoState[] })
           </div>
         )}
         {asking.map((r) => {
-          const tops = [...new Set(r.questions.map((q) => q.top))];
+          const tasks = [...new Set(r.questions.map((q) => q.task_id))];
           return (
             <div key={r.id} className="repo-block">
               <div className="repo-head">
                 <h2>{r.name}</h2>
                 <span className="mono small muted">{r.checkout}</span>
               </div>
-              {tops.map((top) => {
-                const qs = r.questions.filter((q) => q.top === top);
+              {tasks.map((task) => {
+                const qs = r.questions.filter((q) => q.task_id === task);
                 return (
-                  <div key={top} className="tree-group">
+                  <div key={task} className="tree-group">
                     <div className="tree-line">
-                      <span className="lbl">Tree</span>
-                      <span className="mono strong">{top}</span>
-                      {qs[0].top_about && <span>· {qs[0].top_about}</span>}
+                      <span className="lbl">Task</span>
+                      <span className="strong">
+                        {task ? taskName({ id: task, title: qs[0].task_title }) : "No task"}
+                      </span>
                     </div>
                     {qs.map((q) => (
                       <QuestionCard key={q.id} q={q} repo={r} now={now} />
