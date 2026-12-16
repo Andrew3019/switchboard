@@ -120,6 +120,10 @@ The one thing still worth telling the dispatcher, just for its own information, 
 spawned your own worker to carry out a fix the person confirmed.
 """
 
+# Added only when the agent starts in a task that has no title: a person ran `sb delegate`
+# without saying what it was for.
+untitled_task = "Your task has no title yet. Once you know the job, and if it still has none, name it in a few plain words for the person who reads the board: `sb task rename \"<title>\"`."
+
 # Added only when the agent is being placed in a named workspace.
 #
 # The last sentence came from the deleted `own-files` preset, which every agent used to pay
@@ -441,6 +445,7 @@ protocol = "SWITCHBOARD PROTOCOL"
 identity = "YOUR IDENTITY"
 role-vocabulary = "ROLE VOCABULARY"
 workspace = "YOUR WORKSPACE"
+untitled-task = "YOUR TASK"
 operator-menu = "OPERATOR MENU"
 role-prompt = "ROLE GUIDANCE"
 ad-hoc-prompt = "CUSTOM AGENT PROMPT"

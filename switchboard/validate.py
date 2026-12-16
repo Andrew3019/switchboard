@@ -186,7 +186,8 @@ def question_parts(*, about: Optional[str] = None, context: Optional[str] = None
     The text parts never reach herdr, so they may be multi-line. `context` is the whole
     explanation from the agent's chat — the human may read only the page — so it is capped
     like a message, not like a part. A file link is resolved
-    against `cwd` and stored absolute, because whoever reads it later stands somewhere else.
+    against `cwd` and stored in full, symlinks followed, because whoever reads it later
+    stands somewhere else.
     """
     options = list(options)
     links = list(links)
@@ -241,7 +242,7 @@ def _link(value: str, cwd: str) -> dict:
         return {"title": title, "target": target_, "kind": "url"}
     if _SCHEME.match(target_):
         raise Invalid(f"--link {target_!r}: a link is an http(s) URL or a file path")
-    path = os.path.abspath(os.path.join(cwd, os.path.expanduser(target_)))
+    path = os.path.realpath(os.path.join(cwd, os.path.expanduser(target_)))
     if not os.path.exists(path):
         raise Invalid(f"--link {target_!r}: no such file ({path})")
     return {"title": title, "target": path, "kind": "file"}

@@ -1807,7 +1807,7 @@ _STATUS_JSON_SAMPLE = {                                  # a minimal legal argv 
     "who-holds": ["spawn"],
     # Both arguments optional: with none it prints what the caller is tuned to.
     "configure": [],
-    "merge": ["w1"],
+    "merge": ["w1"], "task": ["list"],
     "inspect": ["w1"], "log": [], "usage": [],
     "board": [], "web": [], "flush": [], "reconcile": [], "sweep": [],
     # Retired: a hard error naming `sb presets` and `sb plugin list`. Still parsed,

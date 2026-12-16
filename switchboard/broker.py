@@ -54,6 +54,7 @@ from . import presets as presets_mod
 from . import roles as roles_mod
 from . import store
 from . import sweep as sweep_mod
+from . import tasks
 from . import validate
 from . import herdr as herdr_mod
 from .herdr import WORKING, Agent, Herdr, HerdrError
@@ -65,6 +66,7 @@ from . import live
 # addresses that are not agents, and the role the top-level agent has (today `dispatcher`;
 # everything nested is a `lead`).
 HUMAN = config.setting("vocabulary.human")
+UNTITLED = "untitled"       # the topic of an agent a person spawned without saying why
 PARENT = config.setting("vocabulary.parent")
 MAIN = config.setting("vocabulary.main_role")
 # The agent NAME `sb start` uses, which is not the same thing as its role: the role says
@@ -5179,7 +5181,7 @@ class Broker:
         model: Optional[str] = None, as_prompt: Optional[str] = None,
         with_: Sequence[str] = (), workspace: Optional[str] = None,
         path: Optional[Path] = None, task: Optional[str] = None,
-        _report_bindings: bool = False,
+        untitled: bool = False, _report_bindings: bool = False,
     ) -> dict:
         """Render the real spawn instruction assembly without creating an agent.
 
@@ -5239,6 +5241,13 @@ class Broker:
             "included": bool(workspace),
             "text": (self._say("spawn.workspace", workspace=workspace, path=where)
                      if workspace else ""),
+        })
+        untitled_source, untitled_owner = self._configured_prompt_source("spawn.untitled_task")
+        segments.append({
+            "kind": "untitled-task", "source": untitled_source,
+            "condition": "the agent's task has no title", "ownership": untitled_owner,
+            "included": untitled,
+            "text": self._say("spawn.untitled_task") if untitled else "",
         })
         skills, menu = self._operator_menu() if role == MAIN else ([], "")
         segments.append({
@@ -5531,6 +5540,7 @@ class Broker:
         awaiting_task: bool = False,    # `task` is a placeholder; nobody has asked yet
         is_top: bool = False,           # `sb start` only — see `_top`
         about: Optional[str] = None,    # `--about`: the job in one line, for `sb web`
+        join_task: Optional[str] = None,    # `--task`: the task to join, else a new one
     ) -> str:
         me = me or self.whoami()
         self.require_capability(me, CAP_SPAWN)
@@ -5584,6 +5594,9 @@ class Broker:
         # got — an agent told it is an `orchestrator`, given a lead's prompt and filed as
         # neither is three answers to one question.
         role = r.name
+        in_task = None if is_top else self._task_to_join(me, join_task)
+        if me == HUMAN and not (name or topic or about):
+            topic = UNTITLED
         name = name or self._compose_name(role, topic)
         self.delivery_note = None       # this spawn's caveat, not the last one's
 
@@ -5705,6 +5718,7 @@ class Broker:
         manifest = self.effective_instructions(
             role=role, name=name, parent=me, model=model, as_prompt=as_prompt,
             with_=with_, workspace=ws, path=where, task=task,
+            untitled=not (is_top or (in_task["title"] if in_task else about)),
             _report_bindings=True)
         prompts = labelled_segments(manifest["segments"])
 
@@ -5722,6 +5736,10 @@ class Broker:
         # Before the claim, so a pane that will not answer costs no row and no name, and
         # so the wait stays outside the window `status.SPAWN_GRACE` covers.
         self._ready_pane(name, pane, where, env=env)
+
+        task_id = in_task["id"] if in_task else None
+        if not in_task and not is_top:
+            task_id = tasks.create(self.db, title=about, by=me)
 
         # Claim the name BEFORE herdr is asked to start anything. `agents.name` is a
         # PRIMARY KEY, and that index is the only arbiter two concurrent spawners share —
@@ -5748,6 +5766,7 @@ class Broker:
             # override" rather than saying nothing.
             tier=model,
             about=about,
+            task_id=task_id,
         )
         claimed = store.claim_agent(self.db, **claim)
         if not claimed and self._spawn_husk(name):
@@ -5761,6 +5780,8 @@ class Broker:
             self._release_name(name)
             claimed = store.claim_agent(self.db, **claim)
         if not claimed:
+            if task_id and not in_task:
+                tasks.discard(self.db, task_id)
             raise AgentNameTaken(name)
 
         # SEED THE CAPABILITY SET, from the role and the stamp this claim just wrote. After
@@ -5818,6 +5839,8 @@ class Broker:
             # against a later attempt than it was, and the failure survives as a fact.
             store.update_agent(self.db, name, pane_id=None)
             store.set_state(self.db, name, GONE_STATE)
+            if task_id and not in_task:
+                tasks.discard(self.db, task_id)
             store.log_event(self.db, kind="spawn_failed", agent=name, parent=me,
                             role=role, pane_id=pane, error=str(e))
             raise
@@ -5832,12 +5855,15 @@ class Broker:
         # the parent/child edge, role, tier, what bound to it, where it runs, the task in
         # full, and the session id that locates its transcript (which is never copied).
         store.log_event(self.db, kind="delegate", agent=name, parent=me, role=role,
+                        task_id=task_id, about=about,
                         workspace=ws, tier=model, branch=branch, cwd=str(where),
                         isolation=isolation, with_=list(with_) or None,
                         custom_prompt=bool(as_prompt), task=task,
                         handoff=handoff or None,
                         awaiting_task=bool(awaiting_task),
                         session_id=agent.session_id or None)
+        if task_id:
+            tasks.joined(self.db, name)
         if handoff and handoff.strip():
             store.log_event(self.db, kind="handoff", agent=me, to=name, body=handoff.strip(),
                             via="delegate")
@@ -6288,6 +6314,21 @@ class Broker:
         return (a is not None and a["state"] == GONE_STATE
                 and not a["pane_id"] and not a["session_id"])
 
+    def _task_to_join(self, me: str, join: Optional[str]) -> Optional[sqlite3.Row]:
+        """The task a spawn by `me` goes into, or None when it starts one of its own."""
+        if tasks.chooses(self.db, me):
+            return tasks.resolve(self.db, join) if join else None
+        if join:
+            tasks.require_choice(self.db, me, "choose the task an agent works in")
+        mine = tasks.ensure(self.db, me)
+        return tasks.resolve(self.db, mine) if mine else None
+
+    def _spawned_before(self, name: str) -> bool:
+        """Is this name a branch, or one an earlier spawn used? Either would collide."""
+        return self._branch_exists(name) or self.db.execute(
+            "SELECT 1 FROM events WHERE agent=? AND kind IN ('delegate', 'fork') LIMIT 1",
+            (name,)).fetchone() is not None
+
     def _compose_name(self, role: str, topic: Optional[str]) -> str:
         """`<role>-<topic>`: what it is, and what it is for, in the one string.
 
@@ -6327,7 +6368,8 @@ class Broker:
         # here picks the suffix on the first try instead. Reported 2026-08-25 on the eval
         # runner, whose fixed case-topic names collide on every pass from a clone.
         herdr_names = self._herdr_names()
-        taken = lambda n: store.get_agent(self.db, n) is not None or n in herdr_names
+        taken = lambda n: (store.get_agent(self.db, n) is not None or n in herdr_names
+                           or (topic == UNTITLED and self._spawned_before(n)))
         if not taken(stem):
             return stem
         # A collision is a second job on the same subject, so the number counts THOSE and
@@ -6422,7 +6464,7 @@ class Broker:
                 # The human's own mail is treated as an ANSWER by the doorbell: it is never
                 # held back to be coalesced with a burst (see `_ring`). It does NOT resolve an
                 # open Question — only `sb answer`/`sb resolve` do that.
-                self._ring(t, f"{tag(me)} {self._say('notify.mail')}",
+                self._ring(t, f"{self.tag_for(me, t)} {self._say('notify.mail')}",
                            mode=mode, answer=(me == HUMAN))
             ids.append(mid)
             if handoff:
@@ -6610,6 +6652,11 @@ class Broker:
                 woken.append(who)
         return woken
 
+    def tag_for(self, senders: str | Sequence[str], to: str) -> str:
+        """`tag`, with the task named beside every sender that works in another one."""
+        names = dict.fromkeys([senders] if isinstance(senders, str) else senders)
+        return tag(", ".join(n + tasks.elsewhere(self.db, n, to) for n in names))
+
     def _inline_mail(self, mine: Sequence[sqlite3.Row]) -> Optional[str]:
         """The whole of `mine` as one prompt line, or None if it needs an inbox notice.
 
@@ -6621,7 +6668,7 @@ class Broker:
         lines = []
         for m in mine:
             body = " ".join(part.strip() for part in m["body"].splitlines() if part.strip())
-            line = f"{tag(m['from_agent'])} {body}"
+            line = f"{self.tag_for(m['from_agent'], m['to_agent'])} {body}"
             if _column(m, "needs_reply"):
                 line += " " + self._say("notify.needs_reply", who=m["from_agent"])
             if _column(m, "no_reply"):
@@ -6985,7 +7032,7 @@ class Broker:
             # bounded inline payload or one inbox notice naming all five. The summaries are
             # untouched either way — they are in the mailbox above, and `sb inbox` reads
             # them whatever the doorbell did.
-            self._ring(parent, f"{tag(me)} {self._say('notify.child_done')}",
+            self._ring(parent, f"{self.tag_for(me, parent)} {self._say('notify.child_done')}",
                        mode=WHEN_IDLE, hold=self._burst_possible(parent))
         else:
             # No parent to poke, and the human has no mailbox — so the notification IS the
@@ -7130,6 +7177,7 @@ class Broker:
         # NOTHING is reported to herdr here, and that silence is what keeps a finished
         # agent addressable — see the docstring for the measurement.
         store.log_event(self.db, kind="done", agent=me, summary=summary[:EVENT_CLIP],
+                        task_id=tasks.of_agent(self.db, me),
                         # The displayed summary remains clipped, but guidance needs a
                         # durable count for multiline and parentless reports. This is
                         # metadata only: the report body and its existing delivery path
@@ -7269,7 +7317,8 @@ class Broker:
             # OUTSIDE the transaction — the doorbell is a herdr subprocess (see `done`).
             if not repeat and not replay:
                 if parent:
-                    self._ring(parent, f"{tag(me)} {self._say('notify.child_done')}",
+                    self._ring(parent, f"{self.tag_for(me, parent)} "
+                                       f"{self._say('notify.child_done')}",
                                mode=WHEN_IDLE, hold=self._burst_possible(parent))
                     reported = True
                 else:
@@ -7336,7 +7385,7 @@ class Broker:
     # -- questions --------------------------------------------------------
 
     def ask(self, target: str, body: str, *, parts: Optional[dict] = None,
-            me: Optional[str] = None) -> dict:
+            me: Optional[str] = None, task: Optional[str] = None) -> dict:
         """Record a durable Question and return. -> `{"id", "asker", "target"}`.
 
         THE VERB THAT REPLACED `sb block`. The fault of block was never the stopping —
@@ -7397,9 +7446,17 @@ class Broker:
             # cap. Idempotent on the literal-`human` path (already reason-checked in the CLI).
             body = validate.reason(body, "question")
             validate.human_question(parts)
+        if tasks.chooses(self.db, me):
+            tid = tasks.resolve(self.db, task)["id"] if task else None
+        else:
+            tid = tasks.ensure(self.db, me)
+            if task and tasks.resolve(self.db, task)["id"] != tid:
+                tasks.require_choice(self.db, me, "ask about another task")
         qid = store.create_question(self.db, asker=me, target=who, body=body,
-                                    target_literal=target, parts=parts)
-        store.log_event(self.db, kind="question_asked", agent=me, question=qid,
+                                    target_literal=target, parts=parts, task_id=tid)
+        if tid:
+            tasks.reopen(self.db, tid)
+        store.log_event(self.db, kind="question_asked", agent=me, question=qid, task_id=tid,
                         target=who, why=body[:EVENT_CLIP], text=body)
         if who == HUMAN:
             # The same surfacing `block` used, and nothing else: a dismissed notification
@@ -7413,7 +7470,7 @@ class Broker:
             # idle turn is explained by the open question itself (`status.collect`).
             store.put_message(self.db, from_agent=me, to_agent=who, kind="tell",
                               body=self._question_line(qid, body))
-            self._ring(who, f"{tag(me)} {self._say('notify.mail')}", mode=NORMAL)
+            self._ring(who, f"{self.tag_for(me, who)} {self._say('notify.mail')}", mode=NORMAL)
         return {"id": qid, "asker": me, "target": who}
 
     def _question_line(self, qid: int, body: str) -> str:
@@ -7451,7 +7508,8 @@ class Broker:
                 f"`sb escalate {qid}` re-asks the human, and `sb tell` says something "
                 f"without resolving anything")
         store.end_question(self.db, qid, state=store.Q_RESOLVED, answer=text, by=me)
-        store.log_event(self.db, kind="question_answered", agent=q["asker"], question=qid,
+        store.log_event(self.db, kind="question_answered", agent=q["asker"],
+                        question=qid, task_id=q["task_id"],
                         by=me, text=text)
         asked = " ".join(q["body"].split())[:EVENT_CLIP]
         self._deliver_answer(q, f'answer to question {qid} ("{asked}"): {text}', by=me)
@@ -7470,7 +7528,8 @@ class Broker:
         if me not in (HUMAN, q["target"], q["asker"]):
             raise ValueError(f"question {qid} is between {q['asker']} and {q['target']}")
         store.end_question(self.db, qid, state=store.Q_RESOLVED, by=me)
-        store.log_event(self.db, kind="question_resolved", agent=q["asker"], question=qid,
+        store.log_event(self.db, kind="question_resolved", agent=q["asker"],
+                        question=qid, task_id=q["task_id"],
                         by=me)
         if me != q["asker"]:
             self._deliver_answer(q, None, by=me)
@@ -7490,7 +7549,7 @@ class Broker:
             raise ValueError(f"question {qid} is {q['asker']}'s to withdraw")
         store.end_question(self.db, qid, state=store.Q_WITHDRAWN, by=me)
         store.log_event(self.db, kind="question_withdrawn", agent=q["asker"],
-                        question=qid, by=me)
+                        question=qid, task_id=q["task_id"], by=me)
         return {"id": qid, "asker": q["asker"], "withdrawn_by": me}
 
     def escalate(self, qid: int, *, me: Optional[str] = None) -> dict:
@@ -7509,7 +7568,8 @@ class Broker:
             raise ValueError(f"question {qid} is already the human's")
         store.escalate_question(self.db, qid)
         store.log_event(self.db, kind="question_escalated", agent=q["asker"],
-                        question=qid, by=me, was=q["target"], why=q["body"][:EVENT_CLIP])
+                        question=qid, task_id=q["task_id"], by=me, was=q["target"],
+                        why=q["body"][:EVENT_CLIP])
         self._surface(q["asker"], q["body"])
         return {"id": qid, "asker": q["asker"], "target": HUMAN}
 
@@ -7541,7 +7601,8 @@ class Broker:
         body = (text if text
                 else f"question {q['id']} resolved with no answer text: {q['body']}")
         store.put_message(self.db, from_agent=by, to_agent=asker, kind="tell", body=body)
-        self._ring(asker, f"{tag(by)} {self._say('notify.mail')}", mode=NORMAL, answer=True)
+        self._ring(asker, f"{self.tag_for(by, asker)} {self._say('notify.mail')}",
+                   mode=NORMAL, answer=True)
 
     def _open_work(self, who: str) -> list[str]:
         """What holds an agent back from cleanup (#331): the Questions it asked."""
@@ -7586,6 +7647,19 @@ class Broker:
             self._deliver_answer(
                 q, f"the agent you asked ({who}) was closed before it answered "
                    f"question {q['id']}: {q['body']}", by=by)
+
+    def drop_task_questions(self, task, *, by: str) -> None:
+        """Withdraw what is still open about a task being closed, and tell whoever asked."""
+        for q in store.open_questions(self.db):
+            if q["task_id"] != task["id"]:
+                continue
+            store.end_question(self.db, q["id"], state=store.Q_WITHDRAWN, by=by)
+            store.log_event(self.db, kind="question_withdrawn", agent=q["asker"],
+                            question=q["id"], task_id=task["id"], by=by)
+            if q["asker"] != by:
+                self._deliver_answer(
+                    q, f"task {tasks.label(task)} was closed, so your question {q['id']} "
+                       f"was withdrawn: {q['body']}", by=by)
 
     # `sb status` is deliberately NOT here. It is a join of the store against herdr — what
     # an agent was told to be, against what its pane is doing — and belongs to neither, so
@@ -8987,7 +9061,10 @@ class Broker:
         # pane that now exists. Unread only: a message it already read is not news.
         self._collect_landed(name)
         held = store.reannounce_for(self.db, name)
-        store.log_event(self.db, kind="restore", agent=name, held=held or None)
+        tid = tasks.ensure(self.db, name)
+        store.log_event(self.db, kind="restore", agent=name, task_id=tid, held=held or None)
+        if tid:
+            tasks.reopen(self.db, tid)
         self._reseed_on_restore(a)
         return name
 
@@ -9336,7 +9413,7 @@ class Broker:
                 time.sleep(INTERRUPT_SETTLE)   # let the cancel land before the new one
             except HerdrError as e:
                 store.log_event(self.db, kind="interrupt_stop_failed", agent=name, error=str(e))
-        body = f"{tag(me)} {self._say('notify.interrupt', text=text)}"
+        body = f"{self.tag_for(me, name)} {self._say('notify.interrupt', text=text)}"
         delivery = body
         if no_reply:
             delivery += " " + self._say("notify.no_reply")
@@ -9695,8 +9772,8 @@ class Broker:
             # One doorbell for the whole backlog, so it names every sender waiting in it —
             # `[sb: from parent, w3]`. Not one ring per sender: that is the per-message
             # loop C0 exists to prevent, and the payload is in the inbox either way.
-            senders = ", ".join(dict.fromkeys(m["from_agent"] for m in mine))
-            if self._ring(who, f"{tag(senders)} {self._say('notify.mail')}", answer=answer):
+            if self._ring(who, f"{self.tag_for([m['from_agent'] for m in mine], who)} "
+                               f"{self._say('notify.mail')}", answer=answer):
                 rung.append(who)
         self._confirm_rings(skip=rung)
         return rung
@@ -9908,9 +9985,8 @@ class Broker:
     def _fallback_inline(self, who: str, ring: dict, *, reason: str) -> bool:
         """Replace an unproved inline payload with a repairable inbox doorbell."""
         rows = [store.get_message(self.db, mid) for mid in ring["inline_ids"]]
-        senders = ", ".join(dict.fromkeys(
-            row["from_agent"] for row in rows if row is not None)) or "switchboard"
-        text = f"{tag(senders)} {self._say('notify.mail')}"
+        senders = [row["from_agent"] for row in rows if row is not None] or ["switchboard"]
+        text = f"{self.tag_for(senders, who)} {self._say('notify.mail')}"
         if not self._claim_inline_fallback(who, ring, reason=reason, text=text):
             return False
         try:
@@ -10276,7 +10352,7 @@ class Broker:
         shape, not by a filter this method would have to remember.
         """
         for target in who:
-            self._ring(target, f"{tag(frm)} {self._say('notify.mail')}",
+            self._ring(target, f"{self.tag_for(frm, target)} {self._say('notify.mail')}",
                        mode=WHEN_IDLE, hold=True)
 
     def _ring(self, who: str, text: str, *, mode: str = NORMAL,

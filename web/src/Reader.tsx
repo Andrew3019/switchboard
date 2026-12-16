@@ -62,7 +62,11 @@ export function Reader({ repo, path, back, now }: { repo: string; path: string; 
   return (
     <main className="reader">
       <div className="row baseline">
-        <a href={`#/needs?at=${enc(back)}`} className="btn">Back to the question</a>
+        {back.startsWith("t-") ? (
+          <a href={`#/activity?at=${enc(back)}`} className="btn">Back to the task</a>
+        ) : (
+          <a href={`#/needs?at=${enc(back)}`} className="btn">Back to the question</a>
+        )}
         <span className="mono small muted wrap">{repo} · {path}</span>
         {file && <span className="small muted">changed {ago(now, file.mtime)}</span>}
         <span className="push" />

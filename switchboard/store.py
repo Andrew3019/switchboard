@@ -368,6 +368,9 @@ CREATE TABLE agents (
     about         TEXT,               -- `--about` on spawn: one line naming the job, the
                                       -- card title on `sb web`. NULL for internal spawns
                                       -- and for rows that predate the column.
+    task_id       TEXT,               -- the `tasks` row this agent works in. NULL for a
+                                      -- dispatcher, which is in none. `task` above is the
+                                      -- brief, a different thing.
     created_at    INTEGER NOT NULL,
     ended_at      INTEGER
 );
@@ -456,9 +459,11 @@ CREATE TABLE questions (
     escalated_at  INTEGER,            -- when `sb escalate` repointed this at the human.
                                       -- NULL is every question nobody escalated, which is
                                       -- what rows predating the column read as too.
-    parts         TEXT                -- JSON: about, context, catch_up, blocked, options, links
+    parts         TEXT,               -- JSON: about, context, catch_up, blocked, options, links
                                       -- (`validate.question_parts`), read by `sb web`.
                                       -- NULL when the asker passed none of those flags.
+    task_id       TEXT                -- the task the question is about: the asker's own, or
+                                      -- the one a dispatcher named with `--task`.
 );
 CREATE INDEX idx_questions_target ON questions(target, state);
 CREATE INDEX idx_questions_asker ON questions(asker, state);
@@ -499,6 +504,45 @@ CREATE INDEX idx_events_task ON events(task_id, id);
 -- declaration — `_deficit` reports missing tables and columns but never a missing index.
 CREATE INDEX idx_events_kind_agent_id ON events(kind, agent, id);
 CREATE INDEX idx_events_agent_created ON events(agent, created_at, kind);
+
+-- A TASK is something a person asked for. Agents, questions, pull requests and links point
+-- at one; whether it is finished is worked out on read (`tasks.load`), never stored.
+CREATE TABLE tasks (
+    id            TEXT PRIMARY KEY,   -- `t1`, `t2`, ...
+    title         TEXT,               -- NULL means untitled
+    created_by    TEXT,               -- 'human', a dispatcher, or 'sb' for a tree that was
+                                      -- already running when it was given a task
+    created_at    INTEGER,
+    closed_at     INTEGER,            -- a close somebody asked for; new work clears it
+    closed_by     TEXT,
+    moved_to      TEXT                -- the task everything in this one was moved into
+);
+
+CREATE TABLE task_prs (
+    url           TEXT COLLATE NOCASE PRIMARY KEY,  -- one row per pull request, so one task
+    task_id       TEXT,               -- NULL on an ignored pull request
+    number        INTEGER,
+    branch        TEXT,
+    title         TEXT,               -- as GitHub last said it
+    linked_by     TEXT,
+    linked_how    TEXT,               -- command | branch
+    linked_at     INTEGER,
+    state         TEXT,               -- open | merged | closed
+    ended_at      INTEGER,            -- when GitHub says it was merged or closed
+    checked_at    INTEGER,            -- when GitHub last answered about it
+    ignored       INTEGER DEFAULT 0
+);
+CREATE INDEX idx_task_prs_task ON task_prs(task_id);
+
+CREATE TABLE task_links (
+    task_id       TEXT,
+    kind          TEXT,               -- issue | file
+    target        TEXT,               -- the issue URL, or the file's resolved path
+    title         TEXT,
+    linked_by     TEXT,
+    linked_at     INTEGER
+);
+CREATE UNIQUE INDEX idx_task_links_target ON task_links(task_id, kind, target);
 
 CREATE TABLE workspaces (
     name          TEXT PRIMARY KEY,   -- the workspace NAME, and identity is nothing else.
@@ -1363,34 +1407,38 @@ def _reset(db: sqlite3.Connection, *, force: bool = False) -> None:
     # the store holding nothing but that table and every later `sb` failing identically.
     # Nobody adding a table should have to notice which half of that they are in.
     #
-    # EXCEPT THE HISTORY. `events` is the one event log (v2 §13), retained indefinitely:
-    # a rebuild resets current state, never what happened. Its rows are carried across,
-    # every column both shapes share, ids included so nothing that cites one moves.
-    kept = _history_rows(db)
+    # EXCEPT THE HISTORY AND THE TASKS. `events` is the one event log (v2 §13), retained
+    # indefinitely: a rebuild resets current state, never what happened. Its rows are
+    # carried across, every column both shapes share, ids included so nothing that cites one
+    # moves. The task tables are carried the same way: nothing else could recreate them.
+    kept = {t: _kept_rows(db, t) for t in _KEPT_TABLES}
     for t in _wanted():
         db.execute(f"DROP TABLE IF EXISTS {t}")
     _create(db)
-    if kept:
-        cols, rows = kept
-        db.executemany(f"INSERT INTO events ({', '.join(cols)}) "
-                       f"VALUES ({', '.join('?' * len(cols))})", rows)
-        db.commit()
+    for table, found in kept.items():
+        if found:
+            cols, rows = found
+            db.executemany(f"INSERT INTO {table} ({', '.join(cols)}) "
+                           f"VALUES ({', '.join('?' * len(cols))})", rows)
+    db.commit()
 
 
-def _history_rows(db: sqlite3.Connection) -> Optional[tuple[list, list]]:
-    """Every row of the event log, over the columns the rebuilt table will also have.
+# What a rebuild keeps, each with the columns a row is no use without.
+_KEPT_TABLES = {"events": ("kind", "created_at"), "tasks": ("id",),
+                "task_prs": ("url",), "task_links": ("task_id", "target")}
 
-    None when there is no log to keep — a store with no `events` table, or one whose
-    table shares no usable shape with the declared one (no `kind`, which is NOT NULL).
+
+def _kept_rows(db: sqlite3.Connection, table: str) -> Optional[tuple[list, list]]:
+    """Every row of `table`, over the columns the rebuilt one will also have.
+
+    None when there is nothing to keep: no such table, or one whose shape lacks a column in
+    `_KEPT_TABLES`.
     """
-    try:
-        have = _columns(db, "events")
-    except sqlite3.OperationalError:
+    have = _columns(db, table)
+    cols = [c for c in _wanted()[table] if c in have]
+    if not set(_KEPT_TABLES[table]) <= set(cols):
         return None
-    cols = [c for c in _wanted()["events"] if c in have]
-    if "kind" not in cols or "created_at" not in cols:
-        return None
-    rows = [tuple(r) for r in db.execute(f"SELECT {', '.join(cols)} FROM events")]
+    rows = [tuple(r) for r in db.execute(f"SELECT {', '.join(cols)} FROM {table}")]
     return (cols, rows) if rows else None
 
 
@@ -1480,18 +1528,19 @@ def mutation(db: sqlite3.Connection):
 # the removal keep the value they were given.
 _INSERT_AGENT = """INSERT {or_ignore} INTO agents
        (name, parent, role, tier, task, state, session_id, cwd, workspace, branch,
-        workspace_id, terminal_id, pane_id, awaiting_task, is_top, about, created_at)
-       VALUES (?,?,?,?,?,'working',?,?,?,?,?,?,?,?,?,?,?)"""
+        workspace_id, terminal_id, pane_id, awaiting_task, is_top, about, task_id, created_at)
+       VALUES (?,?,?,?,?,'working',?,?,?,?,?,?,?,?,?,?,?,?)"""
 
 
 def _agent_values(
     name: str, role: str, parent, task, session_id, cwd, workspace, branch, workspace_id,
-    terminal_id, pane_id, awaiting_task, is_top, tier, about,
+    terminal_id, pane_id, awaiting_task, is_top, tier, about, task_id,
 ) -> tuple:
     # `tier or None` rather than `tier`: an unset `--model` arrives as "" from the CLI just
     # as often as it arrives as None, and only NULL reads back as "no override was given".
     return (name, parent, role, tier or None, task, session_id, cwd, workspace, branch,
-            workspace_id, terminal_id, pane_id, int(awaiting_task), int(is_top), about, now())
+            workspace_id, terminal_id, pane_id, int(awaiting_task), int(is_top), about,
+            task_id, now())
 
 
 def create_agent(
@@ -1512,6 +1561,7 @@ def create_agent(
     is_top: bool = False,
     tier: Optional[str] = None,
     about: Optional[str] = None,
+    task_id: Optional[str] = None,
 ) -> sqlite3.Row:
     """Insert an agent row. Raises `sqlite3.IntegrityError` if the name is taken.
 
@@ -1521,7 +1571,8 @@ def create_agent(
     db.execute(
         _INSERT_AGENT.format(or_ignore=""),
         _agent_values(name, role, parent, task, session_id, cwd, workspace, branch,
-                      workspace_id, terminal_id, pane_id, awaiting_task, is_top, tier, about),
+                      workspace_id, terminal_id, pane_id, awaiting_task, is_top, tier, about,
+                      task_id),
     )
     db.commit()
     return get_agent(db, name)
@@ -1545,6 +1596,7 @@ def claim_agent(
     is_top: bool = False,
     tier: Optional[str] = None,
     about: Optional[str] = None,
+    task_id: Optional[str] = None,
 ) -> bool:
     """Take the name, or find out somebody else already has it. -> did we get it?
 
@@ -1560,7 +1612,8 @@ def claim_agent(
     cur = db.execute(
         _INSERT_AGENT.format(or_ignore="OR IGNORE"),
         _agent_values(name, role, parent, task, session_id, cwd, workspace, branch,
-                      workspace_id, terminal_id, pane_id, awaiting_task, is_top, tier, about),
+                      workspace_id, terminal_id, pane_id, awaiting_task, is_top, tier, about,
+                      task_id),
     )
     db.commit()
     return cur.rowcount == 1
@@ -2959,7 +3012,7 @@ Q_HUMAN = "human"
 
 def create_question(db: sqlite3.Connection, *, asker: str, target: str,
                     body: str, target_literal: Optional[str] = None,
-                    parts: Optional[dict] = None) -> int:
+                    parts: Optional[dict] = None, task_id: Optional[str] = None) -> int:
     """Record an open Question. -> its id.
 
     `target` is already RESOLVED — `human`, or an agent name — because resolving `parent`
@@ -2967,9 +3020,9 @@ def create_question(db: sqlite3.Connection, *, asker: str, target: str,
     """
     cur = db.execute(
         "INSERT INTO questions (asker, target, target_literal, body, state, created_at, "
-        "parts) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "parts, task_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         (asker, target, target_literal or target, body, Q_OPEN, now(),
-         None if parts is None else json.dumps(parts)))
+         None if parts is None else json.dumps(parts), task_id))
     db.commit()
     return int(cur.lastrowid)
 

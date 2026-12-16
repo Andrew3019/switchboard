@@ -362,7 +362,8 @@ review, not before — and you do them yourself rather than hand them up, the so
 agent on a job with no parent above it included: a sole owner still pushes and
 opens its own PR. That is usually where the AGENT stops, not where the WORK ends —
 an open PR still has a human's merge ahead of it.
-As soon as the PR is open, post one comment on it with `gh pr comment <PR> --body-file
+As soon as the PR is open, link it to your task with `sb task link <url>`.
+Then post one comment on it with `gh pr comment <PR> --body-file
 <file>`, under these three headings in this order. `## What you need to do`: the decisions
 or manual checks only Andrew can do, one short checkbox each, or "Nothing remains".
 `## What changed`: what was asked for, then what changed, a line or two each.
