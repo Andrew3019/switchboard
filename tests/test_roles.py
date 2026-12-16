@@ -124,17 +124,22 @@ class RolesTest(unittest.TestCase):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, p)
 
+    def test_every_role_is_given_the_pr_comment_and_the_head_checked_merge(self):
+        """Any role may open a PR, so the template is in the text every role receives. A
+        repo's agents lose the comment Andrew reads before merging if it goes missing."""
+        said = " ".join(config.protocol(self.repo).split())
+        order = [said.index(h) for h in ("## What you need to do", "## What changed",
+                                         "## Verified and reviewed")]
+        self.assertEqual(order, sorted(order))
+        self.assertIn("--match-head-commit <reviewed sha>", said)
+
     def test_no_shipped_prompt_forbids_merging(self):
-        """PLANS-AND-STEPS, 2026-08-16: the plans plugin's merge gate tells an agent to
-        merge, so the prohibition is cut back to a pointer at it — a gate saying merge and
-        a prompt saying never is the same contradiction four agents each resolved
-        differently, and the cut has to land before the gate ships. What replaces it names
-        who decides in both cases: the gate under a plan, the parent without one."""
+        """The prompt names who decides a merge instead of forbidding one: the parent's
+        instruction, or Andrew where there is no parent."""
         every = " ".join([config.protocol(self.repo)]
                          + [r.prompt for r in roles.load(self.repo).values()])
         self.assertNotIn("ever merge without", every)        # "Never"/"never merge without"
-        self.assertIn("its merge gate is the authority on landing", every)
-        self.assertIn("where none is, your parent's instruction is", every)
+        self.assertIn("your parent's instruction is the authority on landing", every)
 
     def test_the_merge_gate_gates_the_merge_not_the_push_or_pr(self):
         """2026-09-01: a sole worker committed a fix and stopped, reading "its merge gate is
@@ -600,30 +605,6 @@ class RolesTest(unittest.TestCase):
             with self.subTest(expected=expected):
                 self.assertIn(expected, " ".join(role.prompt.split()))
 
-    def test_planner_is_a_first_class_bounded_specialist(self):
-        """The workflow repair chose a real configured role, not a researcher plus a model
-        override and a grant that every caller has to reconstruct. The role owns the seed;
-        the plugin command owns the detailed lifecycle."""
-        planner = roles.load(self.repo)["planner"]
-        self.assertEqual(planner.model, "strong")
-        # The whole vocabulary since #326, like every other role: what a planner does and
-        # does not do is its prompt's, not a bundle's.
-        self.assertEqual(planner.capabilities, frozenset(roles.CAPABILITIES))
-        said = " ".join(planner.prompt.split())
-        self.assertIn("bounded specialist", said)
-        self.assertIn("sb plugin plans planner", said)
-        self.assertIn("Before reading the task brief", said)
-        # "It does not implement the plan" is the PROMPT's now, not a withheld
-        # `write-tracked` — that is what soft guidance means (#326).
-        self.assertIn("You do not implement the plan", said)
-
-    def test_disabling_plans_removes_its_planner_role(self):
-        """A plugin-specific role must not survive the commands its prompt tells it to use.
-        Role discovery reads enabled plugin directories without importing their code."""
-        (self.repo / ".switchboard" / "plugins.toml").write_text(
-            'enabled = ["!reset"]\n')
-        self.assertNotIn("planner", roles.load(self.repo))
-
     def test_both_task_owning_roles_are_told_to_finish_the_change_before_proving_it(self):
         """DESIGN-TRUTH: "Implementation is kept coherent before normal verification." A
         worker is the main agent for a whole job as often as a lead is, so the rule cannot
@@ -724,10 +705,6 @@ class RolesTest(unittest.TestCase):
         `worker`'s `default` stopped being an unmade choice once every shipped Claude tier
         pinned a concrete id, and `builder` has a tier of its own too.
 
-        `planner` is here as well and is the one entry that does not come from
-        `defaults/roles/`: the plans plugin contributes it and ships enabled, so it is
-        part of the table the spawn layer actually sees.
-
         Asserted as (provider, model, effort) and not as CLI flags, because a tier can name
         a provider whose flags are not Claude's. The flags are still checked underneath, on
         two of the tiers.
@@ -747,7 +724,6 @@ class RolesTest(unittest.TestCase):
             "researcher": ("claude", "claude-sonnet-5-5", "medium"),
             "reviewer":   ("claude", "claude-sonnet-5-5", "high"),
             "worker":     ("claude", "claude-opus-5-5", "medium"),
-            "planner":    ("claude", "claude-opus-5-5", "medium"),
         }
         self.assertEqual(sorted(want), sorted(roles.load(self.repo)))
         got = {}
@@ -773,7 +749,7 @@ class RolesTest(unittest.TestCase):
         naming it as a default any more.
 
         The judgment half — whether a job actually IS direct-path — is deliberately not
-        here and cannot be: it is a fact about content, written in the plan guide.
+        here and cannot be: it is a fact about content, written in `models.toml`.
         """
         tier = "gpt-luna-max-effort"
         settings = self.repo / ".switchboard" / "settings.toml"

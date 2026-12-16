@@ -199,7 +199,7 @@ class AggregationTests(unittest.TestCase):
         rows = [
             self.row("status", ms=10),
             self.row("status", code=1, ms=20),
-            self.row("plugin", ms=100, role="lead", plugin="plans",
+            self.row("plugin", ms=100, role="lead", plugin="todo",
                      plugin_command="show"),
         ]
 
@@ -210,7 +210,7 @@ class AggregationTests(unittest.TestCase):
                          {"p50": 20.0, "p95": 100.0, "max": 100.0})
         self.assertEqual(report["overall"]["output"]["stdout_bytes_total"], 130)
         self.assertEqual(report["commands"]["status"]["outcomes"]["error"], 1)
-        self.assertIn("plugin:plans:show", report["commands"])
+        self.assertIn("plugin:todo:show", report["commands"])
         self.assertEqual(report["roles"]["worker"]["calls"], 2)
         self.assertEqual(report["caller_kinds"]["agent"]["calls"], 3)
 
@@ -240,14 +240,14 @@ class AggregationTests(unittest.TestCase):
             today = date(2026, 8, 30)
             rows = [
                 {"repo": "a", "command": "status"},
-                {"repo": "b", "command": "plugin", "plugin": "plans",
+                {"repo": "b", "command": "plugin", "plugin": "todo",
                  "plugin_command": "show"},
             ]
             path = directory / f"{today}.jsonl"
             path.write_text("\n".join([json.dumps(row) for row in rows] + ["broken"]) + "\n")
 
             got = usage.read_records(directory=directory, days=7, repo="b",
-                                     command="plugin:plans:show", today=today)
+                                     command="plugin:todo:show", today=today)
 
             self.assertEqual(got, [rows[1]])
 

@@ -70,7 +70,7 @@ class RolesListingTest(ListingSandbox):
                          sorted(roles_mod.load(self.repo)))
 
     def test_a_named_role_exposes_tier_template_ceiling_and_prompt(self):
-        """The seven fields, and only those: this is the readout a planner reads a role
+        """The seven fields, and only those: this is the readout an agent reads a role
         off, so the shape is the contract.
 
         Two of them split the capability line into its two halves. Since #326 the effective
@@ -135,12 +135,14 @@ class InstructionRendererTest(ListingSandbox):
     def test_a_plugin_role_reports_the_plugin_file_as_its_source(self):
         """Effective-instruction provenance must point at the file that supplied the text,
         including roles contributed by an enabled plugin."""
-        got = self.data("instructions", "--role", "planner")
+        plugin = self.sw / "plugins" / "extra"
+        (plugin / "roles").mkdir(parents=True)
+        (plugin / "__init__.py").write_text("")
+        (plugin / "roles" / "surveyor.md").write_text("Survey it.\n")
+        (self.sw / "plugins.toml").write_text('enabled = ["extra"]\n')
+        got = self.data("instructions", "--role", "surveyor")
         role = next(s for s in got["segments"] if s["kind"] == "role-prompt")
-        self.assertTrue(role["source"].endswith(
-            "defaults/plugins/plans/roles/planner.md"), role["source"])
-        self.assertEqual(role["ownership"], "switchboard-owned")
-
+        self.assertEqual(role["source"], str(plugin / "roles" / "surveyor.md"))
 
     def test_the_render_carries_the_capability_seed_and_names_where_it_came_from(self):
         """§8's renderer list says "capability seed and later grants", and the manifest

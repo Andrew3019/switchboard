@@ -224,62 +224,19 @@ class TwoLevelConfigTest(Sandbox, unittest.TestCase):
         # A role/model/preset choice is never second-guessed, however odd it looks.
         self.assertEqual(self.row("vocabulary.default_role").note, "")
 
-    def test_a_repo_defined_role_preset_and_step_kind_resolve_in_the_same_scheme(self):
-        """"Repo-defined roles, presets and step kinds are repo configuration in the same
-        two-level scheme" (§10). One repo, one of each, one readout naming the layer."""
+    def test_a_repo_defined_role_and_preset_resolve_in_the_same_scheme(self):
+        """Repo-defined roles and presets are repo configuration in the same two-level scheme
+        (§10). One repo, one of each, one readout naming the layer."""
         self.local("roles", "migration-researcher.md").write_text("Read first.\n")
         self.local("presets", "architecture-critique.md").write_text("Critique it.\n")
-        self.local("plans", "library", "deploy.json").write_text(
-            '{"about": "ship it", "board": "deploy"}\n')
         got = {kind: {d.name: d.origin
                       for d in rows if d.origin.startswith("repo")}
                for kind, rows in config.vocabulary_layers(self.repo).items()}
         self.assertEqual(got["roles"], {"migration-researcher": "repo"})
         self.assertEqual(got["presets"], {"architecture-critique": "repo"})
-        self.assertEqual(got["step-kinds"], {"deploy": "repo"})
         # And each is really nameable, not merely listed.
         self.assertIn("migration-researcher", config.roles(self.repo))
         self.assertIn("architecture-critique", presets.available(self.repo))
-
-    def test_a_repo_step_definition_resolves_from_a_subdirectory_of_the_worktree(self):
-        """The regression a review caught, pinned where it broke.
-
-        `plans._catalogue` has no `ctx` to read the worktree off — `_lib`/`_kept` are called
-        from twenty places — so it resolves one itself, and it resolved `Path.cwd()`. But the
-        worktree root is `git rev-parse --show-toplevel`, so from ANY subdirectory the repo's
-        layers vanished: a repo-defined kind rendered "no such definition" and
-        `_kind_completion` lost its `"completion": "system"`, silently, both ways. Agents
-        stand in subdirectories routinely.
-
-        Driven on `_catalogue` directly, against a real `git init`, because the thing under
-        test is which directory gets resolved — a sandbox that is not a git worktree cannot
-        tell the fix from the bug.
-        """
-        import importlib.util
-        import os
-        import subprocess
-        subprocess.run(["git", "init", "-q"], cwd=self.repo, capture_output=True)
-        d = self.repo / ".switchboard-shared" / "plans" / "library"
-        d.mkdir(parents=True)
-        (d / "deploy.json").write_text('{"about": "ship it", "completion": "system"}\n')
-        plugin = Path(__file__).resolve().parent.parent / "defaults" / "plugins" / "plans"
-        spec = importlib.util.spec_from_file_location("plans_layers", plugin / "__init__.py")
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-
-        sub = self.repo / "deep" / "deeper"
-        sub.mkdir(parents=True)
-        cwd = Path.cwd()
-        self.addCleanup(os.chdir, cwd)
-        for where in (self.repo, sub):
-            with self.subTest(cwd=str(where.relative_to(self.repo)) or "."):
-                os.chdir(where)
-                lib = mod._catalogue("library")
-                self.assertIn("deploy", lib)
-                self.assertEqual(lib["deploy"]["completion"], "system")
-                # The shipped definitions still layer under it, so the repo layer ADDS
-                # rather than replacing the catalogue.
-                self.assertIn("merge", lib)
 
     def test_changing_repo_config_does_not_mutate_a_running_session(self):
         """"Changing repo configuration affects new agents and never silently mutates

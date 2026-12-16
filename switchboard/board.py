@@ -74,8 +74,8 @@ from . import sweep as sweep_mod
 # ``python -m switchboard.board`` executes this file as ``__main__``.  The rich renderer
 # imports ``switchboard.board`` for the shared layout helpers and section owners; aliasing
 # the running module keeps those classes identical to the ones in the input loop.  Without
-# this, a plan owner made by richboard is falsy but fails this module's ``isinstance`` check,
-# so clicking a plan silently does nothing in a real board pane.
+# this, a linked zone made by richboard is falsy but fails this module's ``isinstance`` check,
+# so clicking a linked row silently does nothing in a real board pane.
 if __name__ == "__main__":
     sys.modules["switchboard.board"] = sys.modules[__name__]
 
@@ -112,7 +112,7 @@ PAN_STEP = config.setting("display.board_pan_step")         # columns per ← or
 # `stats_rows` is shared. A footer that offered a key the board does not read, or stayed
 # quiet about one it does, is worse than no footer: nobody presses what they were not told
 # about, and nobody trusts a line that was wrong once.
-KEYS = "click a row · ↑↓ pick · ⏎ focus · ←→ pan plans · a archived · q quits"
+KEYS = "click a row · ↑↓ pick · ⏎ focus · ←→ pan · a archived · q quits"
 # The fewest lines a plugin section is worth drawing in: its own blank, its heading, one
 # line of what it has to say, and the `+ N more below` that admits to the rest. Below this
 # a section is a heading over nothing, so it gives its lines back instead — which is what
@@ -801,7 +801,7 @@ _STEM = "board"                                 # `BOARD_FILE` without its exten
 BOARD_HOOK = "board_lines"
 
 # WHERE a plugin's lines go, and the whole of that half of the contract: a `board.py` that
-# also sets a module-level `SECTION = "PLANS"` is drawn as its own SECTION UNDER THE TREE,
+# also sets a module-level `SECTION = "<HEADING>"` is drawn as its own SECTION UNDER THE TREE,
 # in the same place and the same vocabulary as `STATS` and `AGENTS`, instead of hanging
 # under the worktree group its lines came from. Both renderers put it directly after the
 # agents, with one blank line above it.
@@ -814,7 +814,7 @@ BOARD_HOOK = "board_lines"
 #
 # Why a plugin would want it: a block under a group reads as a FOOTNOTE to those agents,
 # which is right for a line or two about them and wrong for something with a shape of its
-# own. The plans plugin draws a flowchart per plan; a picture wants a section and a
+# own. A plugin may draw a picture per worktree; a picture wants a section and a
 # heading, not a hanging indent under the last row of a tree.
 BOARD_SECTION = "SECTION"
 
@@ -835,7 +835,7 @@ _MODULE_PREFIX = "sb_plugin_"
 HOOK_LINES = 40
 
 # What a line a plugin hands over may not contain: C0, DEL, C1, and the two separators that
-# end a line in some readers and not others. The same class the plans plugin escapes on the
+# end a line in some readers and not others. The same class a plugin escapes on the
 # way IN (`_CONTROL` there) — one rule for "this is not part of a line", stated twice
 # because the board has to hold it for plugins that never thought about it.
 #
@@ -864,7 +864,7 @@ PLUGIN_STATE_SUBDIR = "plugins"
 # WHAT IS CACHED IS THE PLUGIN, NEVER ITS STATE. The path is fixed for a worktree and is
 # resolved once with it; whether anything is IN it is asked at draw time and never here.
 # A state directory is made by a plugin's first COMMAND, so the ordinary first use of this
-# whole feature — open the board, then create the first plan — is exactly the case where
+# whole feature — open the board, then run the plugin's first command — is exactly the case where
 # it does not exist yet, and a cache that wrote "nothing to draw" then would keep saying so
 # until the pane was closed. Nothing on screen would have said why.
 _HOOKS: dict[str, list[tuple[str, Callable, Path, Optional[str]]]] = {}
@@ -997,9 +997,9 @@ def _state_dir(worktree: Path, name: str, scope: str) -> Optional[Path]:
 
     THE DIRECTORY IS NOT REQUIRED TO EXIST, and this is the one place that could quietly
     make the feature not work. sb makes a plugin's state directory when the plugin's first
-    COMMAND runs, so a board opened before the first `sb plugin plans create` is looking at
+    COMMAND runs, so a board opened before a plugin's first `sb plugin` command is looking at
     a path that is not there yet — and refusing the hook on that basis, once, into a cache
-    that lives as long as the pane, is a plan that never appears. The path is what is
+    that lives as long as the pane, is a section that never appears. The path is what is
     fixed; its contents are what change, and reading them is the drawer's job on every
     frame. Nothing here creates it either — a board draws, it does not initialise.
 
@@ -1028,7 +1028,7 @@ def group_extras(rows: list) -> list[list[str]]:
     `richboard.group_runs` brackets runs of CONSECUTIVE rows sharing a workspace, and one
     workspace can hold two of them — a lead that delegated one child elsewhere and kept
     another at home puts its own workspace on both sides of the other one. Asking per run
-    drew that workspace's block twice, said the same plan twice, and paid the drawer twice
+    drew that workspace's block twice, said the same thing twice, and paid the drawer twice
     for it. So the runs are collected first: the rows handed over are every row of the
     workspace, in screen order, and the block is drawn under the last of them.
 
@@ -1040,7 +1040,7 @@ def group_extras(rows: list) -> list[list[str]]:
 
     A plugin that declared a `SECTION` is skipped here entirely: its lines are drawn once,
     below the tree, by `section_extras`. Skipped rather than drawn in both places, which
-    would be the same plan said twice on one screen.
+    would be the same thing said twice on one screen.
     """
     out: list[list[str]] = [[] for _ in rows]
     hooks = [h for h in board_hooks() if not h[3]]
@@ -1059,9 +1059,9 @@ def section_extras(rows: list) -> list[tuple[str, list[tuple[str, Optional[str]]
     """The sections plugins draw BELOW the tree: `[(title, lines), ...]`, in plugin order.
 
     A LINE IS `(text, assoc)`, not a bare string, and `assoc` is the workspace this line's
-    plan belongs to or None. That is the whole of items 1 and 3: a plugin that wants a line
+    line belongs to or None. That is the whole of items 1 and 3: a plugin that wants a line
     to point at an agent returns it as `(text, workspace)` and the board turns the workspace
-    into a `_PlanZone` owner (`_section_owner`) — clickable to the workspace's main agent,
+    into a `_LinkedZone` owner (`_section_owner`) — clickable to the workspace's main agent,
     and matchable against `here`/`cursor` for the highlight. A plain string from any plugin
     still reads as `(text, None)` (`_hook_lines_owned`), so a section owns nobody exactly as
     before unless its plugin opted in. `group_extras` never needs an owner and still gets
@@ -1106,7 +1106,7 @@ def _by_workspace(rows: list) -> dict:
     of CONSECUTIVE rows sharing a workspace, and one workspace can hold two of them — a
     lead that delegated one child elsewhere and kept another at home puts its own
     workspace on both sides of the other one. Asking per run drew that workspace's block
-    twice, said the same plan twice, and paid the drawer twice for it.
+    twice, said the same thing twice, and paid the drawer twice for it.
     """
     from . import richboard
 
@@ -1122,7 +1122,7 @@ def _hook_lines(hook: Callable, state: Path, workspace: str, group: list) -> lis
     Every failure is nothing at all. A plugin that raises, returns the wrong type, or hands
     back a newline in a string it called a line is drawing on a HUMAN'S ONLY LIVE VIEW of
     the fleet, and the board losing a row to it — or wrapping, which moves every row below
-    and misaims the next click — is a worse outcome than a plan going unshown.
+    and misaims the next click — is a worse outcome than a section line going unshown.
 
     That guarantee is kept HERE and not asked of the plugin, because the seam is a generic
     extension point and the manners of code nobody in this repo wrote are not a guarantee.
@@ -1145,7 +1145,7 @@ def _hook_lines_owned(hook: Callable, state: Path, workspace: str,
 
     A plugin line may be a bare `str` — every plugin that never heard of associations, and
     the only shape `group_extras` ever wants — or a `(str, assoc)` pair, where `assoc` is
-    the workspace the line's plan belongs to (`board_lines`' opt-in for items 1 and 3). The
+    the workspace the line belongs to (`board_lines`' opt-in for items 1 and 3). The
     pair is vetted exactly as strictly as the string is: a two-tuple of a string and a
     string, anything else dropped, so a plugin cannot smuggle a control object into an owner
     the way it cannot smuggle a cursor move into a line. `assoc` is kept only when it is a
@@ -1253,7 +1253,7 @@ class _SectionZone:
     wheel, which compares against this object by identity and scrolls the section instead
     of the tree (`board.main`).
 
-    One object for every plugin's section, not one per plugin: what a wheel over PLANS and
+    One object for every plugin's section, not one per plugin: what a wheel over one section and
     a wheel over some future section mean is the same thing, which is "not the tree".
     """
 
@@ -1269,29 +1269,29 @@ class _SectionZone:
 SECTION_ZONE = _SectionZone()
 
 
-class _PlanZone(_SectionZone):
-    """A section line that ALSO points at an agent — a plan row, and the whole of items 1&3.
+class _LinkedZone(_SectionZone):
+    """A section line that ALSO points at an agent — a linked row, and the whole of items 1&3.
 
     A plugin section is drawn under the tree and owned by `SECTION_ZONE`, which says two
-    things at once: a wheel over it scrolls the section, and a click on it misses. A plan
+    things at once: a wheel over it scrolls the section, and a click on it misses. A linked
     row wants the first and not the second — it is a picture OF a job, and the job has a
-    main agent a human should be able to jump to. So a plan line carries one of these
+    main agent a human should be able to jump to. So a linked line carries one of these
     instead: still a `_SectionZone`, so the wheel that asks `isinstance(a, _SectionZone)`
-    finds it and scrolls the plans; still FALSY, so every caller that asks `if a` for an
+    finds it and scrolls the section; still FALSY, so every caller that asks `if a` for an
     agent (`drawn_names`, the cursor) skips it exactly as it skipped `SECTION_ZONE`; but
-    carrying the WORKSPACE the plan belongs to, which the click reads to focus that
-    workspace's main agent and the rich renderer reads to light the plan of whichever agent
+    carrying the WORKSPACE the line belongs to, which the click reads to focus that
+    workspace's main agent and the rich renderer reads to light the line of whichever agent
     is here or under the cursor.
 
-    THE WORKSPACE IS THE HANDLE, not a stored plan-to-agent pointer, because the two are the
+    THE WORKSPACE IS THE HANDLE, not a stored line-to-agent pointer, because the two are the
     same string: `sb delegate` names an agent and the workspace it mints after each other, so
-    a workspace's main agent is the agent whose NAME equals the workspace, and a plan is filed
-    under that workspace name (`plans` keys on it). So `focus(workspace)` lands on the main
+    a workspace's main agent is the agent whose NAME equals the workspace, and a line is filed
+    under that workspace name. So `focus(workspace)` lands on the main
     agent, and a highlight matches when an agent's own `workspace` equals this one — which is
     true for the main agent (its name is the workspace) and for any child working in it.
 
     Everything degrades to silence rather than to a wrong jump: a workspace with no live
-    agent of that name focuses nothing (`focus` says so and moves nobody), and a plan on a
+    agent of that name focuses nothing (`focus` says so and moves nobody), and a line on a
     board with the plugin OFF is never drawn, so none of this is reached at all.
     """
 
@@ -1301,13 +1301,13 @@ class _PlanZone(_SectionZone):
         self.workspace = workspace
 
     def __repr__(self) -> str:                   # only ever seen in a test failure
-        return f"<plan {self.workspace}>"
+        return f"<linked {self.workspace}>"
 
 
 def _section_owner(assoc: Optional[str]) -> object:
-    """The owner a section line is drawn with: a plan zone when it names a workspace, else
+    """The owner a section line is drawn with: a linked zone when it names a workspace, else
     the plain section sentinel. One place, so both renderers build the owner the same way."""
-    return _PlanZone(assoc) if assoc else SECTION_ZONE
+    return _LinkedZone(assoc) if assoc else SECTION_ZONE
 
 
 def split_panels(avail: int, want_agents: int, n_section: int) -> tuple[int, int]:
@@ -1319,7 +1319,7 @@ def split_panels(avail: int, want_agents: int, n_section: int) -> tuple[int, int
     cost in lines; `n_section` is how many lines the sections would take in full.
 
     What it is for. A section used to be sized FIRST and the tree given the remainder, so a
-    worktree carrying a dozen plans took the tree down to one row — and the section was cut
+    worktree with a lot to draw took the tree down to one row — and the section was cut
     off at the bottom of the pane anyway, so the squeeze bought nobody anything. Each panel
     now gets a share and scrolls inside it (`section_window`, and `top` for the tree).
 
@@ -1330,10 +1330,10 @@ def split_panels(avail: int, want_agents: int, n_section: int) -> tuple[int, int
       section under them sits still while agents come and go.
     - Contended, they split it: each panel takes what it wants up to half the pane, and
       whatever the other did not need goes back to the one still short. So thirty agents
-      and three lines of plans is 30/3 and not 15/3, and thirty agents against forty lines
-      of plans is an even half each.
+      and three lines of section is 30/3 and not 15/3, and thirty agents against forty lines
+      of section is an even half each.
     - THE TREE'S BLANK PADDING IS NOT WORTH MORE THAN A SECTION'S LINES, and is given up
-      when — and only when — that is what makes the section whole. Half a flowchart is not
+      when — and only when — that is what makes the section whole. Half a diagram is not
       a smaller picture, it is a wrong one, so it is that trade or no trade: padding is
       never spent to make a section merely longer. The rows themselves are never touched,
       which is the whole difference from the arrangement this replaced.
@@ -1371,7 +1371,7 @@ def section_window(n: int, top: int, room: int) -> tuple[int, int]:
 
     Section lines are lines and not rows: a section is a blank, a heading and whatever the
     plugin drew, and nothing here knows which is which. So a window can open in the middle
-    of a flowchart, exactly as a scrolled terminal does, rather than being snapped to a
+    of a diagram, exactly as a scrolled terminal does, rather than being snapped to a
     section boundary the caller would then have to define.
 
     `top` is clamped to the first line of the last full screenful, so scrolling to the
@@ -1439,7 +1439,7 @@ def layout(snap, *, top: int, height: int, width: int, msg: str,
 
     `section_top` is that same offset for the panel UNDER the tree — whatever a plugin
     draws as a section of its own. Two offsets because there are two panels: a wheel over
-    the plans scrolls the plans and a wheel over the tree scrolls the tree, which is the
+    the section scrolls the section and a wheel over the tree scrolls the tree, which is the
     only reading of "scroll" that still works once neither of them fits. `split_panels`
     divides the pane between the two and `section_window` windows the lower one, both
     shared with the panelled renderer so the two boards cannot come to disagree about the
@@ -1453,7 +1453,7 @@ def layout(snap, *, top: int, height: int, width: int, msg: str,
     human who cannot see where the cursor is cannot press Return safely.
 
     `pan` is how many columns LEFT and RIGHT have moved a PLUGIN'S text. Only a plugin's:
-    a plan's flowchart is the one thing on this board genuinely wider than the pane, and
+    a plugin's diagram is the one thing on this board that can be wider than the pane, and
     panning the agent rows as well would take names off the screen to fix a problem the
     names do not have. Headings stay put too — they are never the part that was cut off,
     and a panel whose own name has scrolled away is a panel you cannot identify.
@@ -1503,7 +1503,7 @@ def layout(snap, *, top: int, height: int, width: int, msg: str,
     # section's body uses. Undimmed also means a plugin's own colours land at full
     # strength, which is the point of having let them through the seam at all.
     # Each line paired with the owner a click and a wheel read off it: the blank and the
-    # heading own the section sentinel, a plan's own lines own a `_PlanZone` naming their
+    # heading own the section sentinel, a linked line owns a `_LinkedZone` naming their
     # workspace (`_section_owner`). This renderer has no background to draw a highlight
     # with — `here` is accepted and not drawn here for the same reason — so items 1 (the
     # click) and the wheel work on this path while the item-3 highlight is the rich board's.
@@ -1565,7 +1565,7 @@ def layout(snap, *, top: int, height: int, width: int, msg: str,
             break
         # THE ROW OUTRANKS ITS BLOCK. A block taller than the room left is cut and the
         # agent row is still drawn, rather than the pair of them being dropped together:
-        # the tree is what this screen is for, and a plan tall enough to fill a pane must
+        # the tree is what this screen is for, and a section tall enough to fill a pane must
         # not be able to push the agent it hangs off the bottom of it.
         block = extras[i][:max(0, capacity - used - cost)]
         window.append((agents[i], brk, block))
@@ -1678,11 +1678,11 @@ def layout(snap, *, top: int, height: int, width: int, msg: str,
         for _ in range(max(0, capacity - used)):
             emit("")
     # Plugin sections, under the whole tree and owned by the SECTION — never by an agent,
-    # so a click on a plan is still a miss (`agent_at`'s callers ask `if a`, and the
+    # so a click on a linked row is still a miss (`agent_at`'s callers ask `if a`, and the
     # sentinel is false), and a wheel over one scrolls the section rather than the tree.
     # Already carrying their own blank line above (see `section`), so there is nothing to
     # remember here about padding. Each line carries the owner built when the section was
-    # laid out: the sentinel for chrome, a `_PlanZone` for a plan's own rows.
+    # laid out: the sentinel for chrome, a `_LinkedZone` for a linked row.
     for line, owner in below:
         emit(line, owner)
 
@@ -3220,7 +3220,7 @@ def main() -> int:
     # count changing under the toggle needs nothing here.
     # TWO scroll offsets, because there are two panels: the tree, and whatever a plugin
     # draws under it. A wheel scrolls the one it is over (`SECTION_ZONE`), so a long list
-    # of plans is read by scrolling the plans rather than by the plans eating the tree.
+    # of section is read by scrolling the section rather than by the section eating the tree.
     top, section_top, msg, buf = 0, 0, "", ""
     # THE ARROW KEYS. `cursor` is the agent UP and DOWN are over and `cursor_at` is when
     # they last moved it, on the monotonic clock: the mark stands for `CURSOR_HOLD` and
@@ -3416,8 +3416,8 @@ def main() -> int:
                         # screen rather than computed from a row number: the owner was
                         # recorded as the line was drawn, which is the same answer a click
                         # gets and cannot drift from what the human is looking at.
-                        # `_PlanZone` is a `_SectionZone` too, so a wheel over a plan row
-                        # scrolls the plans exactly as one over a plain section line does.
+                        # `_LinkedZone` is a `_SectionZone` too, so a wheel over a linked row
+                        # scrolls the section exactly as one over a plain section line does.
                         if isinstance(agent_at(rows, ev["row"]), _SectionZone):
                             section_top = scroll(section_top, step * 3, section=True)
                         else:
@@ -3429,11 +3429,11 @@ def main() -> int:
                         # A click focuses, and now there are two things it can land on. An
                         # AGENT row focuses that agent — the row background stopped meaning
                         # "the one you just touched" and started meaning "the one beside
-                        # you", so what a click keeps is the jump. A PLAN row (a `_PlanZone`,
-                        # falsy so `a` above reads as no agent) focuses the plan's main
-                        # agent — the agent whose name is the plan's workspace — which is
+                        # you", so what a click keeps is the jump. A LINKED row (a `_LinkedZone`,
+                        # falsy so `a` above reads as no agent) focuses its main
+                        # agent — the agent whose name is the row's workspace — which is
                         # item 1. Everything else is chrome and a click on it misses.
-                        if isinstance(a, _PlanZone):
+                        if isinstance(a, _LinkedZone):
                             msg = focus(a.workspace) if a.workspace else ""
                         else:
                             msg = focus(a.name) if a else ""

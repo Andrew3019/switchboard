@@ -39,7 +39,6 @@ from . import status as status_mod
 from . import store
 from . import usage as usage_mod
 from . import validate
-from . import assignment as assign_mod
 from . import broker as broker_mod
 from .broker import HUMAN, Broker
 from .herdr import Herdr, HerdrError
@@ -257,26 +256,6 @@ def build_parser() -> argparse.ArgumentParser:
                         "NAME of an existing workspace to join. Refused beside "
                         "--isolation/--workspace, which are the same choice spelled long")
     d.add_argument("--model", help=_tier_help())
-    # THE STEP THE SPAWNEE TAKES — about the child, not the caller (§11). An unowned step
-    # is assigned by any agent working in the Plan; an owned one needs `--steal`, which
-    # records the move and tells the previous owner. Checked BEFORE the spawn, so a typo
-    # costs a refusal rather than a live agent with nothing to do.
-    d.add_argument("--assign-step", dest="assign_step", metavar="STEP",
-                   help="the Plan Step this child takes — an id (step-2, p-1/step-2) or "
-                        "its board name. An unowned step assigns freely and so does one "
-                        "of YOUR OWN, which is a handoff; somebody else's needs --steal")
-    d.add_argument("--steal", action="store_true",
-                   help="assign --assign-step or --own-plan although ANOTHER agent owns "
-                        "it: recorded, and that agent is told unless it has finished. Not "
-                        "needed to hand over something you own yourself")
-    # END-TO-END PLAN OWNERSHIP (§11, §6). The `done` gate that consumes it is #329's and
-    # was cut from that issue's lean scope, so this records the accountable owner and
-    # nothing yet refuses a `done` on it.
-    d.add_argument("--own-plan", dest="own_plan", metavar="PLAN",
-                   help="make this child the Plan's end-to-end owner — accountable for it "
-                        "landing, not just for one step. Taking it from another owner "
-                        "needs --steal, as a step does")
-
     # A capability, handed to an agent in your own subtree, for the rest of its life.
     # There is deliberately NO `sb revoke` and no `--ttl`: the agent's lifecycle is the
     # grant's, `cleanup` ends it and `restore` starts a fresh one from the stored seed. A
@@ -714,12 +693,9 @@ def build_parser() -> argparse.ArgumentParser:
     ins.add_argument("--events", type=int, default=status_mod.DEFAULT_EVENTS,
                      help="how many recent events to include")
 
-    lg = cmd("log", help="recent events: the one event log, or one agent's, Task's, "
-                         "Plan's or Step's history")
+    lg = cmd("log", help="recent events: the one event log, or one agent's or Task's history")
     lg.add_argument("--agent")
     lg.add_argument("--task", help="only events about this Task")
-    lg.add_argument("--plan", help="only events about this Plan")
-    lg.add_argument("--step", help="only events about this Step")
     lg.add_argument("-n", type=int, default=config.setting("display.log_events"))
 
     us = cmd("usage", help="cross-repository sb call counts, outcomes, latency, and output")
@@ -801,17 +777,6 @@ def _validate(args) -> None:
         # has to know the flag can be absent.
         if args.isolation is None:
             args.isolation = broker_mod.ISOLATION_SHARED
-        if args.steal and args.assign_step is None and args.own_plan is None:
-            raise validate.Invalid(
-                "--steal says HOW to take an ownership that is somebody else's; "
-                "--assign-step and --own-plan say WHICH. Give it with one of them, or "
-                "not at all.")
-        if args.assign_step is not None:
-            args.assign_step = validate.line(args.assign_step, "--assign-step",
-                                             max_len=validate.MAX_REF)
-        if args.own_plan is not None:
-            args.own_plan = validate.line(args.own_plan, "--own-plan",
-                                          max_len=validate.MAX_REF)
         # None is a taskless spawn and is legal (#145) — the broker substitutes the
         # placeholder that tells the child to wait. A file is deliberately a POINTER, not
         # an inline payload: herdr rejects newline-bearing agent arguments, and the child
@@ -1428,7 +1393,6 @@ def _context_data(b: Broker, db, me: str, *, full: bool = False) -> dict:
             "role": None,
             "task": None,
             "assignment": None,
-            "plan": None,
             "parent": None,
             "workspace": None,
             "pending_messages": 0,
@@ -1446,7 +1410,6 @@ def _context_data(b: Broker, db, me: str, *, full: bool = False) -> dict:
         # context command useful without inventing a role or assignment.
         data = {
             "agent": me, "role": None, "task": None, "assignment": None,
-            "plan": None,
             "parent": None, "workspace": None, "pending_messages": 0,
             "pending_questions": 0, "status": "unknown",
         }
@@ -1464,7 +1427,6 @@ def _context_data(b: Broker, db, me: str, *, full: bool = False) -> dict:
         "role": row["role"],
         "task": task,
         "assignment": task,
-        "plan": None,
         "parent": store._value(row, "parent"),
         "workspace": store._value(row, "workspace"),
         "pending_messages": len(unread),
@@ -1493,7 +1455,6 @@ def _context_text(data: dict) -> str:
         f"Agent: {shown(data.get('agent'))}",
         f"Role: {shown(data.get('role'))}",
         f"Task: {shown(data.get('task'))}",
-        f"Plan: {shown(data.get('plan'))}",
         f"Assignment: {shown(data.get('assignment'))}",
         f"Parent: {shown(data.get('parent'))}",
         f"Workspace: {shown(data.get('workspace'))}",
@@ -1767,26 +1728,13 @@ def _main(argv: Optional[list[str]], capture: dict[str, Any]) -> int:
         # second one a minute later is what confirms it (`status._confirmed_gone`).
         gone = sorted(a.name for a in snap.agents if a.gone)
         woken = b.wake_expired_waits(a.name for a in snap.agents if a.wait_expired)
-        # THE STOPPED-OWNER BACKSTOP'S FIRST HALF (migration_sb_v2.md §6). Here rather than
-        # on its own trigger for the reason the expired-wait wake is here: this verb already
-        # runs unattended on the collector's timer with a fresh, reaped snapshot in hand,
-        # and the rows this wakes are stamped by the same `collect` that decided `gone` two
-        # lines up. A second unattended command would be a second opinion about the same
-        # snapshot, arriving a tick later.
-        #
-        # The wake is NOT the attention item and does not make one: `status._stopped_owners`
-        # has already decided which of these rows a person is being called to, and this only
-        # tries the quieter thing first.
-        held = b.wake_stopped_owners(a for a in snap.agents if a.stopped_step)
         human = []
         if gone:
             human.append(f"gone: {', '.join(gone)}")
         if woken:
             human.append(f"expired waits: {', '.join(woken)}")
-        if held:
-            human.append(f"stopped owners woken: {', '.join(held)}")
         _emit(args, "; ".join(human) if human else "nothing to reconcile",
-              {"gone": gone, "expired_waits": woken, "woken_owners": held})
+              {"gone": gone, "expired_waits": woken})
         return 0
 
     try:
@@ -1985,26 +1933,6 @@ def _dispatch(args, b: Broker, db, h: Herdr) -> int:
         # placement keywords `delegate` already takes, so a join spawns through exactly
         # the same call an inheriting child does. Without it, `delegate` inherits the
         # caller's workspace or forks, as it always has.
-        # THE PREFLIGHT, before a pane, a worktree or a row exists. `--assign-step` names
-        # an object this process does not own, and the refusals it can earn — no such
-        # step, a step somebody else holds — are the ones a caller fixes by retyping. Paid
-        # for after the spawn they would leave a live agent with nothing to do.
-        if args.assign_step is not None or args.own_plan is not None:
-            try:
-                # THE NAME THIS SPAWN WILL USE, worked out before it exists. A step
-                # pre-staged onto that name (`take <step> --for <name>`) is owned by the
-                # agent we are about to create, and a check that did not know the name
-                # told the caller to `--steal` it from its own child.
-                assign_mod.check(b.repo, db, agent=(None if me == HUMAN else me),
-                                 to=b.prospective_name(role=args.role, topic=args.name),
-                                 step=args.assign_step, plan=args.own_plan,
-                                 steal=args.steal)
-            except (assign_mod.NoAssigner, assign_mod.AssignmentRefused) as e:
-                print(f"sb: {e}", file=sys.stderr)
-                return 1
-            except ValueError as e:         # a topicless spawn: `delegate` refuses it too
-                print(f"sb: {e}", file=sys.stderr)
-                return 1
         join = b.join_workspace(args.workspace) if args.workspace else {}
         name = b.delegate(args.task, role=args.role, as_prompt=args.as_prompt,
                           topic=args.name, isolation=args.isolation,
@@ -2025,42 +1953,6 @@ def _dispatch(args, b: Broker, db, h: Herdr) -> int:
         receipt = {"name": name, "workspace": join.get("workspace"),
                    "unconfirmed": note}
         human = f"delegated to {name}{where}" + (f" — {note}" if note else "")
-        # THE ASSIGNMENT, now the name is a row. It ran as a check above, so what can fail
-        # here is a race — somebody took the step in the gap — and it is reported LOUDLY
-        # against a child that is already up: exit non-zero with the name, because the
-        # caller has an agent it must now deal with and a Step it did not get.
-        if args.assign_step is not None or args.own_plan is not None:
-            try:
-                got = assign_mod.apply(b.repo, db, agent=(None if me == HUMAN else me),
-                                       to=name, step=args.assign_step, plan=args.own_plan,
-                                       steal=args.steal)
-            except (assign_mod.NoAssigner, assign_mod.AssignmentRefused) as e:
-                store.log_event(db, kind="assign_failed", agent=name, parent=me,
-                                step_id=args.assign_step, plan_id=args.own_plan,
-                                error=str(e))
-                receipt["assignment_failed"] = str(e)
-                _emit(args, f"{human}\n  BUT the assignment did not land: {e}\n"
-                            f"  {name} is running and owns nothing — assign it with "
-                            f"`sb plugin plans take <step> --for {name}` or close it",
-                      receipt)
-                return 1
-            assign_mod.record(db, agent=name, parent=(None if me == HUMAN else me),
-                              got=got, steal=args.steal)
-            receipt["assigned"] = got
-            step, plan = got.get("step"), got.get("plan")
-            if isinstance(step, dict):
-                human += f"\n  step      {step.get('plan')}/{step.get('step')} → {name}"
-                if step.get("already_owned"):
-                    # Nothing moved: the step was pre-staged onto this name before the
-                    # spawn. Said out loud, because "→ name" alone reads as a move.
-                    human += " (already theirs — it was pre-staged; nothing moved)"
-                elif step.get("notified"):
-                    human += f" (stolen from {step['notified']}, and it was told)"
-                elif step.get("notice_skipped"):
-                    human += f" (stolen — {step['notice_skipped']})"
-            if isinstance(plan, dict):
-                human += (f"\n  plan      {plan.get('plan')} is {name}'s end to end — it "
-                          f"is accountable for it landing")
         if getattr(args, "full", False):
             row = store.get_agent(db, name)
             if row is not None:
@@ -2741,8 +2633,6 @@ def _dispatch(args, b: Broker, db, h: Herdr) -> int:
         # Every history is a filter over the one log (`store.history`); with no subject
         # this is the same tail it has always been.
         rows = store.history(db, agent=args.agent, task_id=getattr(args, "task", None),
-                             plan_id=getattr(args, "plan", None),
-                             step_id=getattr(args, "step", None),
                              limit=args.n, newest_first=True)[::-1]
         if me != HUMAN:
             # The unfiltered log is every tree's. An event with no agent belongs to the
@@ -3021,11 +2911,7 @@ def _plugin_run(args, b: Broker, db, me: str) -> int:
     # need one to show up in `sb log` beside agent activity.
     _log_plugin(db, agent, p.name, c.name, ok=r.ok)
 
-    plugin_data = r.data
-    if args.json and not getattr(args, "full", False) and p.name == "plans" \
-            and c.name in {"show", "list"}:
-        plugin_data = plugins_mod.compact_json(plugin_data)
-    payload = {"ok": r.ok, "plugin": p.name, "command": c.name, "data": plugin_data}
+    payload = {"ok": r.ok, "plugin": p.name, "command": c.name, "data": r.data}
     if r.ok:
         _emit(args, r.human, payload)
     elif args.json:

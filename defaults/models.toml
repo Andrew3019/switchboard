@@ -185,11 +185,11 @@ effort   = "medium"
 # levels. Its own default is `medium`; `max` here is the whole point of the tier.
 #
 # WHEN IT IS THE RIGHT TIER (the judgment half, which no code can check): the work is a
-# DIRECT-path change per the plans guide — behaviour, scope and a reasonable approach
+# DIRECT change — behaviour, scope and a reasonable approach
 # already clear, going straight to implement/verify/review/land — or a change too small to
 # reach a review at all. Never work still being shaped, never an open design question,
 # never investigation. A direct change that turns out to need shaping moves off this tier
-# when it moves onto the shaped path, by the guide's own rule.
+# when the shaping starts.
 #
 # WHAT THE GATES BELOW DO (the mechanical half, which is a closed fact and therefore code):
 #

@@ -394,8 +394,8 @@ def roles(repo: Optional[Path] = None) -> dict[str, dict]:
 
     Plugin roles are discovered without importing plugin code, on the same level-1 path as
     plugin availability. This is what makes a plugin-specific specialty first-class in
-    `sb roles` while keeping deletion or disablement honest: the `plans` plugin contributes
-    `planner`, and removing that plugin removes the role that points at its commands too.
+    `sb roles` while keeping deletion or disablement honest: removing a plugin removes any
+    role that points at its commands too.
     """
     out = _roles_from_dir(defaults_dir() / "roles")
     # Local import avoids config/plugins import recursion at module load. At call time both
@@ -823,76 +823,13 @@ def setting_layers(repo: Optional[Path] = None, prefix: str = "") -> list[Layere
 
 # -- the vocabularies, surfaced ------------------------------------------------
 #
-# "Repo-defined roles, presets and step kinds are repo configuration in the same two-level
+# "Repo-defined roles and presets are repo configuration in the same two-level
 # scheme" (§10). They already resolved that way; what follows says so out loud, one row per
 # NAME rather than per key, because a name is what a repo adds and what a browser lists.
 #
 # Read off the same layered readers the spawn path uses wherever there is one, and off the
 # DIRECTORIES where the layering is a file lookup. No plugin is imported: `plugins.available`
 # globs, exactly as `roles()` above relies on.
-
-
-# The plugin whose catalogue mints step kinds. Named here rather than discovered, because
-# "step kinds" is a spec-level vocabulary (§4) and `plans` is the plugin that implements it —
-# a repo that deletes that plugin has no step kinds, which is the honest answer and the one
-# a listing should give. The catalogue's own layering is in the plugin; `step_library_dirs`
-# below is the shared definition of WHERE, so the two cannot drift.
-STEP_LIBRARY_PLUGIN = "plans"
-
-
-# The two catalogues the step-library plugin keeps, and the `[paths]` entry each is layered
-# under. A map rather than `f"step_{which}_dir"`, so the TOML key and the directory name stay
-# independently editable and a typo in one is a KeyError here rather than a silent miss.
-STEP_CATALOGUES = {"library": "step_library_dir", "templates": "step_templates_dir"}
-
-
-def step_library_layers(which: str = "library",
-                        repo: Optional[Path] = None) -> list[tuple[str, Path]]:
-    """One step catalogue's layers as `(origin, dir)`, most general first.
-
-    The same three-layer shape as presets, and the same rule on top of it — keyed by
-    filename, a later layer replacing the earlier one of that name. Shipped lives inside the
-    plugin because the definitions are the plugin's own; the two repo layers are ordinary
-    `[paths]` entries, so a repo mints a step kind by adding a JSON file and nothing else.
-
-    ORIGINS ARE PAIRED WITH THEIR DIRECTORY here rather than zipped onto the list
-    afterwards, which is what a review caught: with no repo in play the list holds the
-    plugin's directory alone, and zipping the tail of the origins onto it labelled
-    switchboard's own definitions `repo`.
-
-    Gated on ENABLEMENT and not merely availability, exactly as `roles()` is: `cli` refuses
-    a disabled plugin's verbs outright, so a disabled `plans` contributes no step kinds and
-    a readout saying otherwise would advertise a vocabulary nothing accepts. A plugin that is
-    RUNNING is by definition enabled, so this costs the plugin's own read nothing.
-    """
-    from . import plugins                          # see `roles()` — globs, imports nothing
-    key = STEP_CATALOGUES[which]
-    out: list[tuple[str, Path]] = []
-    if STEP_LIBRARY_PLUGIN in set(plugin_enablement(repo)):
-        plugin = plugins.available(repo).get(STEP_LIBRARY_PLUGIN)
-        if plugin is not None:
-            # "switchboard" only for a SHIPPED plugin: a repo that replaces the whole
-            # `plans` directory owns those definitions, and `_owner` says which it is.
-            out.append((_shipped_plugin_origin(plugin), plugin / which))
-    for origin, d in (("repo (committed)", shared_path_for(key, repo)),
-                      ("repo", path_for(key, repo))):
-        if d is not None:
-            out.append((origin, d))
-    return out
-
-
-def _shipped_plugin_origin(plugin: Path) -> str:
-    """`switchboard` for a plugin under `defaults/`, `repo` for one a repo replaced."""
-    try:
-        plugin.resolve().relative_to(defaults_dir().resolve())
-    except (ValueError, OSError):
-        return "repo"
-    return "switchboard"
-
-
-def step_library_dirs(which: str = "library", repo: Optional[Path] = None) -> list[Path]:
-    """`step_library_layers` without the origins — what a reader of the files wants."""
-    return [d for _, d in step_library_layers(which, repo)]
 
 
 @dataclass(frozen=True)
@@ -975,20 +912,7 @@ def model_layers(repo: Optional[Path] = None) -> list[Defined]:
     return _defined(layers)
 
 
-def step_kind_layers(repo: Optional[Path] = None) -> list[Defined]:
-    """Which layer defines each step-library definition — `step_library_dirs`, in order.
-
-    A definition's FILENAME is the step kind it mints, which is why this listing answers
-    the vocabulary question at all: `library/deploy.json` is how a repo gets a `deploy`
-    kind. Four shipped filenames are spellings of a built-in kind rather than new ones
-    (`create-pr` is `open_pr`); that mapping belongs to the plugin, so what is reported here
-    is the definition, and the plugin's own refusal is what knows the difference.
-    """
-    return _defined([(origin, _stems(d, "*.json"))
-                     for origin, d in step_library_layers("library", repo)])
-
-
 def vocabulary_layers(repo: Optional[Path] = None) -> dict[str, list[Defined]]:
     """Every repo-extensible vocabulary §10 names, keyed by what `sb` calls it."""
     return {"roles": role_layers(repo), "presets": preset_layers(repo),
-            "models": model_layers(repo), "step-kinds": step_kind_layers(repo)}
+            "models": model_layers(repo)}
