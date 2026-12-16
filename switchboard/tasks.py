@@ -527,13 +527,16 @@ def _claim(db: sqlite3.Connection, was: sqlite3.Row, me: str, *, worktree: str,
                       or stages.is_main(db, me, was["task_id"])):
         raise ValueError("only the agent that linked that pull request, or its task's main "
                          "agent, can set its stage")
+    if stage and was["state"] != "open":
+        raise ValueError(f"that pull request is already {was['state']}, so its stage is settled")
     took = stages.take_over(db, was["task_id"], me if claims else None, stage=stage,
                             worktree=worktree)
-    new = stage or (took["stage"] if took["took"] and was["stage_assumed"] else None)
+    new = stage or (took["stage"] if took["took"] and was["stage_assumed"]
+                    and was["state"] == "open" else None)
     if claims:
         db.execute("UPDATE task_prs SET linked_by=?, linked_how='command' WHERE url=?",
                    (me, was["url"]))
-    if new and was["state"] == "open":
+    if new:
         db.execute("UPDATE task_prs SET stage=?, stage_at=?, stage_assumed=? WHERE url=?",
                    (new, store.now(), took["assumed"], was["url"]))
     store.log_event(db, kind="pr_claimed", agent=_by(me), task_id=was["task_id"], commit=False,

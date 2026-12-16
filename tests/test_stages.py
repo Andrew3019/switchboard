@@ -165,6 +165,17 @@ class StageTest(unittest.TestCase):
         tasks.link(self.db, url, me="lead", cwd=self.repo, stage="Merge ready")
         self.assertIn("Merge ready", [x["stage"] for x in stages.History(self.db).pr_timeline(url)])
 
+    def test_a_pull_request_merged_before_it_was_linked_is_left_alone(self):
+        self.agent("lead")
+        old = self.link(1, "old", state="MERGED", mergedAt="2020-01-02T00:00:00Z")
+        new = self.link(2, "new")
+        self.prs[new].update(state="MERGED", mergedAt="2030-01-02T00:00:00Z")
+        tasks.sync(self.db, self.repo)
+        self.assertEqual(stages.finished(self.db, "lead"), [new])
+        self.db.commit()
+        with self.assertRaisesRegex(ValueError, "already merged"):
+            tasks.link(self.db, old, me="lead", cwd=self.repo, stage="Merge ready")
+
 
 if __name__ == "__main__":
     unittest.main()

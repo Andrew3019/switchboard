@@ -592,11 +592,17 @@ def take_over(db: sqlite3.Connection, tid: str, name: Optional[str], *, stage: O
     return out
 
 
+def wants_summary(pr) -> bool:
+    """Open, or merged only after it was linked. An older one was linked for reference."""
+    return pr["state"] == "open" or (pr["state"] == "merged"
+                                     and (pr["ended_at"] or 0) >= pr["linked_at"])
+
+
 def finished(db: sqlite3.Connection, me: str) -> list[str]:
     """Note which of this agent's pull requests it is leaving without a summary."""
     if not ready(db) or not told(db, me):
         return []
-    left = [r["url"] for r in _linked(db, me) if r["state"] != "closed"
+    left = [r["url"] for r in _linked(db, me) if wants_summary(r)
             and not r["summary"] and r["summary_next"] is None]
     db.executemany("UPDATE task_prs SET summary='' WHERE url=?", [(u,) for u in left])
     return left

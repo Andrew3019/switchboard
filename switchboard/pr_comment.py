@@ -202,7 +202,7 @@ def catch_up(db: sqlite3.Connection, cwd) -> list[str]:
     for row in list(past.prs.values()):
         if row["ours"] == 0:
             continue
-        if row["state"] != "closed" and row["summary"] is None and row["summary_next"] is None \
+        if stages.wants_summary(row) and row["summary"] is None and row["summary_next"] is None \
                 and row["linked_by"] in closed and stages.told(db, row["linked_by"]):
             db.execute("UPDATE task_prs SET summary='' WHERE url=?", (row["url"],))
             db.commit()
