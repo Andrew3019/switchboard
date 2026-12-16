@@ -2183,7 +2183,7 @@ class BrokerTest(unittest.TestCase):
             args = argparse.Namespace(
                 cmd="delegate", task="do the thing", role="worker", as_prompt=None,
                 with_=[], name="levels", workspace=None, isolation="shared", model=None,
-                handoff=None, about=None, json=False, full=full)
+                handoff=None, about=None, join_task=None, json=False, full=full)
             buf = io.StringIO()
             with mock.patch.object(self.b, "whoami", return_value="orch"), \
                     mock.patch.object(self.b, "delegate", side_effect=fake_delegate), \
