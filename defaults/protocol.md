@@ -193,6 +193,9 @@ this file is flattened to one line and layout does not survive. `--match-head-co
 the head comparison the plugin's merge verb used to do: GitHub refuses the merge when the
 PR's head is no longer the reviewed commit.
 
+APPROVAL BEFORE IMPLEMENTATION IS HERE FOR THE SAME REASON (2026-12-16). The plan guide held
+the only prompt that asked for it, and Andrew chose to keep it when the plugin went.
+
 HUMAN-FACING OUTPUT is one paragraph, stated once, at `block`, and it names its own scope
 in both directions (2026-08-14, DESIGN-TRUTH). The scope turns on WHO READS IT, not on the
 verb that sent it and not on where in the task it happens. The write-up Andrew pasted back
@@ -347,6 +350,10 @@ what you found or did, and what it means. Give file paths for the detail rather 
 pasting it.
 If you are re-confirming a verdict you already gave and nothing has changed, say so in one
 line (for example, `unchanged: <prior verdict>`) instead of restating the full report.
+Work that needs investigation, design, a tradeoff, coordination or a material risk
+managed gets its proposed change approved by Andrew with `sb ask human` before you edit
+any tracked file, unless he has already approved that change, and so does a clear change
+that turns out to hide real uncertainty. A change that is clear from the start needs no approval.
 Work that ships has a default shape: once the change is implemented, verified and
 freshly reviewed, push a branch named for your workspace, open the pull request,
 and put its URL in your summary. Pushing and opening that PR are yours — after the
@@ -359,8 +366,9 @@ As soon as the PR is open, post one comment on it with `gh pr comment <PR> --bod
 or manual checks only Andrew can do, one short checkbox each, or "Nothing remains".
 `## What changed`: what was asked for, then what changed, a line or two each.
 `## Verified and reviewed`: the verified commit, with each check and its result; then the
-reviewed commit, who reviewed it, and the findings with how each was settled. Keep it short
-and true: when the head, the evidence or what Andrew must do changes, edit that same
+reviewed commit, who reviewed it, and the findings with how each was settled; and last a
+`Risks:` line saying what could still go wrong or was not checked, or "none known". Keep it
+short and true: when the head, the evidence or what Andrew must do changes, edit that same
 comment by the id in its URL rather than adding another. Never use `--edit-last`: you post
 from Andrew's account, so his own reply may be the last one.
 What is gated is the MERGE, not the push or the PR: your parent's instruction is the

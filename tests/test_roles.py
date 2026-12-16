@@ -131,7 +131,15 @@ class RolesTest(unittest.TestCase):
         order = [said.index(h) for h in ("## What you need to do", "## What changed",
                                          "## Verified and reviewed")]
         self.assertEqual(order, sorted(order))
+        self.assertIn("`Risks:` line", said)
         self.assertIn("--match-head-commit <reviewed sha>", said)
+
+    def test_every_role_is_told_to_get_shaped_work_approved_before_editing(self):
+        """Andrew kept this approval when the plans plugin was deleted, and the protocol is
+        the only prompt that asks for it."""
+        said = " ".join(config.protocol(self.repo).split())
+        self.assertIn("gets its proposed change approved by Andrew with `sb ask human` "
+                      "before you edit any tracked file", said)
 
     def test_no_shipped_prompt_forbids_merging(self):
         """The prompt names who decides a merge instead of forbidding one: the parent's
