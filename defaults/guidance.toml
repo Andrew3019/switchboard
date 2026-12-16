@@ -252,7 +252,7 @@ text = "`sb delegate` takes the task as an argument, and that is right whenever 
 # suggesting it, and Andrew does not want a model choice nudged at the one moment it is
 # irreversible. The TIER IS NOT GONE and is not meant to be: `--model gpt-luna-max-effort`
 # still resolves on either implementation leaf, and where it is the right choice is written
-# where an agent deciding already looks — the tier's own note in `models.toml`,
+# beside the tier — its own note in `models.toml`,
 # `worker.md` and `builder.md`. What is gone is the ledger volunteering it unasked.
 #
 # THE ID IS SPENT. `deliveries` rows survive a rule's deletion (there is no FK), and the id

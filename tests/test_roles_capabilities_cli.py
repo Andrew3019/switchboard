@@ -132,7 +132,7 @@ class InstructionRendererTest(ListingSandbox):
         workspace = next(s for s in got["segments"] if s["kind"] == "workspace")
         self.assertIn(str(checkout), workspace["text"])
 
-    def test_a_plugin_role_reports_the_plugin_file_as_its_source(self):
+    def test_a_plugin_role_names_the_plugin_file_and_goes_when_the_plugin_is_off(self):
         """Effective-instruction provenance must point at the file that supplied the text,
         including roles contributed by an enabled plugin."""
         plugin = self.sw / "plugins" / "extra"
@@ -143,6 +143,9 @@ class InstructionRendererTest(ListingSandbox):
         got = self.data("instructions", "--role", "surveyor")
         role = next(s for s in got["segments"] if s["kind"] == "role-prompt")
         self.assertEqual(role["source"], str(plugin / "roles" / "surveyor.md"))
+
+        (self.sw / "plugins.toml").write_text('enabled = ["!reset"]\n')
+        self.assertNotIn("surveyor", self.data("roles")["roles"], "off with its plugin")
 
     def test_the_render_carries_the_capability_seed_and_names_where_it_came_from(self):
         """§8's renderer list says "capability seed and later grants", and the manifest

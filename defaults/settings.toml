@@ -219,8 +219,8 @@ done_prefix = "[done] "
 # rather than failing to load. A key that IS present and is not a boolean is still an error.
 #
 # The other half of its rule is not here and cannot be, because it is not a switch: WHICH
-# WORK the tier is for is a judgment about content, written where the agent deciding it
-# already looks — the tier's own note in `models.toml`, and `worker.md`. What IS mechanical
+# WORK the tier is for is a judgment about content, written
+# beside the tier — its own note in `models.toml`, and `worker.md`. What IS mechanical
 # is which roles may never have it, and that is data on the tier (`forbidden_roles`) rather
 # than a second flag here.
 gpt_luna_direct_enabled = true
