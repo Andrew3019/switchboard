@@ -21,6 +21,7 @@ from . import config, store
 HUMAN = config.setting("vocabulary.human")
 MAIN = config.setting("vocabulary.main_role")
 NEW = "new"
+OTHER_TREE = "some of that work is not under you, so only a person can do this"
 BY_SB = "sb"
 JOINED = "task_joined"
 HISTORY_READ = "task_history_read"
@@ -174,6 +175,23 @@ def members(db: sqlite3.Connection) -> dict[str, list[dict]]:
     for found in out.values():
         found.sort(key=lambda m: (m["created_at"] or 0, m["name"]))
     return out
+
+
+def outside(found: list[dict], seen: Optional[set]) -> set[str]:
+    """Names in `found` that are not in the caller's tree `seen` (None is no limit).
+
+    A deleted agent has no row to place it by, so it belongs wherever its parent does.
+    """
+    if seen is None:
+        return set()
+    inside = {m["name"] for m in found if not m["deleted"] and m["name"] in seen}
+    grew = True
+    while grew:
+        more = {m["name"] for m in found if m["deleted"] and m["name"] not in inside
+                and (m["parent"] in seen or m["parent"] in inside)}
+        grew = bool(more)
+        inside |= more
+    return {m["name"] for m in found} - inside
 
 
 def _next_spawn(db: sqlite3.Connection, m: dict) -> int:
@@ -335,7 +353,7 @@ def load(db: sqlite3.Connection) -> list[dict]:
 
     `finished` is true after a close somebody asked for, or once every agent is closed, no
     pull request or question is open, and GitHub has answered since the last agent closed.
-    Until it has answered, the task stays and `unchecked` says why.
+    Until then the task stays, and `unchecked` is true if GitHub was asked and did not answer.
     """
     if not ready(db):
         return []
@@ -365,7 +383,7 @@ def load(db: sqlite3.Connection) -> list[dict]:
         t["finished"] = t["closed_at"] is not None or (over and ok_at >= left)
         t["finished_at"] = (t["closed_at"] or max(
             [left] + [p["ended_at"] or 0 for p in t["prs"]])) if t["finished"] else None
-        t["unchecked"] = not t["finished"] and (over or any(p["unchecked"] for p in t["prs"]))
+        t["unchecked"] = not t["finished"] and ((over and tried_at >= left) or any(p["unchecked"] for p in t["prs"]))
         out.append(t)
     return out
 
@@ -471,7 +489,7 @@ def rename(db: sqlite3.Connection, title: str, *, me: str, task: Optional[str] =
 def github_url(target: str) -> Optional[tuple[str, str, int]]:
     """`(url, "pull"|"issues", number)` for a pull request or issue URL, else None."""
     m = _GITHUB.match(target)
-    return (m[1], m[2].lower(), int(m[3])) if m else None
+    return (re.sub("(?i)^http:", "https:", m[1]), m[2].lower(), int(m[3])) if m else None
 
 
 def _pr_row(db: sqlite3.Connection, url: str) -> Optional[sqlite3.Row]:
@@ -498,6 +516,8 @@ def link(db: sqlite3.Connection, target: str, *, me: str, cwd: Path,
     tid, found = t["id"], github_url(target)
     if found and found[1] == "pull":
         pr, error = _view(found[0], cwd)
+        if error and "Could not resolve to a" in error:
+            raise ValueError(f"GitHub has no pull request at {found[0]} that you can see")
         seen = store.now() if pr else None
         pr = pr or {"url": found[0], "number": found[2]}
         with store.mutation(db):
@@ -580,11 +600,13 @@ def _tree(found: list[dict], root: str) -> list[dict]:
     return out
 
 
-def move(db: sqlite3.Connection, what: str, to: str, *, me: str) -> dict:
+def move(db: sqlite3.Connection, what: str, to: str, *, me: str,
+         seen: Optional[set] = None) -> dict:
     """Move an agent tree, a pull request, or everything in a task into another task.
 
     A tree takes the pull requests and links its own agents made. `to` may be `new` for a
-    tree or a pull request that should have been separate work.
+    tree or a pull request that should have been separate work. `seen` is the caller's own
+    tree, which is all it may move agents from.
     """
     require_choice(db, me, "move work between tasks")
     with store.mutation(db):
@@ -623,6 +645,8 @@ def move(db: sqlite3.Connection, what: str, to: str, *, me: str) -> dict:
             live = pr["state"] == "open"
         else:
             moved = found if whole else _tree(found, what)
+            if outside(moved, seen):
+                raise ValueError(OTHER_TREE)
             _put_agents(db, moved, src, dst)
             if whole:
                 db.execute("UPDATE questions SET task_id=? WHERE task_id=?", (dst, src))
@@ -664,9 +688,9 @@ def close_preview(b, tid: str, *, me: str) -> dict:
     questions = [dict(q) for q in b.db.execute(
         "SELECT id, asker, target, body, task_id FROM questions WHERE state='open' ORDER BY id")
         if q["task_id"] == t["id"] or q["asker"] in live or q["target"] in live]
-    work = []
+    work, main = [], Path(b._primary_checkout()).resolve()
     for cwd in sorted({m["cwd"] for m in t["agents"] if m["cwd"]}):
-        if Path(cwd).resolve() == b._primary_checkout() or not Path(cwd).is_dir():
+        if Path(cwd).resolve() == main or not Path(cwd).is_dir():
             continue
         dirty = _git(cwd, "status", "--porcelain") or ""
         ahead = _git(cwd, "rev-list", "--count", "HEAD", "--not", "--remotes") or "0"
@@ -684,6 +708,11 @@ def close(b, tid: str, *, me: str) -> dict:
     """Close a task: its agents' panes and its open questions. Nothing on GitHub changes."""
     require_choice(b.db, me, "close a task")
     db, t = b.db, resolve(b.db, tid)
+    seen = b.tree_of(me)
+    asked = {r["asker"] for r in db.execute(
+        "SELECT asker FROM questions WHERE task_id=? AND state='open'", (t["id"],))}
+    if outside(members(db).get(t["id"], []), seen) or (seen is not None and asked - seen):
+        raise ValueError(OTHER_TREE)
     live = [m["name"] for m in members(db).get(t["id"], []) if not m["closed"]]
     closed = b.cleanup(live, force=True, me=me) if live else []
     still = [m["name"] for m in members(db).get(t["id"], []) if not m["closed"]]
@@ -787,10 +816,16 @@ def _branches(db: sqlite3.Connection, repo: Path) -> dict[str, dict[str, int]]:
     return out
 
 
-def _saw(db: sqlite3.Connection, pr: dict, at: int) -> None:
-    """Save what GitHub just said about a linked pull request."""
+def _saw(db: sqlite3.Connection, pr: dict, at: int, asked: Optional[str] = None) -> None:
+    """Save what GitHub said at `at` about a linked pull request, unless newer is saved.
+
+    `asked` is the URL it was asked about: a renamed repository answers with another one.
+    """
+    if asked and asked.lower() != pr["url"].lower():
+        db.execute("UPDATE OR IGNORE task_prs SET url=? WHERE url=?", (pr["url"], asked))
+        db.execute("DELETE FROM task_prs WHERE url=?", (asked,))
     row = _pr_row(db, pr["url"])
-    if row is None or row["task_id"] is None:
+    if row is None or row["task_id"] is None or (row["checked_at"] or 0) > at:
         return
     state, ended = _state(pr)
     db.execute("UPDATE task_prs SET title=?, branch=?, state=?, ended_at=?, checked_at=? "
@@ -833,7 +868,10 @@ def sync(db: sqlite3.Connection, repo: Path) -> dict:
              _VIEW_FIELDS], repo), old)) if listed or not error else []
     elsewhere = [pr for pr, _ in viewed if pr]
     with store.mutation(db):
-        for pr in listed + elsewhere:
+        for url, (pr, _) in zip(pending, viewed):
+            if pr:
+                _saw(db, pr, at, asked=url)
+        for pr in listed:
             _saw(db, pr, at)
         for pr in listed:
             owners = branches.get(pr["headRefName"], {})
@@ -861,7 +899,7 @@ def sync(db: sqlite3.Connection, repo: Path) -> dict:
         error = error or why
         loose &= {p["url"] for p in mine or []}
     for key in (TRIED_AT,) if error else (TRIED_AT, OK_AT):
-        db.execute("INSERT OR REPLACE INTO meta(key, value) VALUES(?, ?)", (key, str(at)))
+        db.execute("INSERT OR REPLACE INTO meta(key, value) VALUES(?, ?)", (key, str(max(at, _meta(db, key)))))
     db.commit()
     return {"error": error, "adopted": adopted,
             "prs": [pr_line(p) for p in listed + [p for p in elsewhere

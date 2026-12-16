@@ -194,6 +194,12 @@ function TaskCard({ repo, task, now }: { repo: RepoState; task: Task; now: numbe
           {task.finished ? `finished ${ago(now, task.finished_at)}` : `started ${span(now - task.created_at)} ago`}
         </span>
       </div>
+      {task.questions.filter((q) => q.target === "human").map((q) => (
+        <div key={q.id} className="field">
+          <div className="lbl">Waiting on you</div>
+          <a href={`#/needs?at=q-${enc(repo.id)}-${q.id}`}>{q.body}</a>
+        </div>
+      ))}
       {task.unchecked && (
         <div className="small warn-text">Not checked: GitHub has not answered, so this task stays on the list.</div>
       )}

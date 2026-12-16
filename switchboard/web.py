@@ -21,7 +21,7 @@ import sys
 import threading
 import time
 import urllib.parse
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -179,16 +179,19 @@ class Cache:
         self.synced: dict[str, dict] = {}
         self.pr_error: dict[str, str] = {}
         self.sync_at: dict[str, float] = {}
+        self.syncing: dict[str, Future] = {}
         self.pool = ThreadPoolExecutor(max_workers=8)
+        self.sync_pool = ThreadPoolExecutor(max_workers=8)
 
     def tick(self) -> None:
         repos = list(self.discovery.refresh().values())
         list(self.pool.map(self._status, repos))
         now = time.time()
         for repo in repos:
-            if now - self.sync_at.get(repo.id, 0) >= SYNC_EVERY:
+            last = self.syncing.get(repo.id)
+            if now - self.sync_at.get(repo.id, 0) >= SYNC_EVERY and (not last or last.done()):
                 self.sync_at[repo.id] = now
-                self.pool.submit(self._sync, repo)
+                self.syncing[repo.id] = self.sync_pool.submit(self._sync, repo)
 
     def _status(self, repo: Repo) -> None:
         r = run_sb(repo, ["status", "--json", "--all"], poll=True)
@@ -309,13 +312,11 @@ def _read_repo(repo: Repo, cache: Cache) -> dict:
     shown = []
     for t in found:
         rows = {m["name"]: m for m in t["agents"] if not m["deleted"]}
-        nodes, roots = [], []
+        nodes, running = [], {n for n in rows if not rows[n]["closed"]}
         for name in rows:
             if rows[name]["parent"] not in rows:
                 inside = [n for n in walk(name, 0) if n["name"] in rows]
                 nodes += [{**n, "closed": rows[n["name"]]["closed"]} for n in inside]
-                if not rows[name]["closed"]:
-                    roots.append(name)
         nodes += [{"name": m["name"], "parent": m["parent"], "depth": 0, "role": m["role"],
                    "state": "closed", "derived": None, "display": None, "gone": False,
                    "finished": True, "last_activity": None, "created_at": m["created_at"],
@@ -323,7 +324,9 @@ def _read_repo(repo: Repo, cache: Cache) -> dict:
                    "done": None, "closed": True}
                   for m in t["agents"] if m["deleted"]]
         shown.append({**{k: v for k, v in t.items() if k != "agents"},
-                      "nodes": nodes, "roots": roots})
+                      "nodes": nodes,
+                      "roots": [n for n in rows if n in running
+                                and rows[n]["parent"] not in running]})
 
     stuck = []
     for name, a in agents.items():
@@ -369,36 +372,37 @@ def _md_roots(repo: Repo) -> list[Path]:
     return roots
 
 
-def _linked(repo: Repo, path: str) -> bool:
-    """Was this exact path linked to a task, or from a question?"""
+def _linked(repo: Repo, path: str) -> Optional[str]:
+    """What this exact path was linked to: `task`, `question`, or None."""
     db = store.connect(path=repo.db_path, readonly=True)
     try:
         if _columns(db, "task_links") and db.execute(
                 "SELECT 1 FROM task_links WHERE kind='file' AND target=?", (path,)).fetchone():
-            return True
+            return "task"
         if "parts" not in _columns(db, "questions"):
-            return False
+            return None
         for r in db.execute("SELECT parts FROM questions WHERE parts LIKE ?",
                             (f"%{json.dumps(path)[1:-1]}%",)):
             for link in (_json(r["parts"]) or {}).get("links") or []:
                 if link.get("target") == path:
-                    return True
+                    return "question"
     finally:
         db.close()
-    return False
+    return None
 
 
 def read_markdown(repo: Repo, path: str) -> tuple[int, dict]:
     p = Path(path)
     if not p.is_absolute() or p.suffix.lower() != ".md" or ".git" in p.parts:
         return 403, {"error": "only absolute .md paths outside .git"}
-    if not _linked(repo, path):
+    linked = _linked(repo, path)
+    if linked is None:
         return 403, {"error": "that file is not linked to a task or from a question"}
     for parent in [p, *p.parents]:
         if parent.is_symlink():
             return 403, {"error": "a symlink in the path"}
     real = p.resolve()
-    if not any(real.is_relative_to(r) for r in _md_roots(repo)):
+    if linked == "question" and not any(real.is_relative_to(r) for r in _md_roots(repo)):
         return 403, {"error": "outside this repo's checkouts"}
     if not real.is_file():
         return 404, {"error": "no such file"}

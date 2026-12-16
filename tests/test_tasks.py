@@ -61,6 +61,26 @@ class TaskTest(unittest.TestCase):
             tasks.sync(self.db, self.repo)
         self.assertTrue(self.task(tid)["finished"])
 
+    def test_a_slow_sync_does_not_undo_a_newer_answer_or_a_close(self):
+        tid = self.agent("a")
+        self.gh = {PR["url"]: {**PR, "state": "OPEN"}}
+        tasks.link(self.db, PR["url"], me="a", cwd=self.repo)
+        merged = {**PR, "state": "MERGED", "mergedAt": "2030-01-02T00:00:00Z"}
+        later = store.now() + 60
+        tasks._saw(self.db, merged, later)
+        self.db.execute("UPDATE tasks SET closed_at=?, closed_by='human'", (later,))
+        tasks._saw(self.db, PR, later - 30)
+        t = self.task(tid)
+        self.assertEqual((t["prs"][0]["state"], t["closed_by"]), ("merged", "human"))
+
+    def test_a_dispatcher_keeps_sight_of_its_own_deleted_agents(self):
+        tid = self.agent("a", parent="sb")
+        self.agent("kid", task=tid, parent="a")
+        self.agent("other", task=tid, parent="sb2")
+        for name in ("a", "kid"):
+            store.drop_agent(self.db, name)
+        self.assertEqual(tasks.outside(self.task(tid)["agents"], {"sb"}), {"other"})
+
     def task(self, tid):
         return next(t for t in tasks.load(self.db) if t["id"] == tid)
 

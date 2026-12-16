@@ -5595,7 +5595,7 @@ class Broker:
         # neither is three answers to one question.
         role = r.name
         in_task = None if is_top else self._task_to_join(me, join_task)
-        if not (name or topic or me != HUMAN):
+        if me == HUMAN and not (name or topic or about):
             topic = UNTITLED
         name = name or self._compose_name(role, topic)
         self.delivery_note = None       # this spawn's caveat, not the last one's

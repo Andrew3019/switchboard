@@ -1507,13 +1507,13 @@ def _task(args, b: Broker, db, h, me: str) -> int:
                            synced.get("prs", ()))
         seen = b.tree_of(me)
         for t in found:
-            t["agents_elsewhere"] = sum(m["name"] not in seen for m in t["agents"]) \
-                if seen is not None else 0
-            if t["agents_elsewhere"]:
-                t["agents"] = [m for m in t["agents"] if m["name"] in seen]
+            hidden = tasks.outside(t["agents"], seen)
+            t["agents_elsewhere"] = sum(m["name"] in hidden for m in t["agents"])
+            t["agents"] = [m for m in t["agents"] if m["name"] not in hidden]
+            if seen is not None:
                 t["questions"] = [q for q in t["questions"] if q["asker"] in seen]
-                if t["latest_report"] and t["latest_report"]["agent"] not in seen:
-                    t["latest_report"] = None
+            if t["latest_report"] and t["latest_report"]["agent"] in hidden:
+                t["latest_report"] = None
         if verb == "show":
             tid = (tasks.resolve(db, args.id) if args.id
                    else tasks.own_or(db, me, None))["id"]
@@ -1540,7 +1540,7 @@ def _task(args, b: Broker, db, h, me: str) -> int:
         r = tasks.ignore(db, args.url, me=me)
         _emit(args, f"ignored {r['ignored']}", r)
     elif verb == "move":
-        r = tasks.move(db, args.what, args.to, me=me)
+        r = tasks.move(db, args.what, args.to, me=me, seen=b.tree_of(me))
         _emit(args, f"moved {r['moved']} from task {r['from']} to {r['to']}"
                     + (f" with {', '.join(r['agents'])}" if r["agents"] else ""), r)
     elif args.confirm:
@@ -1576,7 +1576,7 @@ def _task_text(t: dict) -> str:
     lines += [f"  agent {m['name']} ({'closed' if m['closed'] else m['state']})"
               for m in t["agents"]]
     if t["agents_elsewhere"]:
-        lines.append(f"  {t['agents_elsewhere']} agent(s) under another dispatcher")
+        lines.append(f"  {t['agents_elsewhere']} agent(s) not under you")
     lines += [f"  pull request {p['state']}: {p['title'] or ''} {p['url']}" for p in t["prs"]]
     lines += [f"  issue: {x['title'] or ''} {x['target']}" for x in t["issues"]]
     lines += [f"  file: {x['target']}" for x in t["files"]]
