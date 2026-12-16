@@ -139,7 +139,7 @@ class RolesTest(unittest.TestCase):
         the only prompt that asks for it."""
         said = " ".join(config.protocol(self.repo).split())
         self.assertIn("gets its proposed change approved by Andrew with `sb ask human` "
-                      "before you edit any tracked file", said)
+                      "before you or any agent you spawn edits a tracked file", said)
 
     def test_no_shipped_prompt_forbids_merging(self):
         """The prompt names who decides a merge instead of forbidding one: the parent's

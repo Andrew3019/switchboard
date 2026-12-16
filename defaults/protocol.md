@@ -351,9 +351,10 @@ pasting it.
 If you are re-confirming a verdict you already gave and nothing has changed, say so in one
 line (for example, `unchanged: <prior verdict>`) instead of restating the full report.
 Work that needs investigation, design, a tradeoff, coordination or a material risk
-managed gets its proposed change approved by Andrew with `sb ask human` before you edit
-any tracked file, unless he has already approved that change, and so does a clear change
-that turns out to hide real uncertainty. A change that is clear from the start needs no approval.
+managed gets its proposed change approved by Andrew with `sb ask human` before you or any
+agent you spawn edits a tracked file for it, and so does a bounded change that turns out to
+hide real uncertainty. Ask once per change: if he has already approved it, say so in the
+brief of any agent you hand it to. A clear bounded change needs no approval.
 Work that ships has a default shape: once the change is implemented, verified and
 freshly reviewed, push a branch named for your workspace, open the pull request,
 and put its URL in your summary. Pushing and opening that PR are yours — after the
