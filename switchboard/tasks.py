@@ -337,7 +337,8 @@ def load(db: sqlite3.Connection) -> list[dict]:
     """Every task that was not moved into another, newest first.
 
     `finished` is true after a close somebody asked for, or once every agent is closed, no
-    pull request or question is open, and GitHub has answered since the last agent closed. Until GitHub has answered, the task stays and `unchecked` says why.
+    pull request or question is open, and GitHub has answered since the last agent closed.
+    Until it has answered, the task stays and `unchecked` says why.
     """
     if not ready(db):
         return []
