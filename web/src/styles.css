@@ -511,7 +511,9 @@ a.chip:hover { border-color: var(--ink); }
 .sg { display: flex; gap: 2px; height: 8px; width: 100%; }
 .sg i { display: block; height: 8px; min-width: 2px; }
 .sg i:last-child { border-radius: 0 4px 4px 0; }
-.lf { display: flex; align-items: center; gap: 12px; justify-content: space-between; font-size: 13px; line-height: 1.45; }
+.lf { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; font-size: 13px; line-height: 1.45; }
+.lf > .el { white-space: normal; overflow-wrap: anywhere; }
+.lf > [role="status"] { grid-row: 2; grid-column: 1 / -1; }
 .sta .lf { padding: 8px 0; max-width: 560px; }
 .ub { display: grid; gap: 3px; border-top: 1px solid var(--line); padding-top: 10px; font-size: 12.5px; }
 .ub>span:not(.q) { display: flex; justify-content: space-between; gap: 10px; }
