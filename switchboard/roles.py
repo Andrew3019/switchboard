@@ -289,10 +289,10 @@ def load(repo: Optional[Path] = None) -> dict[str, Role]:
             for k, v in merged.items()}
 
 
-# The two spellings `_bundle` reads. Kept OUT of the `Role(**v)` splat rather than absorbed
+# The two spellings `_bundle` reads, and one field that was removed and is ignored. Kept OUT of the `Role(**v)` splat rather than absorbed
 # by the dataclass: `delegate` is gone from the model, and a field the model still accepted
 # would be a field somebody could still read.
-_BUNDLE_FIELDS = ("capabilities", "delegate")
+_BUNDLE_FIELDS = ("capabilities", "delegate", "config_ceiling")
 
 
 def get(roles: dict[str, Role], name: str, repo: Optional[Path] = None) -> Role:

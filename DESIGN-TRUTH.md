@@ -530,8 +530,7 @@ narrow — a child was seeded its template intersected with what its spawner cou
 with the top the one exception that seeded the full template even for rights it did not
 hold. That exception is now the rule for every spawner; the only way `is_top` still changes
 the seed is the top's own fixed set (no `write-tracked`, §2.0). What the role name still
-decides on its own is the prompt, the model tier, and how far the agent may tune its own
-reminders. — confirmed 2026-09-08, spawn ∩-rule dropped (spawn-seeding only; `sb grant`
+decides on its own is the prompt and the model tier. — confirmed 2026-09-08, spawn ∩-rule dropped (spawn-seeding only; `sb grant`
 still bounded by possession)
 
 **Every shipped role is seeded `spawn`, and that is an EXPERIMENT rather than a settled

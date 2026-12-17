@@ -429,7 +429,8 @@ def _rule(raw: Any, order: int) -> Rule:
         raise config.ConfigError(
             f"guidance.toml: rule {rid!r}: `role` is a role name or a list of them, "
             f"got {role!r}")
-    unknown = set(raw) - {"id", "text", "repeat", "role",
+    # `category` was removed. A repo's ledger may still carry it, and it is ignored.
+    unknown = set(raw) - {"category", "id", "text", "repeat", "role",
                            "command", "when", "holds", "lacks"}
     if unknown:
         raise config.ConfigError(

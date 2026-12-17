@@ -764,7 +764,7 @@ class AgentStatus:
         finding the one granted child by reading twenty leaf rows is not a glance.
 
         Provenance is deliberately absent: the column carries THAT it diverged and WHICH
-        WAY, and `sb inspect` carries the rest.
+        WAY, and nothing more.
 
         The named forms are dropped for a bare sign past `ROLE_MARK_MAX`. The column is
         sized to content and never clipped (`render`), so naming every cap on a heavily
@@ -787,8 +787,8 @@ class AgentStatus:
         if template - held:
             # Narrowed rows are not named: what a legacy ∩-narrowed row (§2.1: new spawns
             # seed the full template) is MISSING is the whole template minus what it got,
-            # which is longer than the news is worth. The sign says "read this row's caps";
-            # `sb inspect` says which.
+            # which is longer than the news is worth. The sign says "read this row's caps",
+            # which `sb inspect --json` lists.
             signs += "\u2212"
         if deleg:
             mark = _named_mark("\u2192", deleg)
