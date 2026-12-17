@@ -26,7 +26,7 @@ export const asksMerge = (p: TaskPR) => p.state === "open" && p.stage === "Merge
 
 /** A merge question is shown by its pull requests while one of them waits for approval. */
 export const shownByPull = (q: Question, prs: TaskPR[]) =>
-  q.merge && prs.some((p) => asksMerge(p) && q.prs.some((x) => x.url === p.url));
+  q.merge && prs.some((p) => asksMerge(p) && !p.draft && q.prs.some((x) => x.url === p.url));
 
 /** Everything that waits on the person, in the order the page shows it. */
 export function needs(state: State): Need[] {

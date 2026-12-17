@@ -200,6 +200,8 @@ LIFECYCLE_PROMPTS = (
      "a person approved merging one commit of a pull request, with `sb task approve`"),
     ("notify.approval_taken_back",
      "a person took that approval back, or gave it to another agent"),
+    ("notify.approved_elsewhere",
+     "a person approved a merge this agent asked for, and another agent was told to merge it"),
     ("notify.preset",
      "`sb presets <name> --apply` pastes a preset into this agent's own session"),
     ("notify.granted",

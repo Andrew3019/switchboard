@@ -171,6 +171,14 @@ export function PickAgent({ names, value, onChange }: { names: string[]; value: 
 
 export type PullAct = (verb: "approve" | "take-back" | "changes", body: object) => Promise<string | null>;
 
+const Options = ({ q }: { q: Question }) => (
+  <>
+    {q.parts?.options?.map((o) => (
+      <span key={o.label} className="q more">{o.label}{o.recommended && " (recommended)"}{o.detail && `: ${o.detail}`}</span>
+    ))}
+  </>
+);
+
 /** Everything worth a look before a merge, and the one click that approves it. */
 export function MergeView({ repo, pull, read, now, act, changes, onDone, title }: {
   repo: string; pull: Pull; read: GitHubRead | null; now: number; act: PullAct; changes: () => void; onDone: () => void; title: string;
@@ -289,6 +297,7 @@ export function MergeView({ repo, pull, read, now, act, changes, onDone, title }
           <span>
             <b>{q.body}</b>
             {q.parts?.context && <span className="q more">{q.parts.context}</span>}
+            <Options q={q} />
             <span className="more">
               {q.prs.length > 1 ? `It asks about ${q.prs.length} pull requests, and closes when you have approved them all. ` : "Approving the merge answers it. "}
               <a className="lk" href={questionHref(repo, q)}>Answer in words instead</a>
@@ -306,9 +315,7 @@ export function MergeView({ repo, pull, read, now, act, changes, onDone, title }
           <span>
             This also answers its open question:<br /><b>{q.body}</b>
             {q.parts?.context && <span className="q more">{q.parts.context}</span>}
-            {q.parts?.options?.map((o) => (
-              <span key={o.label} className="q more">{o.label}{o.recommended && " (recommended)"}{o.detail && `: ${o.detail}`}</span>
-            ))}
+            <Options q={q} />
           </span>
         </label>
       ))}
