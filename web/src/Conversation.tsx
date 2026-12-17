@@ -1,5 +1,5 @@
-import { ReactNode, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { AgentFull, Talk, enc, getJSON } from "./api";
+import { Fragment, ReactNode, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { AgentFull, Talk, enc, getJSON, plural } from "./api";
 import { render } from "./markdown";
 import { agentHref, clip } from "./parts";
 
@@ -21,11 +21,43 @@ function stepLine(tool: string, input: Record<string, string>): string {
   return `${VERBS[tool] || tool} ${clip(what.split("\n")[0], 110)}`.trim();
 }
 
-function Fold({ line, failed, children }: { line: string; failed?: boolean; children: ReactNode }) {
+const RAN = ["Bash", "CommandExecution"];
+const CHANGED = ["Edit", "MultiEdit", "Write", "NotebookEdit", "FileChange"];
+const SEARCHED = ["Grep", "Glob", "WebSearch"];
+const FOLD_FROM = 3;
+
+/** What a run of steps did, such as "Ran 5 commands, read 3 files". */
+function runLine(steps: Talk[]): string {
+  const of = (tools: string[]) => steps.filter((x) => tools.includes(x.tool!));
+  const files = (tools: string[]) => new Set(of(tools).map((x) => x.input?.file_path ?? x.input?.notebook_path ?? x.id)).size;
+  const searches = of(SEARCHED).length;
+  const others = steps.length - of([...RAN, ...CHANGED, ...SEARCHED, "Read"]).length;
+  const said = [
+    of(RAN).length && `ran ${plural(of(RAN).length, "command")}`,
+    files(["Read"]) && `read ${plural(files(["Read"]), "file")}`,
+    files(CHANGED) && `changed ${plural(files(CHANGED), "file")}`,
+    searches && `searched ${plural(searches, "time")}`,
+    others && `took ${others} other ${others === 1 ? "step" : "steps"}`,
+  ].filter(Boolean).join(", ");
+  return said.charAt(0).toUpperCase() + said.slice(1);
+}
+
+/** The entries in order, with steps that follow each other in one list. */
+function inRuns(entries: Talk[]): Talk[][] {
+  const runs: Talk[][] = [];
+  for (const x of entries) {
+    const last = runs[runs.length - 1];
+    if (x.kind === "step" && last?.[0].kind === "step") last.push(x);
+    else runs.push([x]);
+  }
+  return runs;
+}
+
+function Fold({ line, failed, children }: { line: string; failed?: string; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
     <details className="tool" onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary><span className="wrap">{line}</span>{failed && <span className="bad">failed</span>}</summary>
+      <summary><span className="wrap">{line}</span>{failed && <span className="bad">{failed}</span>}</summary>
       {open && children}
     </details>
   );
@@ -51,7 +83,7 @@ const Line = memo(function Line({
     const input = x.input || {};
     const only = Object.keys(input).length === 1;
     return (
-      <Fold line={stepLine(x.tool!, input)} failed={result?.failed}>
+      <Fold line={stepLine(x.tool!, input)} failed={result?.failed ? "failed" : undefined}>
         {Object.entries(input).map(([k, v]) => (
           <div key={k}>
             {!only && <span className="q">{k.replace(/_/g, " ")}</span>}
@@ -142,6 +174,13 @@ export function Conversation({
     } else if (follow.current) el.scrollTop = el.scrollHeight;
   }, [entries, waiting.length, agent.herdr]);
 
+  const line = (x: Talk) => <Line key={x.id} x={x} result={results.get(x.step)} repo={repo} me={agent.name} terminal={open} task={task} />;
+  const runs = useMemo(() => inRuns(entries.filter((x) => x.kind !== "result")), [entries]);
+  const stillFollows = () => {
+    const el = box.current;
+    if (el) follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM;
+  };
+
   async function earlier() {
     setLoading(true);
     try {
@@ -161,17 +200,25 @@ export function Conversation({
       className="cv scr"
       tabIndex={0}
       aria-label={`Conversation with ${agent.name}`}
-      onScroll={(e) => {
-        const el = e.currentTarget;
-        follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM;
-      }}
+      onScroll={stillFollows}
+      onClick={() => requestAnimationFrame(stillFollows)}
     >
       {error && <div className="bad">Cannot read what is new: {error}</div>}
       {!page.file && <div className="q">There is no saved conversation for this agent{agent.closed ? "" : " yet"}.</div>}
       {page.start ? <button className="lk earlier" disabled={loading} onClick={earlier}>Show earlier</button> : null}
-      {entries.filter((x) => x.kind !== "result").map((x) => (
-        <Line key={x.id} x={x} result={results.get(x.step)} repo={repo} me={agent.name} terminal={open} task={task} />
-      ))}
+      {runs.map((run, i) => {
+        if (run.length < FOLD_FROM) return <Fragment key={run[0].id}>{run.map(line)}</Fragment>;
+        const last = run[run.length - 1];
+        const going = (agent.herdr === "working" || agent.menu) && i === runs.length - 1 && !results.has(last.step);
+        const over = going ? run.slice(0, -1) : run;
+        const failed = over.filter((x) => results.get(x.step)?.failed).length;
+        return (
+          <Fragment key={run[0].id}>
+            <Fold line={runLine(over)} failed={failed ? `${failed} failed` : undefined}><div className="run">{over.map(line)}</div></Fold>
+            {going && line(last)}
+          </Fragment>
+        );
+      })}
       {waiting.map((m) => (
         <div key={m.id} className="me">
           {m.text}

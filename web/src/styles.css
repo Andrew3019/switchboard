@@ -360,7 +360,8 @@ p.main { flex: none; padding: 10px 14px; }
 .tool summary { cursor: pointer; display: flex; gap: 7px; align-items: baseline; list-style: none; }
 .tool summary::-webkit-details-marker { display: none; }
 .tool summary::before { content: ""; width: 5px; height: 5px; flex: none; border-right: 1.5px solid; border-bottom: 1.5px solid; transform: translateY(-2px) rotate(-45deg); }
-.tool[open] summary::before { transform: translateY(-2px) rotate(45deg); }
+.tool[open] > summary::before { transform: translateY(-2px) rotate(45deg); }
+.run { display: grid; gap: 8px; padding: 8px 0 4px 12px; }
 .tool pre { margin: 4px 0 6px; color: var(--ink2); max-height: 320px; overflow-y: auto; }
 .opened .cv { font-size: 14.5px; padding: 22px max(32px, calc((100% - 776px) / 2)); }
 .cmp .told { position: absolute; left: 12px; right: 12px; bottom: calc(100% + 6px); background: var(--pane); border: 1px solid var(--line2); border-radius: 8px; padding: 6px 10px; }
