@@ -26,7 +26,7 @@ export function QuestionView({ q, repo, now, back, others, closed, onSent }: {
   const [error, setError] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
   const p = q.parts || {};
-  const options = (p.options || []).map((o) => (o.detail ? `${o.label}: ${o.detail}` : o.label));
+  const options = (q.merge ? [] : p.options || []).map((o) => (o.detail ? `${o.label}: ${o.detail}` : o.label));
   const answer = [pick && options[Number(pick)], note.trim()].filter(Boolean).join("\n\n");
   const oneClick = Boolean(q.request) && !note.trim();
 
@@ -50,7 +50,7 @@ export function QuestionView({ q, repo, now, back, others, closed, onSent }: {
           <Grow
             value={note}
             aria-label="Your answer"
-            placeholder={options.length ? "Add a note, or write your own answer" : "Your answer"}
+            placeholder={q.merge ? "Not yet: say what to change or explain" : options.length ? "Add a note, or write your own answer" : "Your answer"}
             onChange={(e) => setNote(e.target.value)}
             send={send}
           />
@@ -58,7 +58,7 @@ export function QuestionView({ q, repo, now, back, others, closed, onSent }: {
             <span className="q">The agent will get</span> {answer || <span className="q">nothing yet</span>}
           </div>
           <div className="bs">
-            <button className="b y" disabled={busy || closed || !answer} onClick={send}>Send answer</button>
+            <button className="b y" disabled={busy || closed || !answer} onClick={send}>{q.merge ? "Send as not yet" : "Send answer"}</button>
             {error ? <span className="bad" role="alert">{error}</span> : p.blocked && <span className="q wait">Waiting on this: {p.blocked}</span>}
             <span className="sp" />
             {!closed && <button className="b g" disabled={busy} onClick={() => setAsking(true)}>Close without answering</button>}
@@ -84,15 +84,24 @@ export function QuestionView({ q, repo, now, back, others, closed, onSent }: {
       <h3 className="dq">{q.body}</h3>
       {p.about && <p className="ctx first">{p.about}</p>}
       {p.context && <p className="ctx">{p.context}</p>}
-      {(q.prs.length > 0 || (p.links?.length ?? 0) > 0) && (
+      {((!q.merge && q.prs.length > 0) || (p.links?.length ?? 0) > 0) && (
         <div className="bs links">
           {p.links?.map((l, i) => <LinkItem key={i} link={l} repo={repo} back={back} className="b" />)}
-          {q.prs.map((x) => <a key={x.url} className="b" href={pullHref(repo, x.url)}>{pullName(x)}</a>)}
+          {!q.merge && q.prs.map((x) => <a key={x.url} className="b" href={pullHref(repo, x.url)}>{pullName(x)}</a>)}
         </div>
       )}
       {p.catch_up && <p className="q since">{q.last_reply_at ? `Since your last reply, ${ago(now, q.last_reply_at)}` : "So far"}: {p.catch_up}</p>}
       {!q.parts && !q.request && (
         <p className="q">The agent's own chat has the full message. <a className="lk" href={agentHref(repo, q.asker, q.created_at, undefined, q.task_id ?? undefined)}>Open it</a></p>
+      )}
+      {q.merge && (
+        <>
+          <Options q={q} />
+          <p className="ctx">Words here mean not yet and approve nothing. To approve, open the pull request:</p>
+          <div className="bs links">
+            {q.prs.map((x) => <a key={x.url} className="b y" href={pullHref(repo, x.url, "decision")}>Approve {pullName(x)}</a>)}
+          </div>
+        </>
       )}
       {options.length > 0 && (
         <div className="ops">
@@ -153,9 +162,12 @@ export const conflictsSay = (g: GitHub) =>
 export const lateCommits = (pull: Pull, g: GitHub | null) =>
   g && g.state === "open" && pull.stage === "Merge ready" ? g.commits.filter((at) => at > (pull.stage_at ?? 0)).length : 0;
 
-/** The approval that still stands: one for an older commit does not. */
-export const standing = (pull: Pull, g: GitHub | null) =>
-  pull.approval && (!g || g.head === pull.approval.head) ? pull.approval : null;
+/** What a merge that has started waits for. */
+export function mergingSay(g: GitHub | null): string {
+  if (!g) return "GitHub has not answered yet.";
+  const running = g.checks.filter((c) => c.result === "running").length;
+  return running ? `It waits for ${plural(running, "check")} to finish.` : "It merges at the next look at GitHub.";
+}
 
 export function PickAgent({ names, value, onChange }: { names: string[]; value: string; onChange: (name: string) => void }) {
   return (
@@ -188,13 +200,14 @@ export function MergeView({ repo, pull, read, now, act, changes, onDone, title }
   const head = looked ?? g?.head ?? null;
   if (!looked && g) setLooked(g.head);
   const { choices = [], approval } = pull;
-  const held = standing(pull, g);
+  const on = pull.merging ?? null;
   const [picked, setPicked] = useState("");
   const [opened] = useState(pull.to ?? "");
   const still = (name: string) => (choices.includes(name) ? name : "");
-  const first = held ? still(held.to) : still(opened) || (pull.to ?? "");
+  const first = on ? still(on.to) : still(opened) || (pull.to ?? "");
   const to = still(picked) || first;
   const [ticked, setTicked] = useState<number[]>([]);
+  const [closes, setCloses] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -212,7 +225,7 @@ export function MergeView({ repo, pull, read, now, act, changes, onDone, title }
   const top = (
     <>
       <div className="bs from">
-        <span>{state !== "open" ? "Nothing left to decide" : pull.stage === "Merge ready" ? <>{name} asks for your merge</> : "Nobody has asked for this merge yet"}</span>
+        <span>{state !== "open" ? "Nothing left to decide" : on ? "The merge has started" : pull.stage === "Merge ready" ? <>{name} asks for your merge</> : "Nobody has asked for this merge yet"}</span>
         <span className="sp" />{age}
       </div>
       <h3 className="dq">{title}</h3>
@@ -226,64 +239,65 @@ export function MergeView({ repo, pull, read, now, act, changes, onDone, title }
   const conflicts = g && conflictsSay(g);
   const boxes = openBoxes(g?.comment?.text ?? "");
   const review = g?.comment && section(g.comment.text, "Verified and reviewed");
-  const merging = held ? [] : pull.questions.filter((q) => q.merge);
-  const asked = held ? [] : pull.questions.filter((q) => q.asker === to && !q.merge);
+  const merging = on ? [] : pull.questions.filter((q) => q.merge);
+  const asked = on ? [] : pull.questions.filter((q) => q.asker === to && !q.merge);
   const others = pull.questions.filter((q) => !asked.includes(q) && !merging.includes(q));
   const moved = g && head && g.head !== head;
-  const why = !read ? "Waiting for GitHub." : read.error || !g ? "You can approve when GitHub answers again." : g.draft ? "This is a draft, so it cannot be approved yet." : !to ? "Choose which agent merges it." : null;
+  const why = !read ? "Waiting for GitHub." : read.error || !g ? "You can approve when GitHub answers again." : g.draft ? "This is a draft, so it cannot be approved yet." : g.mergeable === "CONFLICTING" ? "It has a conflict, so it cannot be merged." : g.checks.some((c) => c.result === "failing") ? "A check failed, so it cannot be merged." : !to ? "Choose which agent hears about it." : null;
+  const inTheWay = read?.closing?.in_the_way;
+  const clear = inTheWay?.length === 0;
+  const approve = (close: boolean) => press("approve", { head, to, answers: asked.map((q) => q.id).filter((n) => ticked.includes(n)), close }, onDone);
   const open = <Outside href={pull.url} className="b">Open on GitHub </Outside>;
-  const foot = !choices.length ? (
+  const foot = on ? (
+    <>
+      {error && <p className="bad" role="alert">{error}</p>}
+      <p><b className="good">sb is merging {short(on.head)}</b>, started {ago(now, on.at)}. {mergingSay(g)}</p>
+      <div className="bs">
+        {open}
+        <button className="b" disabled={!!busy} onClick={() => press("take-back", { head: on.head })}>Stop the merge</button>
+        <span className="sp" />
+        <button className="b g" disabled={!!busy} onClick={changes}>Ask for changes</button>
+      </div>
+    </>
+  ) : !choices.length ? (
     <div className="bs">
       {open}
-      <span className="q wait">{held ? `You approved ${short(held.head)}, ${ago(now, held.at)}. ` : ""}No main agent of this task is open, so nobody can be told to merge it. Merge it on GitHub.</span>
+      <span className="q wait">No main agent of this task is open, so nobody could fix it if the merge fails. Merge it on GitHub.</span>
     </div>
   ) : (
     <>
       {error && <p className="bad" role="alert">{error}</p>}
-      {(!first || (held && choices.length > 1)) && <PickAgent names={choices} value={to} onChange={setPicked} />}
-      {held ? (
-        <>
-          <p><b className="good">You approved {short(held.head)}</b>, {ago(now, held.at)}. {held.to} {held.read ? "has read it." : "has not read it yet."}</p>
-          <div className="bs">
-            <button className="b" disabled={!!busy || !!why} title={why ?? undefined} onClick={() => press("approve", { head: held.head, to, answers: [], again: true })}>Send again</button>
-            <button className="b" disabled={!!busy} onClick={() => press("take-back", { head: held.head })}>Take back</button>
-            <span className="sp" />
-            <button className="b g" disabled={!!busy} onClick={changes}>Ask for changes</button>
-          </div>
-        </>
-      ) : (
-        <div className="bs">
-          {moved ? (
-            <>
-              <span className="wait" role="status">The newest commit is now <span className="m">{short(g.head)}</span>. Nothing was sent.</span>
-              <button className="b" onClick={() => { setLooked(g.head); setError(null); }}>Look at {short(g.head)}</button>
-            </>
-          ) : (
-            <button
-              className="b y"
-              disabled={!!busy || !!why}
-              onClick={() => press("approve", { head, to, answers: asked.map((q) => q.id).filter((n) => ticked.includes(n)), again: false }, onDone)}
-            >
-              {busy ? "Checking the newest commit" : `Approve merge${head ? ` of ${short(head)}` : ""}`}
+      {!first && <PickAgent names={choices} value={to} onChange={setPicked} />}
+      <div className="bs">
+        {moved ? (
+          <>
+            <span className="wait" role="status">The newest commit is now <span className="m">{short(g.head)}</span>. Nothing was sent.</span>
+            <button className="b" onClick={() => { setLooked(g.head); setError(null); }}>Look at {short(g.head)}</button>
+          </>
+        ) : (
+          <>
+            <button className="b y" disabled={!!busy || !!why} onClick={() => approve(clear || closes)}>
+              {busy ? "Asking GitHub" : clear ? "Approve merge and close task" : "Approve merge"}
             </button>
-          )}
-          {open}
-          {why && <span className="q wait">{why}</span>}
-          <span className="sp" />
-          <button className="b g" disabled={!!busy} onClick={changes}>Ask for changes</button>
-        </div>
-      )}
+            {clear && <button className="b" disabled={!!busy || !!why} onClick={() => approve(false)}>Approve only</button>}
+          </>
+        )}
+        {open}
+        {why && <span className="q wait">{why}</span>}
+        <span className="sp" />
+        <button className="b g" disabled={!!busy} onClick={changes}>Ask for changes</button>
+      </div>
     </>
   );
   return (
     <Opened foot={foot}>
       {top}
       <p className="ctx">
-        Look at it on GitHub, then approve here. {name} merges commit <span className="m">{head ? short(head) : "shown here"}</span> and nothing newer.
-        {approval && !held && ` You approved ${short(approval.head)} before, and a newer commit has come since.`}
+        Look at it on GitHub, then approve here. sb merges commit <span className="m">{head ? short(on?.head ?? head) : "shown here"}</span> once its checks pass, and nothing newer.
+        {approval && !on && approval.head !== head && ` You approved ${short(approval.head)} before, and a newer commit has come since.`}
       </p>
       <div className="chk">
-        {pull.stage !== "Merge ready" && <div><b className="bad">The stage is {pull.stage ?? "not set"}</b>, which is before Merge ready</div>}
+        {!on && pull.stage !== "Merge ready" && <div><b className="bad">The stage is {pull.stage ?? "not set"}</b>, which is before Merge ready</div>}
         {late > 0 && <div><b className="bad">{plural(late, "commit")}</b> added since it was marked Merge ready</div>}
         {boxes.map((box) => <div key={box}>{"\u2610"} {box}<br /><span className="q">Not ticked on GitHub yet</span></div>)}
         {!g && <div className="q">{read ? "GitHub did not answer, and there is no earlier copy." : "Reading GitHub"}</div>}
@@ -292,6 +306,16 @@ export function MergeView({ repo, pull, read, now, act, changes, onDone, title }
         {g && !g.comment && <div>{g.comment_error || "No summary from the agent yet"}</div>}
         {review && <div className="md" dangerouslySetInnerHTML={{ __html: renderFromGitHub(review, g!.comment!.url) }} />}
       </div>
+      {!on && inTheWay && !clear && (
+        <label className="alsoq">
+          <input type="checkbox" checked={closes} onChange={(e) => setCloses(e.target.checked)} />
+          <span>
+            <b>Also close the task</b>
+            <span className="q more">After the merge, and only if nothing is in the way by then. Now:</span>
+            {inTheWay.map((x) => <span key={x} className="q more">{x}</span>)}
+          </span>
+        </label>
+      )}
       {merging.map((q) => (
         <div key={q.id} className="alsoq">
           <span>
@@ -300,7 +324,7 @@ export function MergeView({ repo, pull, read, now, act, changes, onDone, title }
             <Options q={q} />
             <span className="more">
               {q.prs.length > 1 ? `It asks about ${q.prs.length} pull requests, and closes when you have approved them all. ` : "Approving the merge answers it. "}
-              <a className="lk" href={questionHref(repo, q)}>Answer in words instead</a>
+              <a className="lk" href={questionHref(repo, q)}>Not yet, answer in words</a>
             </span>
           </span>
         </div>

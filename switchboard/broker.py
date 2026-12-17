@@ -200,8 +200,12 @@ LIFECYCLE_PROMPTS = (
      "a person approved merging one commit of a pull request, with `sb task approve`"),
     ("notify.approval_taken_back",
      "a person took that approval back, or gave it to another agent"),
-    ("notify.approved_elsewhere",
-     "a person approved a merge this agent asked for, and another agent was told to merge it"),
+    ("notify.merge_stopped",
+     "`sb` could not merge a pull request it was told to, or stopped waiting for its checks"),
+    ("notify.merged",
+     "a pull request of this agent's task merged, and the task stays open"),
+    ("notify.not_yet",
+     "a person answered a question about merging in words, which approves nothing"),
     ("notify.preset",
      "`sb presets <name> --apply` pastes a preset into this agent's own session"),
     ("notify.granted",
@@ -5864,10 +5868,11 @@ class Broker:
     # -- stages ------------------------------------------------------------
 
     def _plan_stage(self, me: str, stage: Optional[str], *, must: bool = True,
-                    links: Sequence[str] = (), tid: Optional[str] = None) -> stages.Landing:
+                    links: Sequence[str] = (), tid: Optional[str] = None,
+                    last: bool = False) -> stages.Landing:
         """What this command's `--stage` will set. Refuses before anything is written."""
         return stages.plan(self.db, me, stage=stage, cwd=self.repo, must=must, links=links,
-                           tid=tid)
+                           tid=tid, last=last)
 
     def _save_spawn_stage(self, me: str, child: str, stage: Optional[str], where) -> None:
         """Save the stage named with a spawn on the child's branch, once it has started."""
@@ -7334,7 +7339,7 @@ class Broker:
 
     def ask(self, target: str, body: str, *, parts: Optional[dict] = None,
             me: Optional[str] = None, task: Optional[str] = None,
-            stage: Optional[str] = None) -> dict:
+            stage: Optional[str] = None, last: bool = False) -> dict:
         """Record a durable Question and return. -> `{"id", "asker", "target"}`.
 
         THE VERB THAT REPLACED `sb block`. The fault of block was never the stopping —
@@ -7399,7 +7404,7 @@ class Broker:
         self.landing = self._plan_stage(
             me, stage, must=who == HUMAN, tid=named if tasks.chooses(self.db, me) else None,
             links=[x["target"] for x in (parts or {}).get("links") or []]
-            if who == HUMAN else ())
+            if who == HUMAN else (), last=last)
         if tasks.chooses(self.db, me):
             tid = named
         else:
@@ -7463,8 +7468,10 @@ class Broker:
                 f"question {qid} was asked of {q['target']}, not you — "
                 f"`sb escalate {qid}` re-asks the human, and `sb tell` says something "
                 f"without resolving anything")
+        merge = me == HUMAN and qid in stages.History(self.db).merges
         self.record_answer(q, text, by=me)
-        self._deliver_answer(q, f"answer to {self.asked(q)}: {text}", by=me)
+        self._deliver_answer(q, f"answer to {self.asked(q)}: {text}" + (
+            f"\n\n{self._say('notify.not_yet')}" if merge else ""), by=me)
         return {"id": qid, "asker": q["asker"], "answered_by": me}
 
     def record_answer(self, q, text: str, *, by: str, commit: bool = True) -> None:

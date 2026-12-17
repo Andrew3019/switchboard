@@ -909,6 +909,11 @@ board_pan_step = 8
 show_archived = false
 
 
+[merge]
+# How `sb` merges a pull request: "merge", "squash" or "rebase". Empty means the one GitHub's
+# own merge button offers this account in this repo.
+method = ""
+
 [panel]
 # One collector, many renderers. See switchboard/panel.py — the collector is elected by an
 # flock, publishes `sb status --json` to a file every `display.board_refresh` seconds, and

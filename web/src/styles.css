@@ -72,7 +72,7 @@ select option { background: var(--pane); color: var(--ink); }
   @keyframes pulse { 50% { opacity: 0.45; } }
 }
 .st { display: inline-grid; grid-template-columns: 52px auto; align-items: center; gap: 7px; font-size: 12px; color: var(--ink2); white-space: nowrap; }
-.st i { display: grid; grid-template-columns: repeat(6, 1fr); gap: 2px; height: 5px; }
+.st i { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; height: 5px; }
 .st b { border-radius: 1px; background: var(--track); }
 .st b.on { background: var(--ink2); }
 .st b.now { background: var(--ink); }
@@ -381,7 +381,7 @@ a.trow:hover { background: var(--hover); }
 .trow.q { display: flex; }
 
 /* Track */
-.th0, .trr { display: grid; grid-template-columns: minmax(210px, 1.7fr) repeat(6, minmax(96px, 1fr)) 78px; width: 100%; min-width: 864px; }
+.th0, .trr { display: grid; grid-template-columns: minmax(210px, 1.7fr) repeat(7, minmax(96px, 1fr)) 78px; width: 100%; min-width: 960px; }
 .track { overflow-x: auto; }
 .th0 { height: 58px; border-bottom: 1px solid var(--line2); position: sticky; top: 0; background: var(--pane); z-index: 4; font-weight: 600; border-radius: 9px 9px 0 0; }
 .th0 > span { padding: 10px 10px 0; border-left: 1px solid var(--line); line-height: 18px; white-space: nowrap; }

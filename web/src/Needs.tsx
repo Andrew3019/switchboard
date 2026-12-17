@@ -11,7 +11,6 @@ export type Need = {
   where: string;
   at: number | null;
   href: string;
-  approved?: boolean;
   /** The task it is in, as `repo id`. */
   task: string | null;
 };
@@ -43,12 +42,12 @@ export function needs(state: State): Need[] {
     key: `question ${r.id} ${x.id}`, kind: "question", title: x.body, at: x.created_at, task: x.task_id && `${r.id} ${x.task_id}`, href: questionHref(r.id, x),
     where: x.request ? `About your new task in ${r.name}` : x.task_id ? `Question in ${taskName({ id: x.task_id, title: x.task_title })}` : `Question from ${x.asker}`,
   }));
-  const merges = all((r) => r.tasks.flatMap((t) => t.prs.filter((p) => p.state === "open" && p.stage === "Merge ready").map((p) => ({ p, t }))))
-    .sort((a, b) => Number(Boolean(a.x.p.approved_at)) - Number(Boolean(b.x.p.approved_at)) || (b.x.p.stage_at ?? 0) - (a.x.p.stage_at ?? 0))
+  const merges = all((r) => r.tasks.flatMap((t) => t.prs.filter(asksMerge).map((p) => ({ p, t }))))
+    .sort((a, b) => (b.x.p.stage_at ?? 0) - (a.x.p.stage_at ?? 0))
     .map(({ x: { p, t }, r }): Need => ({
       key: `merge ${p.url}`, kind: "merge", title: p.title || `Pull request ${p.number}`, at: p.stage_at ?? null, task: `${r.id} ${t.id}`,
-      where: `${p.approved_at ? "You approved it, in" : "Merge ready in"} ${taskName(t)}`,
-      href: pullHref(r.id, p.url, "decision"), approved: Boolean(p.approved_at),
+      where: `Merge ready in ${taskName(t)}`,
+      href: pullHref(r.id, p.url, "decision"),
     }));
   const stuck = all((r) => r.stuck).map(({ x, r }): Need => ({
     key: `stuck ${r.id} ${x.name}`, kind: "stuck", title: x.name, at: x.last_activity, task: x.task && `${r.id} ${x.task.id}`,
@@ -87,7 +86,7 @@ export function NeedsCard({ state, rows, hash, children }: { state: State; rows:
   return (
     <section className="card" aria-label="Needs you">
       <div className="ch">
-        Needs you <span className="cnt">{rows.filter((n) => !n.approved).length}</span>
+        Needs you <span className="cnt">{rows.length}</span>
         <span className="sp" />
         {stuck > 0 && <span className="bad stuck-n">{stuck} stuck</span>}
       </div>
@@ -95,7 +94,7 @@ export function NeedsCard({ state, rows, hash, children }: { state: State; rows:
         {rows.length === 0 && <div className="lab">Nothing waits on you.</div>}
         {rows.map((n) => (
           <a key={n.key} href={n.href} className={`it${n.href === hash ? " on" : ""}`} title={n.title}>
-            <Glyph mark={n.approved ? "done" : MARKS[n.kind]} />
+            <Glyph mark={MARKS[n.kind]} />
             <span className={`t el${n.kind === "question" || n.kind === "merge" ? "" : " m"}`}>{n.title}</span>
             <span className="r">{n.at ? span(state.now - n.at) : ""}</span>
             <span className="s el">{n.where}</span>
