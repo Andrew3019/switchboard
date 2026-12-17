@@ -141,7 +141,8 @@ def _close_helpers(b, row: sqlite3.Row, to: Optional[str] = None) -> list[str]:
     """Close the finished helpers on this pull request's branch. -> their names.
 
     The main agents stay, and so does the agent the pull request is the work of. `b.cleanup`
-    itself refuses one with running children, an open question or unread mail.
+    itself refuses one with running children, an open question or unread mail. It also closes
+    everything under the agent it is given, so one above an open agent stays open too.
     """
     past = stages.History(b.db)
     found, url = past.agents.get(row["task_id"], []), row["url"].lower()
@@ -154,6 +155,7 @@ def _close_helpers(b, row: sqlite3.Row, to: Optional[str] = None) -> list[str]:
                 or life == past.linkers.get(url) \
                 or not (m["name"] in on or past.branch(row["task_id"], past.on[life]) == key) \
                 or stages.made_for(b.db, m["name"]) or b._busy(m["name"]) \
+                or b.pane_holding_descendants(m["name"]) \
                 or tasks._git(m["cwd"], "status", "--porcelain") != "":
             continue
         with contextlib.suppress(ValueError, HerdrError):

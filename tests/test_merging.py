@@ -36,13 +36,15 @@ class MergeTest(PullCase):
             args[0]))
 
     def cleanup(self, names, **kw):
+        names = [*(a["name"] for n in names for a in self.b._descendants(n)
+                   if a["state"] == "done"), *names]
         for n in names:
             store.set_state(self.db, n, "done")
             store.update_agent(self.db, n, pane_id=None)
         return list(names)
 
-    def helper(self, name, state="done"):
-        self.agent(name, parent="lead")
+    def helper(self, name, state="done", parent="lead"):
+        self.agent(name, parent=parent)
         folder = self.repo / name
         folder.mkdir()
         store.update_agent(self.db, name, branch="one", cwd=str(folder))
@@ -123,6 +125,16 @@ class MergeTest(PullCase):
         pulls.approve(self.b, URL, head=OLD)
         self.look()
         self.assertEqual(self.open(), {"lead", "dirty", "busy", "one"})
+
+    def test_a_helper_above_an_agent_that_must_stay_open_stays_open_too(self):
+        self.helper("research")
+        self.helper("dirty", parent="research")
+        self.helper("reviewer", parent="research")
+        self.git = {("dirty", "status"): " M a.py\n"}
+        self.said = {"statusCheckRollup": [RUNNING]}
+        pulls.approve(self.b, URL, head=OLD)
+        self.look()
+        self.assertEqual(self.open(), {"lead", "research", "dirty"})
 
     def test_a_merge_made_on_github_gets_the_same_cleanup(self):
         self.helper("reviewer")
