@@ -30,6 +30,8 @@ def test_only_three_values_are_kept_of_an_environment_and_no_argument_that_can_b
     who = machine._identity("/opt/node", ["/opt/node", "--token=hunter2", "/srv/bench.js"],
                             [b"API_KEY=hunter2", b"SB_AGENT=worker-a", b"SB_AGENT_X=hunter2"])
     assert who == Identity("node", "node", "worker-a", None, None)
+    title = machine._identity("/opt/node", ["npm exec server --api-key hunter2"], [])
+    assert title.name == title.runs == "npm"
     assert machine._label(["curl", "https://x?key=hunter2"]) == "curl"
     assert machine._label(["npm", "run", "dev"]) == "npm run dev"
     assert machine._label(["/usr/bin/python3.11", "-m", "pytest", "-k", "x"]) == \
@@ -89,6 +91,20 @@ def test_nothing_is_left_behind_when_neither_session_is_known(fleet):
     m.socket, m.herdr.binary = None, "/nonexistent"
     assert m.read(repos)["left"] == []
     assert not m.stop(repos, 70, 70)["ok"]
+    assert killed == []
+
+
+def test_reported_done_in_a_moved_pane_is_not_left_running(fleet):
+    m, repos, killed = fleet
+    with sqlite3.connect(repos[0].db_path) as db:
+        db.execute("UPDATE agents SET state='done', pane_id='p2', ended_at=50 WHERE name='open'")
+    m.herdr.pane_ids = lambda: {"p2"}
+    procs = m.os.processes()
+    procs.append(proc(80, agent="open", pane="p1", socket=HERE))
+    procs.append(proc(90, 11, agent="closed", pane="p1", socket=HERE))
+    assert [x["pid"] for x in m.read(repos)["left"]] == [20]
+    for pid in (12, 80, 90):
+        assert not m.stop(repos, pid, pid)["ok"]
     assert killed == []
 
 

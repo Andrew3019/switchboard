@@ -22,7 +22,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any, Callable, Iterable, NamedTuple, Optional
 
-from . import config, status, store
+from . import config, store, tasks
 from .herdr import Herdr, HerdrError
 
 SUBPROCESS_TIMEOUT = config.setting("timeouts.subprocess")
@@ -154,12 +154,17 @@ class Proc(NamedTuple):
 
 def _label(argv: list[str]) -> str:
     """The program, and the script or subcommand it was given. Other arguments can hold secrets."""
-    name = os.path.basename(argv[0]).lstrip("-") if argv else ""
+    if not argv:
+        return ""
+    title = argv[0].split()
+    if len(title) != 1:
+        return os.path.basename(title[0]).lstrip("-") if title else ""
+    name = os.path.basename(title[0]).lstrip("-")
     rest = argv[1:]
     if TAKES_A_SCRIPT.match(name):
-        if rest[:1] == ["-m"] and len(rest) > 1:
+        if rest[:1] == ["-m"] and len(rest) > 1 and re.fullmatch(r"[\w.]+", rest[1]):
             return f"{name} -m {rest[1]}"
-        if rest and not rest[0].startswith("-"):
+        if rest and re.fullmatch(r"[\w./-]+", rest[0]) and not rest[0].startswith("-"):
             return f"{name} {os.path.basename(rest[0])}"
     elif name in TAKES_A_COMMAND:
         words = rest[:2] if rest[:1] == ["run"] else rest[:1]
@@ -175,7 +180,7 @@ def _identity(path: str, argv: list[str], env: Iterable[bytes]) -> Identity:
         if key in (b"SB_AGENT", b"HERDR_PANE_ID", b"HERDR_SOCKET_PATH"):
             kept[key] = os.fsdecode(value)
     app = re.search(r"/([^/]+)\.app/", path)
-    name = app[1] if app else os.path.basename(argv[0] if argv and argv[0] else path).lstrip("-")
+    name = app[1] if app else _label(argv[:1]) or os.path.basename(path)
     return Identity(name or "?", _label(argv), kept.get(b"SB_AGENT") or None,
                     kept.get(b"HERDR_PANE_ID") or None, kept.get(b"HERDR_SOCKET_PATH") or None)
 
@@ -439,10 +444,10 @@ def _closed(repos: Iterable[Any], names: set[str]) -> tuple[dict, dict]:
         except (OSError, RuntimeError, sqlite3.Error):
             continue
         try:
-            for r in db.execute("SELECT name, pane_id, state, ended_at FROM agents"):
+            for r in db.execute("SELECT name, pane_id, ended_at FROM agents"):
                 if r["name"] in names:
                     at[r["name"], r["pane_id"]] = repo.id
-                    rows[r["name"]].append((r["ended_at"] or 0, repo.id, status.is_closed(r)))
+                    rows[r["name"]].append((r["ended_at"] or 0, repo.id, tasks.pane_closed(r)))
         except sqlite3.Error:
             continue
         finally:
@@ -543,8 +548,16 @@ class Machine:
 
         def root(pid: int) -> Optional[int]:
             found, up = None, pid
-            while up in procs and owned[up] == owned[pid]:
-                found, up = up if procs[up].who.agent else found, procs[up].parent
+            seen = set()
+            same = True
+            while up in procs:
+                if up in seen or procs[up].who.name == "herdr":
+                    return None
+                seen.add(up)
+                same = same and owned[up] == owned[pid]
+                if same and procs[up].who.agent:
+                    found = up
+                up = procs[up].parent
             return found
 
         for pid, p in procs.items():
