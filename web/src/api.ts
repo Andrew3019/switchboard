@@ -195,7 +195,7 @@ export type GitHub = {
 export type GitHubRead = {
   github: GitHub | null; at: number | null; error: string | null; missing: boolean;
   /** What would keep the task open after this merge. Empty when nothing would. */
-  closing?: { in_the_way: string[] } | null;
+  closing?: { in_the_way: string[]; last: boolean } | null;
 };
 
 export type TaskName = Pick<Task, "id" | "title" | "finished" | "stage" | "activity">;

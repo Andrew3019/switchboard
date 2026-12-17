@@ -151,11 +151,11 @@ class MergeTest(PullCase):
         self.assertIsNone(self.task()["closed_at"])
         self.assertIn("Merged:", self.mail("lead")[-1])
 
-    def test_the_persons_tick_does_not_stand_in_for_the_last_one(self):
+    def test_the_persons_tick_closes_the_task_though_nobody_said_it_was_the_last(self):
+        self.assertEqual(merging.closing(self.b, URL, OLD), {"in_the_way": [], "last": False})
         pulls.approve(self.b, URL, head=OLD, close=True)
         self.look()
-        self.assertIsNone(self.task()["closed_at"])
-        self.assertIn(merging.NOT_LAST, self.left())
+        self.assertEqual(self.task()["closed_by"], "sb")
 
     def test_unfinished_work_of_a_closed_agent_counts_until_its_branch_has_landed(self):
         self.helper("second", state="working")

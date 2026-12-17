@@ -29,7 +29,6 @@ QUIET_FOR = 300                 # seconds a close waits for agents to end their 
 LOST_FOR = 3600                 # seconds of failed looks before a merge is given back
 UNSEEN_FOR = 600                # seconds without a look at GitHub while a merge is asked for
 METHODS = {"MERGE": "merge", "SQUASH": "squash", "REBASE": "rebase"}
-NOT_LAST = "The main agent has not said this is the task's last pull request"
 _FIELDS = tasks._VIEW_FIELDS + ",mergeable,mergeStateStatus,baseRefName"
 
 
@@ -169,8 +168,7 @@ def in_the_way(b, url: str, head: Optional[str]) -> list[str]:
     tid, url = row["task_id"], row["url"].lower()
     found = past.agents.get(tid, [])
     live = [m for m in found if not m["closed"]]
-    out = [] if url in past.last else [NOT_LAST]
-    out += [f"Another pull request is open: {p['title'] or p['url']}" for u, p in past.prs.items()
+    out = [f"Another pull request is open: {p['title'] or p['url']}" for u, p in past.prs.items()
            if p["task_id"] == tid and p["state"] == "open" and u != url]
     here = {past.branch(tid, past.on[(m["name"], m["spawn"])]) for m in live}
     own = past._pr_key(url)
@@ -224,7 +222,8 @@ def _unsaved(cwd: str, merged: Optional[str]) -> list[str]:
 
 def closing(b, url: str, head: str) -> dict:
     """What the page says about closing the task after this merge."""
-    return {"in_the_way": in_the_way(b, url, head)}
+    return {"in_the_way": in_the_way(b, url, head),
+            "last": url.lower() in stages.History(b.db).last}
 
 
 def _clean(b, merge: sqlite3.Row) -> None:

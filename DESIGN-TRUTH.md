@@ -174,13 +174,13 @@ confirmed 2026-08-27, the two landing authorities 2026-09-01, `sb` merging 2026-
 starts, `sb` closes the finished helpers on that pull request's branch, such as reviewers. The
 main agent stays open, and so does the worker that owns the pull request. A helper with running
 children or uncommitted work stays too. After the merge `sb` closes the task, but only when the
-main agent said it was the last pull request when it asked to merge, and all of these hold: no
-other open pull request, no other branch short of Done, no helper working, no other open
-question, no uncommitted or unpushed work, and no terminal with something running. It checks
-them again after the merge. If one fails, the task stays open and says why. A failed merge
-closes nothing. Removing the agents and worktrees is fine and nothing is saved first, because
-the branch is still there. A merge Andrew clicks on GitHub gets the same cleanup. — confirmed
-2026-12-17
+main agent said it was the last pull request when it asked to merge, or Andrew ticked "Also
+close the task" when approving, and all of these hold: no other open pull request, no other
+branch short of Done, no helper working, no other open question, no uncommitted or unpushed
+work, and no terminal with something running. It checks them again after the merge. If one
+fails, the task stays open and says why. A failed merge closes nothing. Removing the agents and
+worktrees is fine and nothing is saved first, because the branch is still there. A merge Andrew
+clicks on GitHub gets the same cleanup. — confirmed 2026-12-17, the tick 2026-12-18
 
 **Cleanup follows a merge's authority, not who is above it.** Apart from the helpers `sb`
 closes itself, in the entry above, a child closes when its work lands — except a merge it

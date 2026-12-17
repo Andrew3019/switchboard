@@ -245,7 +245,9 @@ export function MergeView({ repo, pull, read, now, act, changes, onDone, title }
   const moved = g && head && g.head !== head;
   const why = !read ? "Waiting for GitHub." : read.error || !g ? "You can approve when GitHub answers again." : g.draft ? "This is a draft, so it cannot be approved yet." : g.mergeable === "CONFLICTING" ? "It has a conflict, so it cannot be merged." : g.checks.some((c) => c.result === "failing") ? "A check failed, so it cannot be merged." : !to ? "Choose which agent hears about it." : null;
   const inTheWay = read?.closing?.in_the_way;
-  const clear = inTheWay?.length === 0;
+  const last = read?.closing?.last;
+  const clear = last && inTheWay?.length === 0;
+  const both = clear || (closes && inTheWay?.length === 0);
   const approve = (close: boolean) => press("approve", { head, to, answers: asked.map((q) => q.id).filter((n) => ticked.includes(n)), close }, onDone);
   const open = <Outside href={pull.url} className="b">Open on GitHub </Outside>;
   const foot = on ? (
@@ -277,7 +279,7 @@ export function MergeView({ repo, pull, read, now, act, changes, onDone, title }
         ) : (
           <>
             <button className="b y" disabled={!!busy || !!why} onClick={() => approve(clear || closes)}>
-              {busy ? "Asking GitHub" : clear ? "Approve merge and close task" : "Approve merge"}
+              {busy ? "Asking GitHub" : both ? "Approve merge and close task" : "Approve merge"}
             </button>
             {clear && <button className="b" disabled={!!busy || !!why} onClick={() => approve(false)}>Approve only</button>}
           </>
@@ -311,7 +313,8 @@ export function MergeView({ repo, pull, read, now, act, changes, onDone, title }
           <input type="checkbox" checked={closes} onChange={(e) => setCloses(e.target.checked)} />
           <span>
             <b>Also close the task</b>
-            <span className="q more">After the merge, and only if nothing is in the way by then. Now:</span>
+            {!last && <span className="q more">The main agent has not said this is the task's last pull request. Tick this if it is.</span>}
+            <span className="q more">It closes after the merge, and only if nothing is in the way by then.{inTheWay.length > 0 && " Now:"}</span>
             {inTheWay.map((x) => <span key={x} className="q more">{x}</span>)}
           </span>
         </label>
