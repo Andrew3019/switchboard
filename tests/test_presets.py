@@ -119,13 +119,13 @@ class ShippedCodeStyleTest(unittest.TestCase):
 
     repo = Path("/nonexistent-repo")
 
-    def test_it_is_bound_to_every_agent_and_read_last(self):
-        every, per_role = presets.bindings(self.repo)
+    def test_it_is_bound_to_every_agent_that_writes_code_and_read_last(self):
+        every, _ = presets.bindings(self.repo)
         self.assertEqual(every[-1], "code-style")
         self.assertEqual(presets.for_role(self.repo, "worker")[-1], "code-style")
         self.assertEqual(presets.for_role(self.repo, "qa")[:len(every)], list(every))
-        for role in per_role:
-            self.assertIn("code-style", presets.for_role(self.repo, role))
+        for role in ("researcher", "reviewer"):
+            self.assertNotIn("code-style", presets.for_role(self.repo, role))
 
     def test_it_resolves_to_one_line_of_the_shipped_rules(self):
         """Bound names are resolved into what becomes an agent ARGUMENT, and herdr refuses

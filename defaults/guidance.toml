@@ -152,35 +152,14 @@ text = "Several of your children are writing tracked files in YOUR checkout at t
 # and a worker owns the outcome and delegates whatever the job needs. What is still decided
 # at exactly this moment is which KIND of agent the piece wants, so the text now names the
 # three that ship and says what each is reached for.
+# 2026-12-17: `isolation-at-the-spawn` and `spawn-idle-when-the-task-is-still-coming` are folded
+# into this row. All three fired on the same first `sb delegate`, as three notes.
 [[rule]]
 id = "delegate-to-a-lead"
 command = "delegate"
 holds = ["spawn"]
 repeat = "once"
-text = "Two things to get right at a spawn. WHO OWNS IT: a `worker` owns an outcome and carries it to done — it does the work itself, and delegates and coordinates whatever the job turns out to need, so one worker is the usual answer even where the shape is uncertain; a `researcher` when the question is what to do rather than how; a `reviewer` for a fresh judgment on work already written. A role is guidance about the job, not a permission class — none of them is short of anything it needs. WHAT YOU TYPE: role and model names come from this repo as it stands (`sb roles`, `sb models`), a near miss resolves to the one tier it can only mean, and an unknown or ambiguous name is refused with the near ones listed — take that refusal rather than inventing a name that gets through."
-
-
-# `--worktree new` IS NOT IN THE SPAWN PROMPT (checked 2026-08-23, and again 2026-08-28:
-# `config.protocol` names `sb delegate`, `--name`, `sb waiting` and the roles, and never the
-# flag). `protocol.md`'s own rationale note used to claim the opposite — "the delegate
-# paragraph above keeps `--worktree new` itself", describing a paragraph that was not there
-# — and now says what is true and points at this row by name. The correction row below is
-# delivered on the second shared write-tracked child, before its provider starts, while this
-# row remains the one-time choice reminder for every fork-capable caller.
-#
-# KEYED ON THE COMMAND, not on a count, for the same reason `delegate-to-a-lead` is: "own
-# checkout or mine?" is a question that exists at the moment of spawning and at no other
-# turn, and a standing count would be nagging about children already spawned. `holds =
-# ["fork"]` keeps it off every agent whose `--worktree new` would be refused anyway, and
-# `once` keeps it to the first delegate of an agent's life — the capability does not change,
-# so saying it twice adds nothing. D2's row below is the correction when the default turns
-# out to have been wrong; this is the choice, offered before it is made.
-[[rule]]
-id = "isolation-at-the-spawn"
-command = "delegate"
-holds = ["fork"]
-repeat = "once"
-text = "`--worktree new` gives the child its own worktree and branch instead of your checkout — the choice is yours at the spawn and nowhere else. Take it when children will edit the same files, or when this piece should land as its own reviewable branch; each one comes back with `sb merge <child>` as it finishes. Without it a child shares your checkout and its work is already on your branch."
+text = "Three things to get right at a spawn. WHO: a `worker` owns an outcome and carries it to done, and is the usual answer even where the shape is uncertain; a `researcher` when the question is what to do rather than how; a `reviewer` for a fresh judgment on work already written. `sb roles` and `sb models` list the names this repo has. WHERE: a child shares your checkout unless you pass `--worktree new`, which gives it its own worktree and branch. Take that when children will edit the same files, or when the piece should land as its own reviewable branch, and fold it back with `sb merge <child>`. WHEN: if the task itself is still coming, leave that argument out, and the child waits for your first `sb tell`. Never pass a bare topic as the task: a child reads whatever you pass as the whole of its instruction and starts on it."
 
 
 # PROMOTE, TAUGHT BEFORE THE MOMENT IT IS NEEDED (F2, `broker.Broker.done`). `sb done
@@ -204,33 +183,6 @@ id = "hand-children-up-when-you-step-out"
 when = [{fact = "live_children", op = ">=", value = 1}]
 repeat = "once"
 text = "You have children still working. Finishing normally is fine — they keep running and their summaries reach you. But if you are stepping OUT of the chain rather than integrating them — you spawned somebody to carry the work on and your own part is over — `sb done --preserve-children` hands your live children up to your own parent instead of leaving them under an agent that has finished. They keep their panes, checkouts and work, and your summary is the hand-off note their new parent reads."
-
-
-# THE TASKLESS SPAWN (#145). `sb delegate` takes no task now, and a child spawned without one
-# holds `prompts.toml`'s `spawn.delegate_task` — an instruction to wait — instead of work.
-# The failure it answers: a dispatcher was told "spawn it, you give it more context", had a
-# required task argument and only a topic to put in it, so it passed the topic; the child read
-# `inspect agent plan creation efficiency` as its instruction and started inspecting before
-# any context arrived. Nothing was broken and nothing refused it — the parent had no way to
-# say "not yet", so it said something that looked like a task.
-#
-# KEYED ON THE COMMAND, like `isolation-at-the-spawn` beside it and for the same reason: this
-# is a choice that exists at the moment of spawning and at no other turn. It fires after the
-# spawn rather than before it, which is what a `command` row is — the agents this matters to
-# are the ones that spawn repeatedly, and for them the first delegate is the cheap one to get
-# wrong. `holds = ["spawn"]` keeps it off everything that cannot delegate at all, and `once`
-# keeps it to one telling: what is being said is that omitting the argument is legal, which
-# stays true for the rest of the agent's life.
-#
-# The text names the CASE and not just the flag, because the default is the right one nearly
-# always — a spawn with the whole task in it is what delegation is — and a rule read as
-# "prefer spawning empty" would produce idle children waiting for context nobody owes them.
-[[rule]]
-id = "spawn-idle-when-the-task-is-still-coming"
-command = "delegate"
-holds = ["spawn"]
-repeat = "once"
-text = "`sb delegate` takes the task as an argument, and that is right whenever you have the task. When you do NOT — somebody said they would give this agent its context themselves, or you are spawning ahead of a brief you are still waiting on — omit the argument entirely: `sb delegate --role worker --name <topic> --about \"<the job>\"` spawns the child holding an instruction to wait, and it stays out of STALLED until your first `sb tell` reaches it. Never pass a bare topic label as the task; a child reads whatever you pass as the whole of its instruction and starts on it."
 
 
 # REMOVED: `direct-path-tier-at-the-spawn` (Andrew, 2026-09-10). A `command = "delegate"`,
