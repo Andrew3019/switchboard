@@ -1,22 +1,20 @@
 import { useEffect, useState } from "react";
-import { State, getJSON } from "./api";
-import { AgentPage } from "./Agent";
-import { HerdrBanner } from "./Herdr";
+import { State, getJSON, taskHref } from "./api";
+import { HerdrNote } from "./Herdr";
 import { dropClosedAnswers, useLook, useStored } from "./hooks";
 import { Icon, Logo } from "./marks";
 import { NeedsCard, needs } from "./Needs";
-import { NeedsYou } from "./NeedsYou";
 import { From, NewTask } from "./NewTask";
 import { useOrder } from "./order";
-import { PullPage } from "./Pull";
+import { LoosePull } from "./Pull";
 import { Reader } from "./Reader";
-import { Where, go, useWhere } from "./route";
+import { Where, go, parse, useWhere } from "./route";
 import { Settings } from "./Settings";
-import { Edge, SizesContext, useSizes, useWidth } from "./sizes";
-import { TaskPage } from "./Task";
-import { TasksCard } from "./Tasks";
-import { TerminalPage, TerminalsPage } from "./Terminals";
+import { Edge, OVERLAY, PHONE, SizesContext, useSizes, useWidth } from "./sizes";
+import { Tab, TasksCard } from "./Tasks";
+import { FreeTerminal, OpenRepo, TerminalsView } from "./Terminals";
 import { Popup } from "./Window";
+import { LooseQuestion, Workbench, questionAt } from "./Workbench";
 
 const POLL_MS = 2000;
 
@@ -45,23 +43,6 @@ function useServer() {
   return { state, error };
 }
 
-function Right({ state, where }: { state: State; where: Where }) {
-  const { view, get } = where;
-  const repo = get("repo");
-  if (view === "task") return <TaskPage key={where.hash} repo={repo} id={get("id")} state={state} at={get("at")} />;
-  if (view === "pr") return <PullPage key={where.hash} repo={repo} url={get("url")} state={state} />;
-  if (view === "agent") {
-    return (
-      <AgentPage key={where.hash} repo={repo} name={get("name")} at={/^\d+$/.test(get("at")) ? get("at") : ""}
-        show={get("show") === "terminal" ? "terminal" : null} state={state} />
-    );
-  }
-  if (view === "terminals") return <TerminalsPage state={state} repos={state.repos} filter={null} />;
-  if (view === "terminal") return <TerminalPage key={where.hash} repo={repo} id={get("id")} task={get("task")} state={state} />;
-  if (view === "read") return <Reader repo={repo} path={get("path")} back={get("back")} now={state.now} />;
-  return <NeedsYou state={state} repos={state.repos} />;
-}
-
 /** The task an address is about, as far as the page knows it without asking. */
 function taskAt(state: State | null, { view, get }: Where): From {
   const repo = get("repo");
@@ -71,25 +52,61 @@ function taskAt(state: State | null, { view, get }: Where): From {
   return t ? { repo, task: t.id } : null;
 }
 
+const Nothing = ({ phone }: { phone: boolean }) => (
+  <section className="card quiet">
+    <h3>Nothing is running yet</h3>
+    <p>Type what you want done in the box {phone ? "under New task" : "at the bottom left"}. Its pull requests, timeline and agent will show here.</p>
+  </section>
+);
+
 export function App() {
   const { state, error } = useServer();
-  const where = useWhere();
+  const asked = useWhere();
+  const under = asked.view === "read" ? parse(`#/${asked.get("back")}`) : asked;
   const look = useLook();
   const width = useWidth();
+  const phone = width < PHONE;
   const sizes = useSizes(width);
   const order = useOrder(state?.repos ?? []);
   const [left, setLeft] = useStored("sb:left", true);
+  const [panel, setPanel] = useStored("sb:panel", true);
+  const [over, setOver] = useState(false);
+  const [repoWindow, setRepoWindow] = useState(false);
   const [last, setLast] = useStored<{ hash: string; from: From }>("sb:last", { hash: "", from: null });
-  const at = taskAt(state, where);
-  useEffect(() => {
-    if (at) setLast({ hash: where.hash, from: at });
-  }, [where.hash, at?.repo, at?.task]);
 
-  const rows = state ? needs(state) : [];
-  const focus = where.get("new");
+  const question = questionAt(under.get("at"));
+  const list = (under.view === "needs" || under.view === "activity") && !question;
+  const there = (from: From) => Boolean(from && state?.repos.find((r) => r.id === from.repo)?.tasks.some((t) => t.id === from.task));
+  const first = order.groups.flatMap((g) => g.tasks.map((t) => taskHref(g.repo.id, t.id)))[0];
+  const home = there(last.from) ? last.hash : first ?? "";
+  const loose = under.view === "pr" ? state?.repos.flatMap((r) => r.no_task.map((p) => ({ r, p }))).find((x) => x.p.url.toLowerCase() === under.get("url").toLowerCase()) : undefined;
+  const where = (list || loose) && home ? parse(home) : under;
+  const at = (list || loose) && !home ? null : taskAt(state, where);
+  useEffect(() => {
+    if (!list && !loose && at) setLast({ hash: under.hash, from: at });
+  }, [under.hash, at?.repo, at?.task]);
+
+  const focus = under.get("new");
   useEffect(() => {
     if (focus) setLeft(true);
   }, [focus]);
+  const rows = state ? needs(state) : [];
+  const count = rows.filter((n) => !n.approved).length;
+  const terminals = where.view === "terminals" || (where.view === "terminal" && !where.get("task"));
+  const bench = !terminals;
+  const wide = width > OVERLAY;
+  const shown = wide ? panel : over;
+  const showPanel = (open: boolean) => (wide ? setPanel(open) : setOver(open));
+  const beside = bench && ["task", "pr"].includes(where.view) && !where.get("tab") && !questionAt(where.get("at"));
+
+  const right = () => {
+    if (!state) return null;
+    if (question) return <LooseQuestion key={under.hash} state={state} repo={question.repo} id={question.id} rows={rows} back={home || "#/terminals"} />;
+    if (where.view === "terminals") return <TerminalsView state={state} openRepo={() => setRepoWindow(true)} />;
+    if (terminals) return <FreeTerminal key={where.hash} where={where} />;
+    if (!where.get("repo")) return <Nothing phone={phone} />;
+    return <Workbench state={state} where={where} rows={rows} panel={shown} setPanel={showPanel} back={home || "#/needs"} />;
+  };
   const { needs: high } = sizes.sizes;
   return (
     <SizesContext.Provider value={sizes}>
@@ -97,18 +114,21 @@ export function App() {
         <header className="top">
           <span className="logo"><Logo />switchboard</span>
           <nav className="seg" aria-label="View">
-            <a href={last.hash || "#/needs"} aria-current={where.view.startsWith("terminal") ? undefined : "page"}>Workbench</a>
-            <a href="#/terminals" aria-current={where.view.startsWith("terminal") ? "page" : undefined}>Terminals</a>
+            <a href={home || "#/needs"} aria-current={bench ? "page" : undefined}>Workbench</a>
+            <a href="#/terminals" aria-current={terminals ? "page" : undefined}>Terminals</a>
           </nav>
           <span className="sp" />
-          {error && state && <span className="note-bad" role="status">sb web is not answering</span>}
           {!left && (
             <>
-              <button className="tb" onClick={() => setLeft(true)}>Needs you <span className="cnt">{rows.filter((n) => !n.approved).length}</span></button>
-              <button className="tb" onClick={() => { setLeft(true); go(`#/activity?new=${Date.now()}`); }}>New task</button>
+              <button className="tb" onClick={() => setLeft(true)}>Needs you <span className="cnt">{count}</span></button>
+              <button className="tb" onClick={() => { setLeft(true); setTimeout(() => document.getElementById("new-task")?.focus()); }}>New task</button>
             </>
           )}
+          {state && <HerdrNote state={state} away={Boolean(error)} phone={phone} />}
           <button className="tb" aria-pressed={left} aria-label="Show or hide the left side" title="Left side" onClick={() => setLeft(!left)}><Icon name="left" /></button>
+          {beside
+            ? <button className="tb" aria-pressed={shown} aria-label="Show or hide the agent" title="Agent" onClick={() => showPanel(!shown)}><Icon name="right" /></button>
+            : <span className="hold" />}
           <Popup label={<Icon name="settings" />} title="Settings" at="set">
             {() => <Settings {...look} resetSizes={sizes.reset} />}
           </Popup>
@@ -121,20 +141,25 @@ export function App() {
                 <NeedsCard state={state} rows={rows} hash={where.hash}>
                   <Edge of="needs" side="bottom" label="Height of Needs you" />
                 </NeedsCard>
-                <TasksCard state={state} order={order} at={at} openRepo={() => go("#/terminals")} />
+                <TasksCard state={state} order={order} at={bench ? at : null} tab={keepTab(where)} openRepo={() => setRepoWindow(true)} />
                 <NewTask state={state} from={at ?? last.from} focus={focus} />
                 <Edge of="left" side="right" label="Width of the left side" />
               </div>
             )}
-            <section className="card">
-              <div className="scr old">
-                <HerdrBanner state={state} />
-                <Right state={state} where={where} />
-              </div>
-            </section>
+            {right()}
           </div>
         )}
+        {state && asked.view === "read" && <Reader repo={asked.get("repo")} path={asked.get("path")} back={asked.get("back")} now={state.now} />}
+        {loose && <LoosePull repo={loose.r} url={loose.p.url} title={loose.p.title} onClose={() => go(home || "#/needs")} />}
+        {repoWindow && <OpenRepo onClose={() => setRepoWindow(false)} />}
       </div>
     </SizesContext.Provider>
   );
+}
+
+/** The opened tab goes along to another task, but not a decision. */
+function keepTab(where: Where): Tab | undefined {
+  if (where.view === "agent" || (where.view === "terminal" && where.get("task"))) return "agent";
+  const tab = where.get("tab") as Tab;
+  return tab && tab !== "decision" ? tab : undefined;
 }

@@ -12,14 +12,16 @@ type How = "connecting" | "open" | "elsewhere" | "down" | "gone";
 
 /** One herdr terminal, held only while this tab is showing. `typed` is put in once it is open. */
 export default function Screen({
-  kind, repo, id, agent, typed, onTyped,
+  kind, repo, id, agent, take, typed, onTyped, onLeave,
 }: {
   kind: "agent" | "terminal";
   repo: string;
   id: string;
   agent: boolean;
+  take: boolean;
   typed?: string;
   onTyped?: () => void;
+  onLeave: () => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const use = useRef<() => void>(() => {});

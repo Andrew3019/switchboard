@@ -1,8 +1,9 @@
-import { ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ReactNode, useEffect, useRef, useState } from "react";
 import { Job, RepoState, Request, State, ago, enc, post, safeUrl, taskHref, taskName } from "./api";
 import { useDraft, useStored } from "./hooks";
 import { Icon } from "./marks";
 import { questionHref } from "./Needs";
+import { Grow } from "./parts";
 import { PickTask } from "./PickTask";
 
 type Pending = { id: string; repo: string; text: string; at: number; error?: string; back?: boolean };
@@ -128,11 +129,6 @@ export function NewTask({ state, from, focus }: { state: State; from: From; focu
   useEffect(() => {
     if (focus) box.current?.focus();
   }, [focus]);
-  useLayoutEffect(() => {
-    const el = box.current!;
-    el.style.height = "auto";
-    el.style.height = `${el.scrollHeight + 2}px`;
-  }, [text]);
 
   const newest = state.repos
     .flatMap((r) => r.tasks.map((t) => ({ id: r.id, at: t.created_at })))
@@ -202,20 +198,15 @@ export function NewTask({ state, from, focus }: { state: State; from: From; focu
           ))}
         </div>
       )}
-      <textarea
-        ref={box}
-        rows={2}
+      <Grow
+        id="new-task"
+        box={box}
         value={text}
         aria-label="What do you want done?"
         placeholder="What do you want done?"
         title={hint ? `sb is told you came from ${taskName(hint)}` : undefined}
         onChange={(e) => write(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
-            e.preventDefault();
-            if (text.trim() && !e.repeat) start();
-          }
-        }}
+        send={() => text.trim() && start()}
       />
       <div className="bs">
         <button className={`b${text.trim() ? " p" : ""}`} disabled={!repo} onClick={(e) => (text.trim() || e.detail > 0) && start()}>

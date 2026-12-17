@@ -8,24 +8,23 @@ export function useTitle(title: string) {
   }, [title]);
 }
 
-/** Read `url` now, every `ms`, and when the tab is shown again. The last answer stays after a failure. */
-export function usePoll<T>(url: string, ms: number) {
-  const [data, setData] = useState<T | null>(null);
-  const [error, setError] = useState<HttpError | Error | null>(null);
+/** Read `url` now, every `ms`, and when the tab is shown again. The last answer for `id` stays after a failure. */
+export function usePoll<T>(url: string | null, ms: number, id = url) {
+  const [got, setGot] = useState<{ id: string | null; data: T } | null>(null);
+  const [bad, setBad] = useState<{ id: string | null; error: HttpError | Error } | null>(null);
   const current = useRef(url);
   current.current = url;
-  const load = useCallback(
-    () =>
-      getJSON<T>(url).then(
-        (d) => {
-          if (current.current !== url) return;
-          setData(d);
-          setError(null);
-        },
-        (e) => current.current === url && setError(e),
-      ),
-    [url],
-  );
+  const load = useCallback(async () => {
+    if (!url) return;
+    try {
+      const data = await getJSON<T>(url);
+      if (current.current !== url) return;
+      setGot({ id, data });
+      setBad(null);
+    } catch (e) {
+      if (current.current === url) setBad({ id, error: e as Error });
+    }
+  }, [url, id]);
   useEffect(() => {
     const shown = () => document.visibilityState === "visible" && load();
     load();
@@ -36,7 +35,8 @@ export function usePoll<T>(url: string, ms: number) {
       document.removeEventListener("visibilitychange", shown);
     };
   }, [load, ms]);
-  return { data, error, missing: error instanceof HttpError && error.status === 404, load };
+  const error = bad?.id === id ? bad.error : null;
+  return { data: url && got?.id === id ? got.data : null, error, missing: error instanceof HttpError && error.status === 404, load };
 }
 
 const ANSWER = "sb:answer:";
@@ -68,18 +68,6 @@ export function useStored<T>(key: string, first: T): [T, (next: T | ((was: T) =>
 
 /** Does this only work when it is typed in the agent's terminal? */
 export const isCommand = (text: string) => /^\s*(\/[a-z][\w:-]*(\s|$)|!)/.test(text);
-
-const typedKey = (repo: string, name: string) => `sb:typed:${repo}:${name}`;
-
-/** Leave text for the agent's page to type into its terminal. */
-export const leaveTyped = (repo: string, name: string, text: string) =>
-  sessionStorage.setItem(typedKey(repo, name), text);
-
-export function takeTyped(repo: string, name: string): string {
-  const text = sessionStorage.getItem(typedKey(repo, name)) || "";
-  sessionStorage.removeItem(typedKey(repo, name));
-  return text;
-}
 
 /** Forget the half-written answers to questions that have closed. */
 export function dropClosedAnswers(repos: RepoState[]) {

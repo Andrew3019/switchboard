@@ -334,17 +334,15 @@ export function taskName(t: { id: string; title: string | null }): string {
 
 export function ago(now: number, then: number | null | undefined): string {
   if (!then) return "never";
-  return `${span(now - then)} ago`;
+  return now - then < 60 ? "just now" : `${span(now - then)} ago`;
 }
 
 export function span(sec: number): string {
-  const s = Math.max(0, Math.floor(sec));
-  if (s < 60) return `${s}s`;
-  const m = Math.floor(s / 60);
+  const m = Math.floor(Math.max(0, sec) / 60);
+  if (!m) return "now";
   if (m < 60) return `${m} min`;
   const h = Math.floor(m / 60);
-  if (h < 48) return m % 60 ? `${h} h ${m % 60} min` : `${h} h`;
-  return `${Math.floor(h / 24)} days`;
+  return h < 48 ? `${h} h` : `${Math.floor(h / 24)} days`;
 }
 
 export function safeUrl(target: string): string | null {

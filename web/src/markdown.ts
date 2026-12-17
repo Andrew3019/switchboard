@@ -28,7 +28,9 @@ export function render(text: string): Document {
     FORBID_TAGS: ["style", "form", "input", "button", "textarea", "select"],
     FORBID_ATTR: ["style", "class", "id"],
   });
-  return new DOMParser().parseFromString(clean, "text/html");
+  const doc = new DOMParser().parseFromString(clean, "text/html");
+  doc.querySelectorAll("li").forEach((li) => /^\s*[\u2610\u2611]/.test(li.textContent || "") && li.classList.add("box"));
+  return doc;
 }
 
 /** Markdown from GitHub: pictures become links to `source`, and links that only work there go. */
@@ -55,3 +57,9 @@ export function openBoxes(text: string): string[] {
 }
 
 export const hasBoxes = (text: string) => /^\s*(?:[-*+]|\d+[.)])\s+\[[ xX]\]\s/m.test(text);
+
+/** What a comment says under one of its `##` headings. */
+export function section(text: string, heading: string): string {
+  const all = text.split(/^##\s+/m);
+  return all.find((s) => s.toLowerCase().startsWith(heading.toLowerCase()))?.slice(heading.length).trim() ?? "";
+}

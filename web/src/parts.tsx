@@ -1,85 +1,91 @@
-import { Entry, Link as QLink, PRName, Stage, ago, enc, pullHref, safeUrl, taskHref, taskName } from "./api";
-
-export const ACTIVITY = {
-  "needs you": { text: "Needs you", color: "var(--amber)" },
-  working: { text: "Working", color: "var(--green)" },
-  stuck: { text: "Stuck", color: "var(--red)" },
-  idle: { text: "Idle", color: "var(--grey)" },
-  finished: { text: "Finished", color: "var(--grey)" },
-};
-
-export function ActivityPill({ activity, asking }: { activity: keyof typeof ACTIVITY; asking: number }) {
-  if (activity === "needs you") return <span className="pill amber">Needs you {asking}</span>;
-  return <span className="pill" style={{ color: ACTIVITY[activity].color }}>{ACTIVITY[activity].text}</span>;
-}
-
-export function StageTag({ stage }: { stage: Stage | null | undefined }) {
-  return stage ? <span className={`stage ${stage.toLowerCase().replace(" ", "-")}`}>{stage}</span> : null;
-}
+import { TextareaHTMLAttributes, RefObject, useLayoutEffect, useRef } from "react";
+import { Entry, Link as QLink, PRName, TaskPR, ago, enc, safeUrl } from "./api";
+import { Icon } from "./marks";
 
 export const setWhen = (now: number, at: number | null | undefined, assumed: boolean | undefined) =>
-  assumed ? "stage assumed" : at ? `set ${ago(now, at)}` : null;
+  at && !assumed ? `set ${ago(now, at)}` : null;
 
 export const entryText = (x: Entry) =>
   `${x.kind === "question" ? "Asked you: " : x.kind === "asked" ? "You asked: " : ""}${x.text || "Stage changed"}`;
 
 export const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max).trimEnd()}...` : text);
 
+export const pullName = (p: PRName) => p.title || `Pull request ${p.number}`;
+
 /** `at` is any time the agent was alive: names are used again. `task` saves the page from looking it up. */
-export const agentHref = (repo: string, name: string, at?: number | null, show?: "terminal", task?: string) =>
-  `#/agent?repo=${enc(repo)}&name=${enc(name)}${at ? `&at=${at}` : ""}${show ? `&show=${show}` : ""}${task ? `&task=${enc(task)}` : ""}`;
+export const agentHref = (repo: string, name: string, at?: number | null, show?: "terminal", task?: string, pr?: string | null) =>
+  `#/agent?repo=${enc(repo)}&name=${enc(name)}${at ? `&at=${at}` : ""}${show ? `&show=${show}` : ""}${task ? `&task=${enc(task)}` : ""}${pr ? `&pr=${enc(pr)}` : ""}`;
 
-export function AgentLink({ repo, name, at }: { repo: string; name: string; at?: number | null }) {
-  return <a href={agentHref(repo, name, at)} className="mono">{name}</a>;
+export const terminalHref = (t: { id: string; repo: string | null }, task?: string, pr?: string | null) =>
+  `#/terminal?repo=${enc(t.repo || "")}&id=${enc(t.id)}${task ? `&task=${enc(task)}` : ""}${pr ? `&pr=${enc(pr)}` : ""}`;
+
+export function AgentLink({ repo, name, at, task }: { repo: string; name: string; at?: number | null; task?: string }) {
+  return <a href={agentHref(repo, name, at, undefined, task)} className="m lnk">{name}</a>;
 }
 
-export function TaskLink({ repo, task }: { repo: string; task: { id: string; title: string | null } }) {
-  return <a href={taskHref(repo, task.id)} className="strong">{taskName(task)}</a>;
-}
-
-export function PullLink({ repo, pr }: { repo: string; pr: PRName }) {
-  return (
-    <span className="wrap">
-      <a href={pullHref(repo, pr.url)} className="strong">{pr.title || `Pull request ${pr.number}`}</a>{" "}
-      <a href={safeUrl(pr.url) || "#"} target="_blank" rel="noopener noreferrer" className="small">GitHub</a>
-    </span>
-  );
-}
+export const Outside = ({ href, className, label, children }: {
+  href: string; className?: string; label?: string; children?: React.ReactNode;
+}) => (
+  <a href={safeUrl(href) || "#"} target="_blank" rel="noopener noreferrer" className={className} aria-label={label}>
+    {children}<Icon name="out" />
+  </a>
+);
 
 export function NotThere({ what }: { what: string }) {
   return (
-    <main className="empty">
-      <h2>{what}</h2>
-      <a href="#/activity">Go to Activity</a>
-    </main>
+    <section className="card quiet">
+      <h3>{what}</h3>
+      <p>Pick a task on the left.</p>
+    </section>
   );
 }
 
-export function readerHref(repo: string, path: string, back: string): string {
-  return `#/read?repo=${enc(repo)}&path=${enc(path)}&back=${enc(back)}`;
-}
+export const readerHref = (repo: string, path: string, back: string) =>
+  `#/read?repo=${enc(repo)}&path=${enc(path)}&back=${enc(back)}`;
 
-export function LinkItem({ link, repo, back }: { link: QLink; repo: string; back: string }) {
+/** A link from an agent, opened where it can be read. `back` is the address under the window. */
+export function LinkItem({ link, repo, back, className }: { link: QLink; repo: string; back: string; className?: string }) {
   if (link.kind === "file") {
     const short = link.target.split("/").slice(-2).join("/");
     if (!link.target.toLowerCase().endsWith(".md")) {
-      return (
-        <span>
-          {link.title} <span className="mono small wrap">{link.target}</span>
-        </span>
-      );
+      return <span className="wrap">{link.title} <span className="m">{link.target}</span></span>;
     }
-    return (
-      <a href={readerHref(repo, link.target, back)} className="file-link">
-        {link.title || short} {link.title && <span className="mono small muted">{short}</span>}
-      </a>
-    );
+    return <a href={readerHref(repo, link.target, back)} className={className} title={link.target}>{link.title || short}</a>;
   }
-  const href = safeUrl(link.target);
-  if (!href) return <span className="mono small">{link.target}</span>;
+  return safeUrl(link.target)
+    ? <Outside href={link.target} className={className}>{link.title || link.target} </Outside>
+    : <span className="m wrap">{link.target}</span>;
+}
+
+/** A text box that grows with what is typed, up to eight lines. Command or Control and Enter sends. */
+export function Grow({ box, send, ...rest }: TextareaHTMLAttributes<HTMLTextAreaElement> & { box?: RefObject<HTMLTextAreaElement>; send?: () => void }) {
+  const own = useRef<HTMLTextAreaElement>(null);
+  const ref = box ?? own;
+  useLayoutEffect(() => {
+    const el = ref.current!;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight + 2}px`;
+  }, [rest.value]);
   return (
-    <a href={href} target="_blank" rel="noopener noreferrer">
-      {link.title || href}
-    </a>
+    <textarea
+      ref={ref}
+      rows={2}
+      className="grow"
+      {...rest}
+      onKeyDown={(e) => {
+        if (!send || e.key !== "Enter" || !(e.metaKey || e.ctrlKey)) return;
+        e.preventDefault();
+        if (!e.repeat) send();
+      }}
+    />
   );
 }
+
+const ORDER = ["Clarifying", "Investigating", "Building", "In review", "Merge ready", "Done"];
+
+/** Furthest behind first, then merged and closed ones. */
+export function inOrder(prs: TaskPR[]): TaskPR[] {
+  const rank = (p: TaskPR) => (p.state !== "open" ? 10 : p.stage ? ORDER.indexOf(p.stage) : 9);
+  return [...prs].sort((a, b) => rank(a) - rank(b) || (b.ended_at ?? 0) - (a.ended_at ?? 0));
+}
+
