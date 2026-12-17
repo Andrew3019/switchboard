@@ -2451,10 +2451,10 @@ def _dispatch(args, b: Broker, db, h: Herdr) -> int:
         if not msgs:
             _emit(args, "(no new messages)", {"messages": []})
             return 0
-        full = getattr(args, "full", False)
         lines = []
         payload = []
         for m in msgs:
+            full = getattr(args, "full", False) or m["kind"] == "request"
             item = dict(m)
             if not full and isinstance(item.get("body"), str):
                 item["body"] = status_mod.clip(item["body"], 240)
