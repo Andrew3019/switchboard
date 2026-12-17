@@ -102,7 +102,7 @@ class RolesTest(unittest.TestCase):
                 self.assertIn(phrase, p)
 
     def test_the_protocol_states_the_default_shape_of_shipping_work(self):
-        """DESIGN-TRUTH: "Pushing and PR landing follow the change record's authority", and it goes to
+        """DESIGN-TRUTH: "The task owner pushes and opens the PR, and only the merge is gated", and it goes to
         every role rather than to orchestrators alone — so it is asserted on the protocol,
         which is the only text all five share."""
         p = config.protocol(self.repo)
@@ -554,7 +554,7 @@ class RolesTest(unittest.TestCase):
 
     def test_no_shipped_prompt_tells_a_task_owner_to_delegate_by_default(self):
         """2026-08-27, and the largest of the workflow-repair prompt changes. DESIGN-TRUTH:
-        "A lead owns the requested outcome and may perform every ordinary part of it. It may
+        "A task owner owns the requested outcome and may perform every ordinary part of it. It may
         investigate, read and edit the codebase, design, implement, verify, integrate,
         communicate with Andrew and land the work within its authority."
 
