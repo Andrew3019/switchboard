@@ -1,11 +1,13 @@
 """Approving a merge: only for the commit GitHub has, only by a person, closing only what was named."""
 
+import contextlib
+import io
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from switchboard import broker, cli, pulls, stages, store, tasks
+from switchboard import broker, cli, pr_comment, pulls, stages, store, tasks
 
 URL = "https://github.com/o/r/pull/1"
 OLD, NEW = "a" * 40, "b" * 40
@@ -85,6 +87,14 @@ class ApproveTest(unittest.TestCase):
         self.assertEqual(store.get_question(self.db, both)["state"], "open")
         pulls.approve(self.b, URL, head=OLD)
         self.assertEqual(store.get_question(self.db, both)["state"], "resolved")
+
+    def test_linking_tells_an_agent_how_to_write_the_comment(self):
+        args = cli.build_parser().parse_args(["task", "link", URL])
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            cli._task(args, self.b, self.db, None, "lead")
+        for heading in pr_comment.HEADINGS:
+            self.assertIn(f"`## {heading}`", out.getvalue())
 
     def test_an_agent_is_refused(self):
         args = cli.build_parser().parse_args(["task", "approve", URL, "--head", OLD])

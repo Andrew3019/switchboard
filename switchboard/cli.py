@@ -1521,7 +1521,9 @@ def _task(args, b: Broker, db, h, me: str) -> int:
         _emit(args, f"linked {r['target']} to task {r['task']}"
                     + (f" (GitHub was not checked: {r['error']})" if r["error"] else "")
                     + (f"\nstage: {r['stage']}" if r.get("stage") else "")
-                    + "".join(f"\n{note}" for note in late), r)
+                    + "".join(f"\n{note}" for note in late)
+                    + (f"\n{b._say('request.comment_format', url=r['target'])}"
+                       if r.get("stage") and me != HUMAN else ""), r)
     elif verb == "comment":
         try:
             text = Path(args.body_file).expanduser().read_text()
@@ -2570,10 +2572,13 @@ def _dispatch(args, b: Broker, db, h: Herdr) -> int:
             return 2
         found = presets_mod.available(b.repo)
         every, per_role = presets_mod.bindings(b.repo)
+        without_all = config.preset_exceptions(b.repo)
         lines = []
         for n in found:
             using = [r for r, ps in per_role.items() if n in ps]
-            tag = " [every agent]" if n in every else (f" [{', '.join(using)}]" if using else "")
+            without = ", ".join(r for r, ps in without_all.items() if n in ps)
+            tag = (f" [every agent{f' but {without}' if without else ''}]" if n in every
+                   else f" [{', '.join(using)}]" if using else "")
             lines.append(f"  {n:16}{tag}")
         _emit(args, "\n".join(lines) or f"(none — add {_preset_dir_help()}<name>.md)",
               {"presets": sorted(found), "all": list(every),
