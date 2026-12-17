@@ -164,7 +164,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     def staged(to: argparse.ArgumentParser, why: str) -> None:
         to.add_argument("--stage", metavar="STAGE",
-                        help=f"{', '.join(stages.STAGES)}. {why}")
+                        help=f"{', '.join(stages.NAMED)}. {why}")
         to.add_argument("--pr", action=_Gone, help=argparse.SUPPRESS,
                         const="a stage goes on the branch you are on, so leave --pr out. To ask "
                               "about merging a pull request, link it: --stage \"Merge ready\" "
