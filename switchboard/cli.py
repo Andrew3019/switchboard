@@ -2184,7 +2184,8 @@ def _no_reply(m) -> bool:
 
 def _new(args, b: Broker, me: str) -> int:
     who = _agent_caller(me)
-    retry = args.go_on and who and newtask.started_by(b.db, args.request) == me
+    asker = me if me != HUMAN else "an agent"
+    retry = args.go_on and who and newtask.started_by(b.db, args.request) == asker
     if who and not args.asked and not retry:
         print(f"sb: nothing was started; {who}, and an agent starts a task only when a person "
               f"tells it to.\n"
@@ -2219,8 +2220,7 @@ def _new(args, b: Broker, me: str) -> int:
             raise ValueError(f"no such request: {args.request}")
     else:
         request.start(text or "", before=args.before, hint=args.hint, origin=args.origin,
-                      only=args.only, answered=args.answered, by=args.asked and (
-                          me if me != HUMAN else "an agent"),
+                      only=args.only, answered=args.answered, by=args.asked and asker,
                       said=args.asked, title=args.title)
     x = request.readout()
     if x is None:

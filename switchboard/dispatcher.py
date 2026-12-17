@@ -156,7 +156,7 @@ def look_back(db: sqlite3.Connection, words: str, running: set) -> dict[str, str
             (k for s, k in reversed(spawns.get(e["agent"], [])) if s <= e["id"]), None)
         if key not in said:
             continue
-        text = p.get("text") if e["kind"] == stages.YOU_ASKED \
+        text = p.get("job") or p.get("text") if e["kind"] == stages.YOU_ASKED \
             else p.get("task") if e["kind"] == "delegate" else tasks.report_text(e["payload"])
         said[key].append(text or "")
         at[key] = max(at[key], e["created_at"])

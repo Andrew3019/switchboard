@@ -214,8 +214,7 @@ def describe(db: sqlite3.Connection, rid: str, here: str) -> Optional[dict]:
         return None
     d, q = now["decided"] or {"jobs": [], "not_work": ""}, now["question"]
     asking = q is not None and q["state"] == store.Q_OPEN
-    out = {"id": rid, "at": now["asked"]["at"], "text": now["asked"].get("said")
-           or now["asked"]["text"], "state": "done",
+    out = {"id": rid, "at": now["asked"]["at"], "text": now["asked"]["text"], "state": "done",
            "note": None, "can": [], "jobs": [],
            "question": {"id": q["id"], "body": q["body"]} if asking else None}
     if asking:
@@ -534,7 +533,8 @@ class Request:
                 line += " " + self._pick_up(task, after)
         arrived: Optional[bool] = True
         asked = read(self.db, self.id)["asked"]
-        typed = {"text": asked["said"], "by": asked["by"]} if asked.get("by") else {"text": text}
+        typed = {"text": asked["said"], "by": asked["by"], "job": asked["text"]} \
+            if asked.get("by") else {"text": text}
         try:
             self.b.delegate(
                 line, role=job["role"] or WORKER, name=name, model=job["model"] or None, me=HUMAN,
