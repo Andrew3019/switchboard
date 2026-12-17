@@ -138,7 +138,10 @@ export function NewTask({ state, from, focus }: { state: State; from: From; focu
   const hint = base && base.repo === repo ? state.repos.find((r) => r.id === repo)?.tasks.find((t) => t.id === base.task) : undefined;
 
   const saved = new Set(state.repos.flatMap((r) => r.requests.map((x) => x.id)));
-  const waiting = pending.filter((p) => !saved.has(p.id));
+  const latest = state.repos
+    .flatMap((repo) => repo.requests.map((x) => ({ x, repo })))
+    .sort((a, b) => b.x.at - a.x.at)[0];
+  const waiting = pending.filter((p) => !saved.has(p.id) && !(p.back && latest && latest.x.at > p.at));
   const failed = (p: Pending) => Boolean(p.error) || now > p.at + NOT_STARTED;
   useEffect(() => {
     const back = waiting.find((p) => failed(p) && !p.back);
@@ -163,39 +166,43 @@ export function NewTask({ state, from, focus }: { state: State; from: From; focu
     if (!r.ok) setPending((all) => all.map((x) => (x.id === p.id ? { ...x, error: r.error || "no answer" } : x)));
   }
 
-  const shown = state.repos
-    .flatMap((repo) => repo.requests.map((x) => ({ x, repo })))
-    .filter(({ x }) => x.question || !dismissed.includes(x.id))
-    .sort((a, b) => b.x.at - a.x.at);
+  const unsaved = waiting.find((p) => !latest || p.at >= latest.x.at);
+  const shown = !unsaved && latest && (latest.x.question || !dismissed.includes(latest.x.id)) ? latest : undefined;
+  const dismiss = () => latest && setDismissed((all) => [latest.x.id, ...all].slice(0, 200));
   return (
     <section className="card nt" aria-label="New task">
-      {(waiting.length > 0 || shown.length > 0) && (
+      {(unsaved || shown) && (
         <div className="jobs scr" role="status">
-          {waiting.map((p) => (
-            <div key={p.id} className="job">
-              <span className={failed(p) ? "" : "q"}>
-                {failed(p) ? <><b className="bad">Did not start in {p.repo}.</b> {p.error}</> : `Starting in ${p.repo}`}
+          {unsaved && (
+            <div className="job">
+              <span className={failed(unsaved) ? "" : "q"}>
+                {failed(unsaved) ? <><b className="bad">Did not start in {unsaved.repo}.</b> {unsaved.error}</> : `Starting in ${unsaved.repo}`}
               </span>
-              {p.text && <span className="q typed">You typed: {p.text}</span>}
-              {failed(p) && (
+              {unsaved.text && <span className="q typed">You typed: {unsaved.text}</span>}
+              {failed(unsaved) && (
                 <span className="jb">
-                  {p.text && text !== p.text && <CopyText text={p.text} />}
-                  <Hide onClick={() => setPending((all) => all.filter((x) => x.id !== p.id))} />
+                  {unsaved.text && text !== unsaved.text && <CopyText text={unsaved.text} />}
+                  <Hide
+                    onClick={() => {
+                      setPending((all) => all.filter((x) => x.at > unsaved.at));
+                      dismiss();
+                    }}
+                  />
                 </span>
               )}
             </div>
-          ))}
-          {shown.map(({ x, repo }) => (
+          )}
+          {shown && (
             <RequestLines
-              key={x.id}
-              x={x}
-              repo={repo}
+              key={shown.x.id}
+              x={shown.x}
+              repo={shown.repo}
               now={now}
               draft={text}
-              giveBack={(t) => !localStorage.getItem("sb:new") && write(t, { repo: repo.id, task: "" })}
-              onDismiss={() => setDismissed((all) => [x.id, ...all].slice(0, 200))}
+              giveBack={(t) => !localStorage.getItem("sb:new") && write(t, { repo: shown.repo.id, task: "" })}
+              onDismiss={dismiss}
             />
-          ))}
+          )}
         </div>
       )}
       <Grow
