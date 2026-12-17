@@ -25,7 +25,6 @@ if TYPE_CHECKING:
 PRICES_URL = ("https://raw.githubusercontent.com/BerriAI/litellm/main/"
               "model_prices_and_context_window.json")
 PRICES_EVERY = 24 * 3600
-PRICES_RETRY = 3600
 RECENT = 5 * 3600
 CLAUDE_LINES = (b'"usage"', b'"turn_duration"')
 CODEX_LINES = tuple(f'"{k}"'.encode() for k in (
@@ -103,22 +102,26 @@ def _price_table(said: dict) -> dict[str, dict[str, float]]:
 
 
 class Prices:
-    """The public price list, fetched in the background at most once a day and kept on disk."""
+    """The public price list on disk, fetched in the background at most once a day.
+
+    The file's time is the last attempt, also a failed one, so a restart does not ask again.
+    """
 
     def __init__(self, path: Path):
         self.path = path
-        self.tried = 0.0
+        self.loaded: Optional[int] = None
         self.table: dict[str, dict[str, float]] = {}
-        try:
-            self.table = json.loads(path.read_text())
-            self.fetched = path.stat().st_mtime
-        except (OSError, ValueError):
-            self.fetched = 0.0
 
     def refresh(self) -> None:
-        now = time.time()
-        if now - self.fetched >= PRICES_EVERY and now - self.tried >= PRICES_RETRY:
-            self.tried = now
+        if not self.path.exists():
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self.path.write_text("{}")
+            os.utime(self.path, (0, 0))
+        stat = self.path.stat()
+        if stat.st_mtime_ns != self.loaded:
+            self.table, self.loaded = json.loads(self.path.read_text()), stat.st_mtime_ns
+        if time.time() - stat.st_mtime >= PRICES_EVERY:
+            os.utime(self.path)
             threading.Thread(target=self._fetch, daemon=True).start()
 
     def _fetch(self) -> None:
@@ -127,8 +130,6 @@ class Prices:
                 table = _price_table(json.load(r))
         except (OSError, ValueError, http.client.HTTPException):
             return
-        self.table, self.fetched = table, time.time()
-        self.path.parent.mkdir(parents=True, exist_ok=True)
         part = self.path.with_suffix(f".{os.getpid()}")
         part.write_text(json.dumps(table))
         part.replace(self.path)
@@ -269,9 +270,9 @@ class Usage:
         `tool`, `context` and `recent` are None for an agent with no saved conversation. A day
         has `tokens`, `seconds`, `cost` and `missing`, the models that have no list price.
         """
-        self.prices.refresh()
         homes = repo.db_path.parent / codex.HOMES_DIRNAME
         with self.lock:
+            self.prices.refresh()
             return {(a["name"], a["created_at"]): self._agent(homes, a) for a in agents}
 
     def _log(self, kind: type[_Log], path: Path) -> Optional[_Log]:

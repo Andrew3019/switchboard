@@ -108,7 +108,8 @@ def test_list_price_of_one_answer(call, dollars):
     assert list_price(call, PRICES[call.model]) == (dollars and pytest.approx(dollars))
 
 
-def test_the_price_list_is_fetched_once_a_day_and_the_old_copy_is_kept_offline(place, monkeypatch):
+def test_the_price_list_is_asked_for_once_a_day_also_offline_and_after_a_restart(
+        place, monkeypatch):
     tried = []
 
     def offline(*a, **k):
@@ -118,11 +119,15 @@ def test_the_price_list_is_fetched_once_a_day_and_the_old_copy_is_kept_offline(p
     monkeypatch.setattr(work_usage.urllib.request, "urlopen", offline)
     monkeypatch.setattr(work_usage.threading, "Thread",
                         lambda target, daemon: SimpleNamespace(start=target))
-    usage = Usage(place.prices)
-    usage.prices.refresh()
+    Usage(place.prices).read(place.repo, [])
     assert not tried
     os.utime(place.prices, (1, 1))
-    usage = Usage(place.prices)
-    usage.prices.refresh()
-    usage.prices.refresh()
+    for _ in range(2):
+        usage = Usage(place.prices)
+        usage.read(place.repo, [])
+        usage.read(place.repo, [])
     assert len(tried) == 1 and usage.prices.table == PRICES
+    new = place.prices.with_name("none.json")
+    for _ in range(2):
+        Usage(new).read(place.repo, [])
+    assert len(tried) == 2
