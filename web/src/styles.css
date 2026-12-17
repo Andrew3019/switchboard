@@ -354,10 +354,11 @@ select option { background: var(--pane); color: var(--ink); }
 .screen { display: flex; flex-direction: column; flex: 1; min-height: 0; background: var(--tbg); color: var(--tink); position: relative; }
 .screen:focus-within { box-shadow: inset 0 0 0 2px var(--tok); }
 .screen-scroll { flex: 1; min-height: 0; margin: 3px; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--tdim) transparent; }
-.screen-box { height: 100%; padding: 8px 10px; }
+.screen-box { height: 100%; }
+.screen-box .xterm { padding: 8px 10px; }
 .screen-box.off { opacity: 0.55; }
 .screen-say { display: flex; align-items: center; gap: 10px; padding: 7px 14px; font-size: 12.5px; background: var(--tsel); flex: none; }
-.screen .tleave { color: var(--tdim); font-size: 12px; padding: 5px 14px 7px; display: flex; gap: 7px; align-items: center; flex: none; min-height: 30px; }
+.screen .tleave { color: var(--tdim); font-size: 12px; padding: 5px 14px 7px; display: flex; gap: 7px; align-items: center; flex: none; height: 32px; }
 .tleave kbd { background: none; border-color: var(--tdim); color: var(--tink); }
 .screen .b { background: none; border-color: var(--tdim); height: 26px; }
 .screen .b:hover { background: var(--tsel); }

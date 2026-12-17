@@ -113,7 +113,7 @@ export default function Screen({
           open = true;
           term.reset();
           setHow("open");
-          if (!held) return term.write(new Uint8Array(e.data));
+          if (!held) return term.write(new Uint8Array(e.data), () => el.parentElement?.scrollTo({ top: el.parentElement.scrollHeight }));
           if (!isAgent.current) term.write("\x1b[?1h");
           if (term.cols !== cols || term.rows !== rows) resize(term);
           if (toType.current) {
