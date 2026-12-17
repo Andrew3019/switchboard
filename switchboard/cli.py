@@ -1672,6 +1672,8 @@ def _task(args, b: Broker, db, h, me: str) -> int:
         lines += [f"  fail on {n}: {why}" for n, why in r["refused"]]
         lines += [f"  withdraw {q['asker']}'s question {q['id']}: {q['body']}"
                   for q in r["questions"]]
+        lines += [f"  remove {w['worktree']}, keeping its branch {w['branch']}"
+                  for w in r["removed"]]
         lines += [f"  leave {w['worktree']} with {w['uncommitted']} uncommitted change(s) "
                   f"and {w['unpushed']} unpushed commit(s)" for w in r["work"]]
         lines += [f"  leave this pull request open: {p['title'] or p['url']}"

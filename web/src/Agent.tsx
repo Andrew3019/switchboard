@@ -59,7 +59,7 @@ function CloseAgent({ url, name, onDone }: { url: string; name: string; onDone: 
                 <>
                   <li className="warn-text">
                     Its worktree goes too, so it cannot be brought back afterwards.
-                    {p.branch && <> Its work stays on the branch <span className="mono">{p.branch}</span>.</>}
+                    {p.branch && <> Commits that are not merged stay on the branch <span className="mono">{p.branch}</span>.</>}
                   </li>
                   <li>{p.codex ? "Its conversation goes too, because Codex keeps it with the worktree." : "Its conversation can still be read."}</li>
                   {p.terminals.length > 0 && <li>Closes {plural(p.terminals.length, "idle terminal")}: {p.terminals.join(", ")}.</li>}
@@ -194,7 +194,7 @@ export function AgentPage({ repo, name, at, show, state }: {
                 const r = await post(`${url}/restore`);
                 setBusy(false);
                 setMsg(r.ok ? { ok: true, text: "It is back." } : {
-                  ok: false, text: `${r.error || "It did not come back."}${a.branch ? ` Its work is on the branch ${a.branch}.` : ""}`,
+                  ok: false, text: `${r.error || "It did not come back."}${a.branch_left ? ` Its work is on the branch ${a.branch}.` : ""}`,
                 });
                 load();
               }}
@@ -239,7 +239,9 @@ export function AgentPage({ repo, name, at, show, state }: {
         {!live && !a.can_return && (
           <div className="small muted">
             {a.worktree_gone ? "Its worktree is gone, so it cannot be brought back." : "It cannot be brought back."}
-            {a.branch && <> Its work is on the branch <span className="mono">{a.branch}</span>.</>}
+            {a.branch && (a.branch_left
+              ? <> Its work is on the branch <span className="mono">{a.branch}</span>.</>
+              : <> Its branch <span className="mono">{a.branch}</span> is gone too.</>)}
           </div>
         )}
         {!live && a.can_return && <div className="small muted">Bring it back to send a message.</div>}

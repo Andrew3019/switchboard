@@ -10,7 +10,6 @@ import os
 import re
 import shlex
 import sqlite3
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterable, Optional
@@ -123,9 +122,8 @@ def listing(h: Herdr, repos: list[Known]) -> list[dict]:
     The empty shell an agent left behind is not a terminal of anybody's.
     """
     found = place(h.pane_list(), h.checkouts(), repos)
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        for t, running in zip(found, pool.map(lambda t: _running(h, t["pane"]), found)):
-            t["running"] = running
+    for t in found:
+        t["running"] = _running(h, t["pane"])
     return [t for t in found if BOARD not in (t["running"] or "")
             and (t["running"] or not t["left_by_agent"])]
 

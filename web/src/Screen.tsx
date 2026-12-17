@@ -67,7 +67,8 @@ export default function Screen({
 
     function connect(take: boolean) {
       clearTimeout(retry);
-      const at = `cols=${term.cols}&rows=${term.rows}${take ? "&take=1" : ""}`;
+      const { cols, rows } = term;
+      const at = `cols=${cols}&rows=${rows}${take ? "&take=1" : ""}`;
       const mine = new WebSocket(`ws://${window.location.host}/api/screen/${kind}/${enc(repo || "-")}/${enc(id)}?${at}`);
       ws = mine;
       mine.binaryType = "arraybuffer";
@@ -87,6 +88,7 @@ export default function Screen({
           if (!isAgent.current) term.write("\x1b[?1h");
           setHow("open");
           setDropped(false);
+          if (term.cols !== cols || term.rows !== rows) send({ type: "resize", cols: term.cols, rows: term.rows });
           if (toType.current) {
             const text = toType.current;
             send(text.includes("\n") ? { type: "paste", text } : { type: "input", text });
@@ -152,7 +154,7 @@ export default function Screen({
       if (!lines || !open) return false;
       wheel -= lines * WHEEL_PIXELS;
       if (!isAgent.current) {
-        send({ type: "scroll", direction: lines < 0 ? "up" : "down", lines: Math.abs(lines) });
+        for (let i = 0; i < Math.abs(lines); i++) send({ type: "scroll", direction: lines < 0 ? "up" : "down", lines: 1 });
         return false;
       }
       const r = screen.getBoundingClientRect();

@@ -461,9 +461,18 @@ class Herdr:
             return None
 
     def start_server(self, env: Mapping[str, str]) -> None:
-        """Start herdr in the background with no window. It outlives this process."""
+        """Start herdr in the background with no window. It outlives this process.
+
+        A socket path alone would give a named session's server the default session's saved
+        spaces, and it would save over them.
+        """
+        env = {k: v for k, v in env.items() if k not in PANE_ENV}
+        session = Path(env.get("HERDR_SOCKET_PATH", "")).parent
+        if session.parent.name == "sessions":
+            env["HERDR_SESSION"] = session.name
+            del env["HERDR_SOCKET_PATH"]
         subprocess.Popen([self.binary, "server"], cwd=str(Path.home()), start_new_session=True,
-                         env={k: v for k, v in env.items() if k not in PANE_ENV},
+                         env=env,
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL)
 

@@ -15,13 +15,14 @@ from typing import Any, Iterator, Optional
 
 from . import codex
 from .broker import RING_COVERED, RING_OPEN
-from .output import _record_time, _text_of
+from .output import _record_time, _text_of, as_sent, same_words
 
 BLOCK = 512 * 1024
 TEXT_MAX = 20_000
 FROM = re.compile(r"\[sb: from ([\w-]+)[^\]\n]*\]\s*")
 TAGGED = re.compile(r"\s*<(task-notification|command-name|command-message|local-command-stdout|"
                     r"local-command-stderr|bash-input|bash-stdout|bash-stderr)>")
+COMMAND = {k: re.compile(rf"<command-{k}>(.*?)</command-{k}>", re.S) for k in ("name", "args")}
 TAGS = re.compile(r"</?[a-z-]+>")
 NOTES = {"task-notification": "A background task reported", "bash-input": "Command typed",
          "command-name": "Command typed", "command-message": "Command typed"}
@@ -48,7 +49,7 @@ class Mail:
                 ring, ids = by_id.get(p["ring"]), p["ids"]
             else:
                 ring = by_id[e["id"]] = {"at": e["created_at"], "ids": []}
-                self.rings.setdefault(p["text"].strip(), []).append(ring)
+                self.rings.setdefault(same_words(p["text"]), []).append(ring)
                 ids = [*p["inline_ids"], *p["notice_ids"]]
             if ring:
                 ring["ids"] += [i for i in ids if i not in seen]
@@ -58,7 +59,7 @@ class Mail:
 
     def sent(self, text: str, at: Optional[float]) -> Optional[list[sqlite3.Row]]:
         """The messages this text carried, or None when no ring of ours sent it."""
-        rings = self.rings.get(text.strip())
+        rings = self.rings.get(same_words(text))
         if not rings:
             return None
         ring = next((r for r in reversed(rings) if at is None or r["at"] <= at + 5), rings[0])
@@ -72,6 +73,7 @@ def _cut(text: str) -> str:
 
 def _put_to_agent(text: str, at: Optional[float], mail: Mail) -> Iterator[dict]:
     """Entries for text that went into the session as a message."""
+    text = as_sent(text)
     sent = mail.sent(text, at)
     if sent:
         for m in sent:
@@ -83,10 +85,14 @@ def _put_to_agent(text: str, at: Optional[float], mail: Mail) -> Iterator[dict]:
         return
     if m := TAGGED.match(text):
         clean = TAGS.sub("", text).strip()
+        if m[1] in ("command-name", "command-message"):
+            named = [COMMAND[k].search(text) for k in COMMAND]
+            clean = " ".join(x[1].strip() for x in named if x and x[1].strip())
         title = NOTES.get(m[1], "Command output")
-        if title == "Command typed":
-            title = f"Command typed: {clean.splitlines()[0][:80] if clean else ''}"
-        yield {"kind": "note", "title": title, "text": clean}
+        if title != "Command typed" and (len(clean) > 120 or "\n" in clean):
+            yield {"kind": "note", "title": title, "text": clean}
+        else:
+            yield {"kind": "note", "title": f"{title}: {clean}", "text": None}
         return
     if text.startswith("[Request interrupted by user"):
         yield {"kind": "note", "title": "Stopped", "text": None}
@@ -137,6 +143,8 @@ def _claude(rec: dict, mail: Mail) -> Iterator[dict]:
     if sub == "queued_command":
         prompt = rec["attachment"].get("prompt")
         yield from _put_to_agent(_text_of(prompt), at, mail)
+    elif sub == "local_command":
+        yield from _put_to_agent(rec["content"], at, mail)
     elif kind == "system" and sub not in BOOKKEEPING and rec.get("content"):
         yield {"kind": "note", "title": sub.replace("_", " ").capitalize(),
                "text": TAGS.sub("", str(rec["content"]))}

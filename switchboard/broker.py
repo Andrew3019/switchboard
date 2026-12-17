@@ -6773,9 +6773,7 @@ class Broker:
                 "`--apply` pastes a preset into an AGENT's own session; you have none. "
                 f"`sb presets {name}` prints it."
             )
-        # `flatten`, not the prose `text()` returned: this is going out as an agent
-        # argument, and herdr refuses a newline in one. Same rule, same function, as the
-        # copy a spawn is born with.
+        # `flatten`, not the prose `text()` returned: the same copy a spawn is born with.
         line = validate.line(presets_mod.flatten(path.read_text()), f"preset '{name}'",
                              max_len=validate.MAX_PROMPT)
         body = f"{tag(me)} {self._say('notify.preset', name=name, text=line)}"
@@ -7544,12 +7542,11 @@ class Broker:
         return {"id": qid, "asker": me, "target": who}
 
     def _question_line(self, qid: int, body: str) -> str:
-        """The question as the TARGET AGENT reads it — one line, with the id on it.
+        """The question as the TARGET AGENT reads it, with the id on it.
 
         The id is here and not left to a readout because the verb that answers takes one
         (`sb answer <id>`), and a recipient handed only the text would have to go looking
-        for the row that carries it. One line, because a delivered body may travel inline
-        in a herdr prompt, which refuses newlines.
+        for the row that carries it.
         """
         return f'{body}  [question {qid} — answer with: sb answer {qid} "<text>"]'
 
@@ -7759,8 +7756,11 @@ class Broker:
 
     def cleanup(self, names: Sequence[str] = (), *,
                 force: bool = False, dry_run: bool = False,
-                me: Optional[str] = None) -> "CleanupResult":
+                me: Optional[str] = None,
+                without: Collection[str] = ()) -> "CleanupResult":
         """Close agents. With no names, every finished one in the caller's scope.
+
+        `without` is for a dry run: panes the caller will have closed by then.
 
         Safe to be aggressive: closing costs only the pane. Session, summary, messages
         and the on-disk transcript all survive, and `sb restore` brings the agent back.
@@ -7864,7 +7864,7 @@ class Broker:
                   "--force, which does that same walk for you."
             )
 
-        closed = CleanupResult()
+        closed = CleanupResult(terminals=list(without))
 
         def refuse(a, reason: str, *, log: bool = True, expected: bool = False) -> None:
             """Say why this candidate stays. The one exit every gate now takes.
@@ -8459,7 +8459,8 @@ class Broker:
             # strength of the one thing the close removes — which is exactly how
             # `sb cleanup` came to close the agents and leave the spaces (#134).
             taken = {p for n in gone for p in self._restore_pane_targets(
-                store.get_agent(self.db, n))}
+                store.get_agent(self.db, n))} | set(
+                    () if closing is None else closing.terminals)
             spare = [(pane, pid) for pane, pid in self._spare_panes(name, checkout)
                      if pane not in taken]
             self._gate(name, checkout, me=me, gone=gone,

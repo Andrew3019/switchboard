@@ -50,12 +50,12 @@ def read(db: sqlite3.Connection, a: dict, checkout: Path, *, before: Optional[in
     mail = conversation.Mail(db, a["name"])
     got = conversation.read(path, mail, before=before, since=since)
     task = (a.get("task") or "").strip()
-    if task and got["start"] == 0:
-        for e in got["entries"]:
-            if e["kind"] == "user":
-                if e["from"] is None and task in e["text"]:
-                    e.update({"from": a["parent"] or "human", "text": task})
-                break
+    first = next((e for e in got["entries"] if e["kind"] == "user"), None)
+    if got["start"] == 0 and first and first["from"] is None:
+        if a["deleted"]:
+            first["from"] = a["parent"] or "human"
+        elif task and task in first["text"]:
+            first.update({"from": a["parent"] or "human", "text": task})
     return {"file": path.stem, **got}
 
 

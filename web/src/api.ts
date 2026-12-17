@@ -209,6 +209,7 @@ export type AgentFull = {
   waiting: { id: number; text: string; at: number }[];
   can_return: boolean;
   worktree_gone: boolean;
+  branch_left: boolean;
 };
 
 /** One entry of a conversation. A `result` belongs to the `step` with the same `step` id. */

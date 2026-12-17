@@ -753,24 +753,29 @@ def close_preview(b, tid: str, *, me: str) -> dict:
     require_choice(b.db, me, "close a task")
     t = next(x for x in load(b.db) if x["id"] == resolve(b.db, tid)["id"])
     live = [m["name"] for m in t["agents"] if not m["closed"]]
-    dry = b.cleanup(live, force=True, dry_run=True, me=me) if live else []
+    main = Path(b._primary_checkout()).resolve()
+    shells = terminals.closing(b.h, b.db, main, t["id"])
+    dry = b.cleanup(live, force=True, dry_run=True, me=me,
+                    without=[x["pane"] for x in shells["close"]]) if live else []
+    spaces = [store.get_workspace(b.db, n) for n in getattr(dry, "spaces", [])]
+    going = {str(Path(w["checkout"]).resolve()): w["branch"] for w in spaces}
     questions = [dict(q) for q in b.db.execute(
         "SELECT id, asker, target, body, task_id FROM questions WHERE state='open' ORDER BY id")
         if q["task_id"] == t["id"] or q["asker"] in live or q["target"] in live]
-    work, main = [], Path(b._primary_checkout()).resolve()
+    work = []
     for cwd in sorted({m["cwd"] for m in t["agents"] if m["cwd"]}):
-        if Path(cwd).resolve() == main or not Path(cwd).is_dir():
+        if Path(cwd).resolve() == main or str(Path(cwd).resolve()) in going or not Path(cwd).is_dir():
             continue
         dirty = _git(cwd, "status", "--porcelain") or ""
         ahead = _git(cwd, "rev-list", "--count", "HEAD", "--not", "--remotes") or "0"
         if dirty or int(ahead):
             work.append({"worktree": cwd, "uncommitted": len(dirty.splitlines()),
                          "unpushed": int(ahead)})
-    shells = terminals.closing(b.h, b.db, main, t["id"])
     return {"task": t["id"], "title": t["title"], "closing": list(dry),
             "terminals": shells["close"], "terminals_kept": shells["keep"],
             "refused": [list(x) for x in getattr(dry, "refused", [])],
             "questions": questions, "work": work,
+            "removed": [{"worktree": w, "branch": branch} for w, branch in going.items()],
             "prs": [{k: p[k] for k in ("url", "number", "title")}
                     for p in t["prs"] if p["state"] == "open"]}
 

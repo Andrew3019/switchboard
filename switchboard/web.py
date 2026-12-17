@@ -456,7 +456,8 @@ def _read_repo(repo: Repo, cache: Cache, pull: Optional[str] = None) -> dict:
                           "idle": s.get("idle"), "unread": s.get("unread", 0),
                           "last_activity": s.get("last_activity"),
                           "created_at": a["created_at"]})
-    tops = [node(n, 0) for n, a in agents.items() if a["is_top"] and not tasks.pane_closed(a)]
+    tops = [node(n, 0) for n, a in agents.items()
+            if a["task_id"] is None and not tasks.pane_closed(a)]
     titles = {t["id"]: t["title"] for t in found}
     menus = [{"name": n, "created_at": a["created_at"], "task": a["task_id"] and {
         "id": a["task_id"], "title": titles.get(a["task_id"])}}
@@ -651,7 +652,10 @@ def agent_page(repo: Repo, cache: Cache, name: str, at: Optional[int]) -> tuple[
         "herdr": s.get("herdr_state"), "derived": s.get("derived_state"),
         "finished": a.get("state") == "done", "waiting": pending,
         "can_return": bool(not a["deleted"] and a["session_id"] and stands),
-        "worktree_gone": bool(a["cwd"]) and not stands},
+        "worktree_gone": bool(a["cwd"]) and not stands,
+        "branch_left": bool(a["branch"]) and _git(
+            str(repo.checkout), "rev-parse", "--verify", "--quiet",
+            f"refs/heads/{a['branch']}") is not None},
         "task": t and {k: t[k] for k in ("id", "title", "finished", "stage", "activity")},
         "nodes": t["nodes"] if t else [],
         "questions": [q for q in r["questions"] if q["asker"] == name and not a["deleted"]]}

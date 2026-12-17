@@ -7,6 +7,7 @@ type Preview = {
   terminals_kept: Term[];
   refused: [string, string][];
   questions: { id: number; asker: string; target: string; body: string }[];
+  removed: { worktree: string; branch: string | null }[];
   work: { worktree: string; uncommitted: number; unpushed: number }[];
   prs: { url: string; number: number; title: string | null }[];
 };
@@ -50,6 +51,11 @@ export function CloseConfirm({ repo, task, onCancel }: { repo: string; task: Ful
           {preview.prs.map((p) => (
             <li key={p.url} className="warn-text">
               "{p.title || p.url}" is still open. Closing the task does not merge or close it.
+            </li>
+          ))}
+          {preview.removed.map((w) => (
+            <li key={w.worktree} className="warn-text">
+              {w.worktree} goes, so its agents cannot be brought back. Commits that are not merged stay on the branch {w.branch}.
             </li>
           ))}
           {preview.work.map((w) => (

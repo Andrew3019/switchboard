@@ -251,7 +251,7 @@ export function TerminalsPage({ state, repos, filter }: { state: State; repos: R
                 {r.dispatchers.map((n) => (
                   <div key={n.name} className="term-row">
                     <AgentLink repo={r.id} name={n.name} at={n.created_at} />
-                    <span className="small muted">Dispatcher · {say(n, state.now)}</span>
+                    <span className="small muted">{n.role} · {say(n, state.now)}</span>
                   </div>
                 ))}
                 {mine.map((t) => <TerminalRow key={t.id} t={t} after={load} />)}

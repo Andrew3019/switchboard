@@ -26,12 +26,16 @@ class Socket:
     def __init__(self, rfile: BinaryIO, wfile: BinaryIO):
         self.rfile, self.wfile = rfile, wfile
         self.lock = threading.Lock()
+        self.closed = False
 
     def send(self, op: int, data: bytes) -> None:
         n = len(data)
         size = bytes([n]) if n < 126 else b"\x7e" + struct.pack(">H", n) if n < 65536 \
             else b"\x7f" + struct.pack(">Q", n)
         with self.lock:
+            if self.closed:
+                return
+            self.closed = op == CLOSE
             self.wfile.write(bytes([0x80 | op]) + size + data)
             self.wfile.flush()
 
