@@ -2760,6 +2760,8 @@ class NextFocusTest(unittest.TestCase):
         self.assertIsNone(board.next_focus([agent("a")], "a"))
         self.assertIsNone(
             board.next_focus([agent("a"), agent("b", archived=True)], "a"))
+        family = [agent("a"), agent("kid", parent="a"), agent("grandkid", parent="kid")]
+        self.assertEqual(board.next_focus([*family, agent("c")], "a"), "c")
 
 
 class FocusTest(unittest.TestCase):

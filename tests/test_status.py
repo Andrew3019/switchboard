@@ -521,14 +521,14 @@ class StatusTest(unittest.TestCase):
         h = FakeHerdr([alive("w1", "idle")])
 
         fresh = self.by_name(status.collect(
-            self.db, h, now=wait["started_at"] + status.WAIT_EXCUSE_GRACE - 1))["w1"]
+            self.db, h, now=wait["started_at"] + 30 * 60 - 1))["w1"]
         self.assertFalse(fresh.stalled)
         self.assertFalse(fresh.wait_expired)
         self.assertEqual(fresh.idle_excuse, "WAITING — background work")
         self.assertEqual(fresh.wait_excuse, "WAITING — background work")
 
         stale = self.by_name(status.collect(
-            self.db, h, now=wait["started_at"] + status.WAIT_EXCUSE_GRACE + 1))["w1"]
+            self.db, h, now=wait["started_at"] + 30 * 60 + 1))["w1"]
         self.assertTrue(stale.stalled)
         self.assertTrue(stale.needs_human)
         self.assertTrue(stale.wait_expired)

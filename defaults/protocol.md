@@ -394,11 +394,12 @@ switchboard agent, spawned with `sb delegate`. It never means your own built-in 
 task tool: nobody can see those, message them, or resume them, and work or a review done that
 way is invisible to everyone but you. `sb status` lists your active children, and `--all` the
 finished ones too. `sb cleanup [names]` closes finished ones beneath you, plus any whose turn
-switchboard gave up on. Closing costs only the pane, and `sb restore` brings an agent back. `sb
-context` (also `sb whoami`) shows your identity, assignment, parent, workspace and pending
-messages, and `--full` adds runtime identifiers and child details. `sb presets` lists ways of
-working that are written down, `sb presets <name>` prints one, and `sb presets <name> --apply`
-pastes it into your own session. Read one before improvising something similar.
+switchboard gave up on. Naming one closes the finished agents under it too. Closing costs only
+the pane, and `sb restore` brings an agent back. `sb context` (also `sb whoami`) shows your
+identity, assignment, parent, workspace and pending messages, and `--full` adds runtime
+identifiers and child details. `sb presets` lists ways of working that are written down, `sb
+presets <name>` prints one, and `sb presets <name> --apply` pastes it into your own session. Read
+one before improvising something similar.
 
 Stop and get a human if you hit a genuine, big, behaviour-changing design question; if you are
 stuck on running something, or a tool fails twice; if you were told to ask; if an instruction

@@ -3515,6 +3515,30 @@ class BrokerTest(unittest.TestCase):
         self.assertNotIn("w1:p2", self.h.closed)        # and so does the child's
         self.assertEqual(self.b.cleanup(me="orch"), [])  # a plain sweep takes neither
 
+    def test_naming_an_agent_closes_it_and_its_finished_children_or_none_of_them(self):
+        self._family(child_state="done")
+        store.set_state(self.db, "lead", "working")
+        for dry_run in (True, False):
+            r = self.b.cleanup(["lead"], me="orch", dry_run=dry_run)
+            self.assertEqual(list(r), [])
+            self.assertIn("not finished", dict(r.refused)["lead"])
+        self.assertEqual(self.h.closed, [])
+        store.set_state(self.db, "lead", "done")
+        self.assertEqual(list(self.b.cleanup(["lead"], me="orch")), ["worker", "lead"])
+        self.assertEqual(self.h.closed, ["w1:p2", "w1:p1"])
+
+    def test_a_child_that_must_stay_open_is_skipped_and_the_rest_close(self):
+        self._family(child_state="done")
+        store.create_agent(self.db, name="asker", role="worker", parent="lead",
+                           pane_id="w1:p3")
+        self.b.ask(HUMAN, "which branch?", parts=HUMAN_PARTS, me="asker")
+        store.set_state(self.db, "asker", "done")
+        for dry_run in (True, False):
+            r = self.b.cleanup(["lead"], me="orch", dry_run=dry_run)
+            self.assertEqual(list(r), ["worker", "lead"])
+            self.assertEqual([n for n, _ in r.refused], ["asker"])
+        self.assertEqual(self.h.closed, ["w1:p2", "w1:p1"])
+
     def test_force_clears_an_already_closed_row_the_board_still_draws(self):
         """Issue #53 end to end, in the shape it was actually filed in.
 
@@ -3526,11 +3550,11 @@ class BrokerTest(unittest.TestCase):
         with it: it would be a gate reported against a command that did the job.
         """
         store.create_agent(self.db, name="orch", role="lead", pane_id="w1:orch")
+        store.set_state(self.db, "orch", "done")
+        self.assertEqual(list(self.b.cleanup(["orch"], me=HUMAN)), ["orch"])
         store.create_agent(self.db, name="kid", role="worker", parent="orch",
                            pane_id="w1:kid", session_id="s-kid")
         store.set_state(self.db, "kid", "done")     # reported an end, pane still open
-        store.set_state(self.db, "orch", "done")
-        self.assertEqual(list(self.b.cleanup(["orch"], me=HUMAN)), ["orch"])
         self.h.closed.clear()
 
         r = self.b.cleanup(["orch"], me=HUMAN, force=True)
@@ -3961,21 +3985,22 @@ class BrokerTest(unittest.TestCase):
         refusal, because it is the only thing the operator is shown.
         """
         store.create_agent(self.db, name="orch", role="lead", pane_id="w1:orch")
+        store.set_state(self.db, "orch", "done")
+        self.assertEqual(list(self.b.cleanup(["orch"], me=HUMAN)), ["orch"])
         store.create_agent(self.db, name="kid", role="worker", parent="orch",
                            pane_id="w1:kid", session_id="s-kid")
+        self.b.ask(HUMAN, "which branch?", parts=HUMAN_PARTS, me="kid")
         store.set_state(self.db, "kid", "done")     # ended, but the pane is still open
-        store.set_state(self.db, "orch", "done")
 
-        self.assertEqual(list(self.b.cleanup(["orch"], me=HUMAN)), ["orch"])
         r = self.b.cleanup(["orch"], me=HUMAN)      # the operator's second try
         self.assertEqual(list(r), [])
-        name, why = r.refused[0]
+        name, why = r.refused[-1]
         self.assertEqual(name, "orch")
         self.assertIn("already closed", why)
         self.assertIn("kid", why)
         self.assertIn("leaves up", why)
         # And closing the child is what actually clears the board, as the issue found.
-        self.assertEqual(list(self.b.cleanup(["kid"], me=HUMAN)), ["kid"])
+        self.assertEqual(list(self.b.cleanup(["kid"], me=HUMAN, force=True)), ["kid"])
         self.assertEqual(self.b.cleanup(["orch"], me=HUMAN).refused,
                          [("orch", "already closed")])
 
@@ -3996,7 +4021,7 @@ class BrokerTest(unittest.TestCase):
 
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
-            self.assertEqual(list(self.b.cleanup(["orch"], me=HUMAN)), ["orch"])
+            self.assertEqual(list(self.b.cleanup(me=HUMAN)), ["orch", "kid"])
         self.assertIn("kid", err.getvalue())
         self.assertIn("still hold a pane", err.getvalue())
         drawn = [e for e in store.recent_events(self.db, agent="orch")
