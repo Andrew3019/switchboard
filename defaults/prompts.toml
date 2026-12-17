@@ -360,6 +360,15 @@ no_reply = "[no reply expected] Do not reply unless something is actually wrong 
 #   {name} the preset             {text} its text, already flattened
 preset = "[preset: {name}] You applied this to your own session — it is part of your instructions from here on, not something to reply to. {text}"
 
+# A person's approval to merge, from `sb task approve` or the button on `sb web`. It names one
+# commit, and the agent does the merging.
+#   {title} {url} the pull request    {head} the full commit    {short} its first characters
+approved = "Merge approved: \"{title}\" {url}, for commit {head} and nothing newer. Merge it with `gh pr merge {url} --match-head-commit {head}` plus the repo's merge method. If the newest commit is no longer {short}, this approval does not cover it: do not merge, and ask again with `sb ask human`. Fixing a conflict makes a new commit, so that needs a new approval too. If the code changed after review in a way your pull request comment does not mention, do not merge, and say so with `sb ask human` instead."
+
+# The same approval, taken back or given to another agent.
+#   {title} {url} {head} as above
+approval_taken_back = "Approval taken back: do not merge \"{title}\" {url} at commit {head}. The approval you were sent for that commit no longer holds. If it is already merged, leave it and say so with `sb ask human`."
+
 # A capability grant, told to the agent that received it (`sb grant`, §2.1). Written in
 # the grant's own transaction, so this message exists exactly when the capability row does.
 #

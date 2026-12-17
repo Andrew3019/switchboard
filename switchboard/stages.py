@@ -31,10 +31,11 @@ FIRST, ASSUMED, DONE = "Clarifying", "Building", "Done"
 STARTED = "stage_started"       # a main agent's own work began, or it became a main agent
 SPAWNED = "stage_set"           # the stage a main agent named when it started a helper
 UPDATE = "update"
+APPROVED, TAKEN_BACK = "merge_approved", "merge_taken_back"   # a person's word, see `pulls`
 _SETS = (UPDATE, SPAWNED, "question_asked", "done", "done_repeated")
 _READ = _SETS + (STARTED, "question_escalated", "question_answered", "pr_linked",
                  "pr_claimed", "pr_renamed", "pr_merged", "pr_closed", "pr_reopened",
-                 "task_closed", "task_reopened")
+                 "task_closed", "task_reopened", APPROVED, TAKEN_BACK)
 SENTENCE_MAX = 300
 
 
@@ -107,6 +108,9 @@ class History:
             "SELECT * FROM task_prs WHERE task_id IS NOT NULL")}
         self._into = dict(db.execute("SELECT id, moved_to FROM tasks").fetchall())
         self.own: dict[tuple, Optional[dict]] = {}
+        self.asked_on: dict[int, list[str]] = {}            # question -> pull requests
+        self.linkers: dict[str, Optional[tuple]] = {}       # pull request -> the spawn that linked it
+        self.approvals: dict[str, dict] = {}                # pull request -> one not taken back
         self._task: dict[str, list[dict]] = {}
         self._pr: dict[str, list[dict]] = {}
         self._read(db)
@@ -155,6 +159,9 @@ class History:
             if kind.startswith("pr_"):
                 self._pull(kind, e, p, key(p["url"]), row, stage_of)
                 continue
+            if kind in (APPROVED, TAKEN_BACK):
+                self._decided(kind, e, p, key(p["url"]), row)
+                continue
             if kind.startswith("task_"):
                 self._add(self._where(e["task_id"]), None, {
                     **row, "text": "Task closed" if kind == "task_closed" else "Task reopened"})
@@ -202,6 +209,8 @@ class History:
             bare = {**row, "kind": "stage", "stage": stage, "text": None}
             for u in moved:
                 self._pr.setdefault(u, []).append(bare)
+            if kind == "question_asked":
+                self.asked_on[p["question"]] = urls
             if kind in ("question_asked", "question_escalated"):
                 if kind == "question_escalated" or p.get("target") == tasks.HUMAN:
                     full = {**row, "kind": "question", "question": p["question"], "stage": stage,
@@ -226,9 +235,28 @@ class History:
                 if u in self.prs and self.prs[u]["task_id"] != home:
                     self._add(self.prs[u]["task_id"], u, bare)
 
+    def _decided(self, kind: str, e, p: dict, url: str, row: dict) -> None:
+        commit = f"commit {p['head'][:7]}"
+        if kind == APPROVED:
+            text = f"You sent your approval to merge {commit} again" if p.get("again") \
+                else f"You approved merging {commit}"
+            self.approvals[url] = {"at": e["created_at"], "head": p["head"], "to": p["to"],
+                                   "spawn": p["spawn"], "message": p["message"]}
+        else:
+            text = f"You took back your approval to merge {commit}"
+            self.approvals.pop(url, None)
+        if url in self.prs:
+            self._add(self.prs[url]["task_id"], url, {**row, "text": text})
+
     def _pull(self, kind: str, e, p: dict, url: str, row: dict, stage_of: dict) -> None:
         if p.get("took"):
             self.own[self.life(p["took"], e["id"])] = None
+        if kind == "pr_linked":
+            by = e["agent"] if p.get("how") == "command" else None
+            self.linkers[url] = by and self.life(by, e["id"])
+        elif kind == "pr_claimed" and url in self.prs \
+                and self.prs[url]["linked_by"] == e["agent"]:
+            self.linkers[url] = self.life(e["agent"], e["id"])
         if kind in ("pr_claimed", "pr_renamed"):
             if p.get("stage") and stage_of.get(url) != p["stage"]:
                 stage_of[url] = p["stage"]
@@ -264,8 +292,11 @@ class History:
         true where a reader has to be told which agent it was."""
         several = len(self.mains & {(m["name"], m["spawn"])
                                     for m in self.agents.get(tid, [])}) > 1
+        return self._entries(self._task.get(tid, []), several)
+
+    def _entries(self, lines: list[dict], several: bool) -> list[dict]:
         out = []
-        for x in self._task.get(tid, []):
+        for x in lines:
             pr = self.prs.get(x.get("pr"))
             life = self.life(x["agent"], x["id"]) if x["agent"] else None
             out.append({
@@ -277,6 +308,10 @@ class History:
                 "agent": x["agent"],
                 "named": life is not None and (several or life not in self.mains)})
         return _newest_first(out)
+
+    def pr_entries(self, url: str) -> list[dict]:
+        """`pr_timeline`, in the form `timeline` gives a task's entries."""
+        return self._entries(self._pr.get(url.lower(), []), False)
 
     def pr_timeline(self, url: str) -> list[dict]:
         """The only entries that may go on the pull request itself, newest first."""

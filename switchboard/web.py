@@ -27,7 +27,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Optional
 
-from . import codex, collector, config, output, stages, store, tasks, usage, validate
+from . import codex, collector, config, output, pulls, stages, store, tasks, usage, validate
 
 HOST = "127.0.0.1"
 COOKIE = "sbweb"
@@ -40,7 +40,8 @@ CLOSE_TIMEOUT = 600
 SYNC_TIMEOUT = 180
 TRANSCRIPT_LINES = 200
 MAX_BODY = 200_000
-ENTRIES_SHOWN = 3
+ENTRIES_SHOWN = 50
+MAX_ENTRIES = 100_000
 HUMAN = "human"
 CHECKOUT = Path(__file__).resolve().parent.parent
 SB = CHECKOUT / "bin" / "sb"
@@ -181,6 +182,7 @@ class Cache:
         self.pr_error: dict[str, str] = {}
         self.sync_at: dict[str, float] = {}
         self.syncing: dict[str, Future] = {}
+        self.github: dict[tuple[str, str], dict] = {}       # the last good read of each pull request
         self.pool = ThreadPoolExecutor(max_workers=8)
         self.sync_pool = ThreadPoolExecutor(max_workers=8)
 
@@ -222,8 +224,11 @@ class Cache:
             time.sleep(STATUS_EVERY)
 
 
-def _read_repo(repo: Repo, cache: Cache) -> dict:
-    """Everything the page shows for one repo, from its store and the caches."""
+def _read_repo(repo: Repo, cache: Cache, pull: Optional[str] = None) -> dict:
+    """Everything the pages show for one repo, from its store and the caches.
+
+    `pull` is the URL of a pull request to add what the store knows about, as `pull`.
+    """
     db = store.connect(path=repo.db_path, readonly=True)
     try:
         agents = {r["name"]: dict(r) for r in db.execute(
@@ -254,7 +259,9 @@ def _read_repo(repo: Repo, cache: Cache) -> dict:
         synced = cache.synced.get(repo.id, {})
         settled = {r["url"] for r in db.execute("SELECT url FROM task_prs")} \
             if tasks.ready(db) else set()
-        found = tasks.view(db, status or {}, synced.get("prs", ()))
+        past = stages.History(db) if stages.ready(db) else None
+        found = tasks.view(db, status or {}, synced.get("prs", ()), past)
+        known = pulls.known(db, pull, past, repo.checkout) if pull and past else None
     finally:
         db.close()
 
@@ -302,10 +309,13 @@ def _read_repo(repo: Repo, cache: Cache) -> dict:
 
     trees = {top: walk(top, 0) for top in tops}
     top_of = {n["name"]: top for top, nodes in trees.items() for n in nodes}
-    known = {t["id"]: t for t in found}
+    by_id = {t["id"]: t for t in found}
     for q in questions:
         top = top_of.get(q["asker"])
-        task = known.get(q["task_id"])
+        task = by_id.get(q["task_id"])
+        on = [past.prs[u] for u in past.asked_on.get(q["id"], ()) if u in past.prs] \
+            if past else []
+        q["prs"] = [{k: p[k] for k in ("url", "number", "title")} for p in on]
         q["task_title"] = task and task["title"]
         q["tree"] = ([n for n in trees[top] if n["visible"]] if top else []) \
             or [node(q["asker"], 0)]
@@ -313,7 +323,7 @@ def _read_repo(repo: Repo, cache: Cache) -> dict:
     shown = []
     for t in found:
         rows = {m["name"]: m for m in t["agents"] if not m["deleted"]}
-        nodes, running = [], {n for n in rows if not rows[n]["closed"]}
+        nodes = []
         for name in rows:
             if rows[name]["parent"] not in rows:
                 inside = [n for n in walk(name, 0) if n["name"] in rows]
@@ -322,17 +332,12 @@ def _read_repo(repo: Repo, cache: Cache) -> dict:
                    "state": "closed", "derived": None, "display": None, "gone": False,
                    "finished": True, "last_activity": None, "created_at": m["created_at"],
                    "branch": m["branch"], "about": m["about"], "question": None,
-                   "done": None, "closed": True}
+                   "done": None, "closed": True, "deleted": True}
                   for m in t["agents"] if m["deleted"]]
-        own = [x for x in t["timeline"] if not x["helper"]]
-        waiting = {q["id"] for q in t["questions"]}
-        newest = [x for x in own if x.get("question") not in waiting][:ENTRIES_SHOWN]
-        shown.append({**{k: v for k, v in t.items() if k != "agents"},
-                      "timeline": newest, "entries": len(own),
-                      "helper_reports": len(t["timeline"]) - len(own),
-                      "nodes": nodes,
-                      "roots": [n for n in rows if n in running
-                                and rows[n]["parent"] not in running]})
+        active = {n["name"]: n["last_activity"] or n["created_at"] for n in nodes}
+        shown.append({**{k: v for k, v in t.items() if k != "agents"}, "nodes": nodes,
+                      "mains": sorted((m["name"] for m in tasks.open_mains(t["agents"])),
+                                      key=active.get, reverse=True)})
 
     stuck = []
     for name, a in agents.items():
@@ -354,34 +359,82 @@ def _read_repo(repo: Repo, cache: Cache) -> dict:
         "questions": [q for q in questions if q["target"] == HUMAN],
         "between": [q for q in questions if q["target"] != HUMAN
                     and agents.get(q["target"], {}).get("ended_at") is None],
-        "stuck": stuck,
-        "prs": synced.get("prs", []),
+        "stuck": stuck, "pull": known,
     }
+
+
+_ROW = ("id", "title", "created_at", "finished", "finished_at", "unchecked", "activity", "stage",
+        "prs")
 
 
 def state(cache: Cache) -> dict:
     repos = []
     for repo in cache.discovery.refresh().values():
         try:
-            repos.append(_read_repo(repo, cache))
+            r = _read_repo(repo, cache)
+            del r["pull"]
+            r["tasks"] = [{
+                **{k: t[k] for k in _ROW},
+                "asking": sum(q["target"] == HUMAN for q in t["questions"]),
+                "newest": next((x for x in t["timeline"] if not x["helper"]), None),
+            } for t in r["tasks"]]
+            repos.append(r)
         except (sqlite3.Error, OSError) as e:
             repos.append({"id": repo.id, "name": repo.checkout.name,
                           "checkout": str(repo.checkout), "error": str(e), "tasks": [],
-                          "no_task": [], "questions": [], "between": [], "stuck": [], "prs": []})
+                          "no_task": [], "questions": [], "between": [], "stuck": []})
     return {"now": int(time.time()), "repos": repos}
 
 
-def timeline(repo: Repo, key: str) -> tuple[int, dict]:
-    """Every entry of one task, for "Show all"."""
+def task_page(repo: Repo, cache: Cache, key: str, entries: int) -> tuple[int, dict]:
+    """One task, with its newest `entries` and the helpers' reports from the same stretch.
+
+    The id in the answer is another one when the task was moved.
+    """
     db = store.connect(path=repo.db_path, readonly=True)
     try:
-        if not stages.ready(db):
-            return 404, {"error": "this repo's store has no timeline yet"}
-        return 200, {"entries": stages.History(db).timeline(tasks.resolve(db, key)["id"])}
-    except KeyError as e:
-        return 404, {"error": str(e)}
+        tid = tasks.resolve(db, key)["id"] if tasks.ready(db) else None
+    except KeyError:
+        tid = None
     finally:
         db.close()
+    r = _read_repo(repo, cache)
+    t = next((t for t in r["tasks"] if t["id"] == tid), None)
+    if t is None:
+        return 404, {"error": f"there is no task {key} in {repo.checkout.name}"}
+    own = [x for x in t["timeline"] if not x["helper"]]
+    if len(own) > entries:
+        last = t["timeline"].index(own[entries - 1])
+        t["timeline"] = t["timeline"][:last + 1]
+    return 200, {"now": int(time.time()), "task": {
+        **t, "older": max(0, len(own) - entries),
+        "questions": [q for q in r["questions"] if q["task_id"] == tid]}}
+
+
+def pull_page(repo: Repo, cache: Cache, url: str) -> dict:
+    """What `sb` knows about one pull request. GitHub is not asked."""
+    r = _read_repo(repo, cache, pull=url)
+    known = r["pull"] or {"url": url, "task": None, "ours": False}
+    t = known["task"] and next(t for t in r["tasks"] if t["id"] == known["task"]["id"])
+    landed = {q["id"] for q in known.get("questions", ())}
+    agent = known.get("to") or known.get("linked_by")
+    return {"now": int(time.time()), "pull": {
+        **known, "questions": [q for q in r["questions"] if q["id"] in landed],
+        "agent": next((n for n in t["nodes"] if n["name"] == agent), None) if t else None,
+        "others": [p for p in t["prs"] if p["url"] != known["url"]] if t else []}}
+
+
+def pull_github(repo: Repo, cache: Cache, url: str) -> dict:
+    """What GitHub has now, or the last copy read since this server started, and why."""
+    r = run_sb(repo, ["task", "show", "--json", "--", url], poll=True)
+    got = r["result"] if r["ok"] and isinstance(r["result"], dict) else {}
+    error = got.get("error") or r["error"]
+    if got.get("github"):
+        cache.github[(repo.id, url)] = {"github": got["github"], "at": int(time.time())}
+        error = None
+    return {"github": None, "at": None, **cache.github.get((repo.id, url), {}),
+            "error": error or None,
+            "missing": bool(got.get("missing")) and (repo.id, url) not in cache.github}
 
 
 def _md_roots(repo: Repo) -> list[Path]:
@@ -554,10 +607,19 @@ class Handler(BaseHTTPRequestHandler):
             if repo and name:
                 self._json(*transcript(repo, name))
             return
-        if len(parts) == 5 and parts[:2] == ["api", "task"] and parts[4] == "timeline":
-            repo = self._repo(parts[2])
+        if len(parts) == 4 and parts[:2] == ["api", "task"]:
+            repo, n = self._repo(parts[2]), q.get("entries", [""])[0]
             if repo:
-                self._json(*timeline(repo, parts[3]))
+                self._json(*task_page(repo, self.server.cache, parts[3], min(
+                    int(n), MAX_ENTRIES) if n.isdigit() and int(n) else ENTRIES_SHOWN))
+            return
+        if len(parts) in (3, 4) and parts[:2] == ["api", "pr"]:
+            repo, found = self._repo(parts[2]), tasks.github_url(q.get("url", [""])[0])
+            if repo and not (found and found[1] == "pull"):
+                self._json(404, {"error": "that is not a pull request's address"})
+            elif repo:
+                read = pull_github if parts[3:] == ["github"] else pull_page
+                self._json(200, read(repo, self.server.cache, found[0]))
             return
         if url.path.startswith("/api/"):
             return self._json(404, {"error": "no such call"})
@@ -595,6 +657,17 @@ class Handler(BaseHTTPRequestHandler):
                 return [*base, "--", url]
             if verb == "link" and url and to:
                 return [*base, f"--task={to}", "--", url]
+            base, head = ["task", "approve", "--json"], arg("head")
+            agent = [f"--to={to}"] if (to := arg("to")) else []
+            if verb == "approve" and url and head:
+                answers = [f"--answers={n}" for n in body.get("answers") or []
+                           if isinstance(n, int)]
+                again = ["--again"] if body.get("again") is True else []
+                return [*base, f"--head={head}", *agent, *answers, *again, "--", url]
+            if verb == "take-back" and url and head:
+                return [*base, f"--head={head}", "--take-back", "--", url]
+            if verb == "changes" and url and (text := arg("text")):
+                return [*base, f"--ask-changes={text}", *agent, "--", url]
             return None
         if not tasks.ID.match(key):
             return None

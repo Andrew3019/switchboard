@@ -77,16 +77,26 @@ class Guard(WebTest):
             "Content-Type": "application/x-www-form-urlencoded"}).status, 415)
 
 
-class Card(WebTest):
-    def test_an_open_question_is_on_the_card_once(self):
+class TaskPage(WebTest):
+    def test_older_entries_are_loaded_by_the_page_and_never_by_the_list(self):
         tid = tasks.create(self.db, title="t", by="human")
         store.create_agent(self.db, name="w", role="worker", task_id=tid)
         qid = store.create_question(self.db, asker="w", target="human", body="look?", task_id=tid)
         store.log_event(self.db, kind="question_asked", agent="w", task_id=tid, text="look?",
                         question=qid, target="human")
-        [t] = web._read_repo(self.repo, web.Cache(web.Discovery([])))["tasks"]
-        self.assertEqual([q["id"] for q in t["questions"]], [qid])
-        self.assertEqual(([x["text"] for x in t["timeline"]], t["entries"]), (["Started"], 2))
+        cache = web.Cache(web.Discovery([]))
+        cache.discovery.repos = {"repo": self.repo}
+        with mock.patch.object(cache.discovery, "refresh", lambda: cache.discovery.repos):
+            [row] = web.state(cache)["repos"][0]["tasks"]
+        self.assertEqual((row["newest"]["text"], row["asking"]), ("look?", 1))
+        self.assertNotIn("timeline", row)
+
+        def page(entries):
+            t = web.task_page(self.repo, cache, tid, entries)[1]["task"]
+            return [x["text"] for x in t["timeline"]], t["older"], [q["id"] for q in t["questions"]]
+
+        self.assertEqual(page(1), (["look?"], 1, [qid]))
+        self.assertEqual(page(50), (["look?", "Started"], 0, [qid]))
 
 
 class MarkdownReader(WebTest):

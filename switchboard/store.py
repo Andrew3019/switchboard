@@ -3051,7 +3051,8 @@ def get_question(db: sqlite3.Connection, qid: int) -> Optional[sqlite3.Row]:
 
 
 def end_question(db: sqlite3.Connection, qid: int, *, state: str,
-                 answer: Optional[str] = None, by: Optional[str] = None) -> None:
+                 answer: Optional[str] = None, by: Optional[str] = None,
+                 commit: bool = True) -> None:
     """Move an open Question to `resolved` or `withdrawn`. Only that.
 
     The answer text is stored beside the state rather than sent and forgotten: the message
@@ -3061,7 +3062,8 @@ def end_question(db: sqlite3.Connection, qid: int, *, state: str,
     db.execute(
         "UPDATE questions SET state=?, answer=COALESCE(?, answer), resolved_at=?, "
         "resolved_by=? WHERE id=?", (state, answer, now(), by, qid))
-    db.commit()
+    if commit:
+        db.commit()
 
 
 def escalate_question(db: sqlite3.Connection, qid: int) -> None:

@@ -111,14 +111,27 @@ def _find(row: sqlite3.Row, cwd) -> tuple[Optional[dict], Optional[str]]:
     got, error = tasks._gh(["pr", "view", row["url"], "--json", "comments"], cwd)
     if error:
         return None, error
-    mine = [c for c in got["comments"] if c["viewerDidAuthor"]]
+    found, error = pick(got["comments"], row["url"])
+    return found and {"id": _id(found), "body": found["body"]}, error
+
+
+def _id(comment: dict) -> int:
+    return int(comment["url"].rsplit("-", 1)[1])
+
+
+def pick(comments: list[dict], url: str,
+         saved: Optional[int] = None) -> tuple[Optional[dict], Optional[str]]:
+    """Which of a pull request's comments is the one kept here, and why it cannot be told."""
+    for c in comments:
+        if saved and _id(c) == saved:
+            return c, None
+    mine = [c for c in comments if c["viewerDidAuthor"]]
     ours = [c for c in mine if _STARTS.search(_same(c["body"]))] or \
         [c for c in mine if headings(c["body"])[:1] == [HEADINGS[0].lower()]]
     if len(ours) > 1:
-        return None, (f"{len(ours)} comments on {row['url']} could be the summary, so all were "
+        return None, (f"{len(ours)} comments on {url} could be the summary, so all were "
                       f"left alone. Delete all but one: " + ", ".join(c["url"] for c in ours))
-    return ({"id": int(ours[0]["url"].rsplit("-", 1)[1]), "body": ours[0]["body"]}
-            if ours else None), None
+    return (ours[0] if ours else None), None
 
 
 @contextlib.contextmanager

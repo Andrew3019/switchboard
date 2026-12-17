@@ -2,14 +2,18 @@ import { useEffect, useState } from "react";
 import { State, getJSON } from "./api";
 import { NeedsYou } from "./NeedsYou";
 import { Activity } from "./Activity";
+import { dropClosedAnswers } from "./hooks";
+import { PullPage } from "./Pull";
 import { Reader } from "./Reader";
+import { TaskPage } from "./Task";
 
 const POLL_MS = 2000;
+const VIEWS = ["needs", "activity", "task", "pr", "read"];
 
 function route(): { view: string; params: URLSearchParams } {
   const h = window.location.hash.replace(/^#\/?/, "");
   const [view, query] = h.split("?");
-  return { view: view || "needs", params: new URLSearchParams(query || "") };
+  return { view: VIEWS.includes(view) ? view : "needs", params: new URLSearchParams(query || "") };
 }
 
 export function App() {
@@ -27,6 +31,7 @@ export function App() {
         (s) => {
           if (!alive) return;
           setState(s);
+          dropClosedAnswers(s.repos);
           setError(null);
           setFetchedAt(Date.now());
         },
@@ -46,6 +51,9 @@ export function App() {
   }, []);
 
   const at = where.params.get("at");
+  const inRepo = where.params.get("repo") || "";
+  const id = where.params.get("id") || "";
+  const url = where.params.get("url") || "";
   useEffect(() => {
     if (at && state) document.getElementById(at)?.scrollIntoView({ block: "start" });
   }, [where.view, at, state !== null]);
@@ -91,7 +99,9 @@ export function App() {
       {error && <div className="banner">Cannot reach sb web: {error}</div>}
       {!state && !error && <main className="empty">Loading…</main>}
       {state && where.view === "needs" && <NeedsYou state={state} repos={repos} />}
-      {state && where.view === "activity" && <Activity state={state} repos={repos} at={at} />}
+      {state && where.view === "activity" && <Activity state={state} repos={repos} />}
+      {state && where.view === "task" && <TaskPage key={`${inRepo} ${id}`} repo={inRepo} id={id} state={state} at={at} />}
+      {state && where.view === "pr" && <PullPage key={`${inRepo} ${url}`} repo={inRepo} url={url} state={state} />}
       {state && where.view === "read" && (
         <Reader
           repo={where.params.get("repo") || ""}

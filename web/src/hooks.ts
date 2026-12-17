@@ -1,0 +1,66 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { HttpError, RepoState, getJSON } from "./api";
+
+export function useTitle(title: string) {
+  useEffect(() => {
+    document.title = `${title} · switchboard`;
+  }, [title]);
+}
+
+/** Read `url` now, every `ms`, and when the tab is shown again. The last answer stays after a failure. */
+export function usePoll<T>(url: string, ms: number) {
+  const [data, setData] = useState<T | null>(null);
+  const [error, setError] = useState<HttpError | Error | null>(null);
+  const current = useRef(url);
+  current.current = url;
+  const load = useCallback(
+    () =>
+      getJSON<T>(url).then(
+        (d) => {
+          if (current.current !== url) return;
+          setData(d);
+          setError(null);
+        },
+        (e) => current.current === url && setError(e),
+      ),
+    [url],
+  );
+  useEffect(() => {
+    const shown = () => document.visibilityState === "visible" && load();
+    load();
+    const t = setInterval(load, ms);
+    document.addEventListener("visibilitychange", shown);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", shown);
+    };
+  }, [load, ms]);
+  return { data, error, missing: error instanceof HttpError && error.status === 404, load };
+}
+
+const ANSWER = "sb:answer:";
+
+export const answerKey = (repo: string, question: number) => `${ANSWER}${repo}:${question}`;
+
+/** Text kept in the browser until it is sent. */
+export function useDraft(key: string): [string, (text: string) => void] {
+  const [text, setText] = useState(() => localStorage.getItem(key) || "");
+  return [
+    text,
+    (next) => {
+      if (next) localStorage.setItem(key, next);
+      else localStorage.removeItem(key);
+      setText(next);
+    },
+  ];
+}
+
+/** Forget the half-written answers to questions that have closed. */
+export function dropClosedAnswers(repos: RepoState[]) {
+  for (const r of repos.filter((r) => !r.error)) {
+    const open = new Set([...r.questions, ...r.between].map((q) => answerKey(r.id, q.id)));
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith(`${ANSWER}${r.id}:`) && !open.has(key)) localStorage.removeItem(key);
+    }
+  }
+}

@@ -1,23 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
-import DOMPurify from "dompurify";
-import { marked } from "marked";
 import { enc, getJSON, safeUrl, ago } from "./api";
-import { readerHref } from "./NeedsYou";
+import { useTitle } from "./hooks";
+import { render } from "./markdown";
+import { readerHref } from "./parts";
 
 type File = { path: string; text: string; mtime: number };
-
-DOMPurify.addHook("afterSanitizeAttributes", (node) => {
-  if (node.tagName !== "A") return;
-  const href = node.getAttribute("href") || "";
-  if (href.startsWith("#")) return;
-  const ok = safeUrl(href);
-  if (ok) {
-    node.setAttribute("target", "_blank");
-    node.setAttribute("rel", "noopener noreferrer");
-  } else if (!href.endsWith(".md")) {
-    node.removeAttribute("href");
-  }
-});
 
 function dirname(p: string): string {
   return p.slice(0, p.lastIndexOf("/"));
@@ -38,6 +25,7 @@ export function Reader({ repo, path, back, now }: { repo: string; path: string; 
   const [error, setError] = useState<string | null>(null);
   const [raw, setRaw] = useState(false);
   const [copied, setCopied] = useState(false);
+  useTitle(path.slice(path.lastIndexOf("/") + 1));
 
   useEffect(() => {
     setFile(null);
@@ -47,11 +35,7 @@ export function Reader({ repo, path, back, now }: { repo: string; path: string; 
 
   const html = useMemo(() => {
     if (!file) return "";
-    const clean = DOMPurify.sanitize(marked.parse(file.text, { async: false }) as string, {
-      FORBID_TAGS: ["style", "form", "input", "button", "textarea", "select"],
-      FORBID_ATTR: ["style", "class", "id"],
-    });
-    const doc = new DOMParser().parseFromString(clean, "text/html");
+    const doc = render(file.text);
     doc.querySelectorAll("a[href$='.md']").forEach((a) => {
       const href = a.getAttribute("href") || "";
       if (!safeUrl(href)) a.setAttribute("href", readerHref(repo, resolvePath(path, href), back));
@@ -62,11 +46,7 @@ export function Reader({ repo, path, back, now }: { repo: string; path: string; 
   return (
     <main className="reader">
       <div className="row baseline">
-        {back.startsWith("t-") ? (
-          <a href={`#/activity?at=${enc(back)}`} className="btn">Back to the task</a>
-        ) : (
-          <a href={`#/needs?at=${enc(back)}`} className="btn">Back to the question</a>
-        )}
+        <a href={`#/${back}`} className="btn">{back.startsWith("task") ? "Back to the task" : "Back to the question"}</a>
         <span className="mono small muted wrap">{repo} · {path}</span>
         {file && <span className="small muted">changed {ago(now, file.mtime)}</span>}
         <span className="push" />

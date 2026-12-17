@@ -194,6 +194,10 @@ LIFECYCLE_PROMPTS = (
      "a message arrived with `--needs-reply`; the sender wants an answer eventually"),
     ("notify.no_reply",
      "a message arrived with `--no-reply`; the sender wants no answer unless something is wrong"),
+    ("notify.approved",
+     "a person approved merging one commit of a pull request, with `sb task approve`"),
+    ("notify.approval_taken_back",
+     "a person took that approval back, or gave it to another agent"),
     ("notify.preset",
      "`sb presets <name> --apply` pastes a preset into this agent's own session"),
     ("notify.granted",
@@ -6503,8 +6507,7 @@ class Broker:
                 # The human's own mail is treated as an ANSWER by the doorbell: it is never
                 # held back to be coalesced with a burst (see `_ring`). It does NOT resolve an
                 # open Question — only `sb answer`/`sb resolve` do that.
-                self._ring(t, f"{self.tag_for(me, t)} {self._say('notify.mail')}",
-                           mode=mode, answer=(me == HUMAN))
+                self.ring_mail(t, by=me, answer=(me == HUMAN), mode=mode)
             ids.append(mid)
             if handoff:
                 store.log_event(self.db, kind="handoff", agent=me, to=t, message=mid,
@@ -7564,13 +7567,28 @@ class Broker:
                 f"question {qid} was asked of {q['target']}, not you — "
                 f"`sb escalate {qid}` re-asks the human, and `sb tell` says something "
                 f"without resolving anything")
-        store.end_question(self.db, qid, state=store.Q_RESOLVED, answer=text, by=me)
-        store.log_event(self.db, kind="question_answered", agent=q["asker"],
-                        question=qid, task_id=q["task_id"],
-                        by=me, text=text)
-        asked = " ".join(q["body"].split())[:EVENT_CLIP]
-        self._deliver_answer(q, f'answer to question {qid} ("{asked}"): {text}', by=me)
+        self.record_answer(q, text, by=me)
+        self._deliver_answer(q, f"answer to {self.asked(q)}: {text}", by=me)
         return {"id": qid, "asker": q["asker"], "answered_by": me}
+
+    def record_answer(self, q, text: str, *, by: str, commit: bool = True) -> None:
+        """Close an open Question with this answer. Delivering it is the caller's."""
+        store.end_question(self.db, q["id"], state=store.Q_RESOLVED, answer=text, by=by,
+                           commit=commit)
+        store.log_event(self.db, kind="question_answered", agent=q["asker"],
+                        question=q["id"], task_id=q["task_id"],
+                        by=by, text=text, commit=commit)
+
+    @staticmethod
+    def asked(q) -> str:
+        """`question 7 ("which day?")`, as the message that answers it names it."""
+        body = " ".join(q["body"].split())[:EVENT_CLIP]
+        return f'question {q["id"]} ("{body}")'
+
+    def ring_mail(self, who: str, *, by: str, answer: bool, mode: str = NORMAL) -> None:
+        """Ring `who` for mail from `by` that is already in the store."""
+        self._ring(who, f"{self.tag_for(by, who)} {self._say('notify.mail')}", mode=mode,
+                   answer=answer)
 
     def resolve_question(self, qid: int, *, me: Optional[str] = None) -> dict:
         """Close an open Question with no answer text, and wake the asker.
@@ -7658,8 +7676,7 @@ class Broker:
         body = (text if text
                 else f"question {q['id']} resolved with no answer text: {q['body']}")
         store.put_message(self.db, from_agent=by, to_agent=asker, kind="tell", body=body)
-        self._ring(asker, f"{self.tag_for(by, asker)} {self._say('notify.mail')}",
-                   mode=NORMAL, answer=True)
+        self.ring_mail(asker, by=by, answer=True)
 
     def _open_work(self, who: str) -> list[str]:
         """What holds an agent back from cleanup (#331): the Questions it asked."""
