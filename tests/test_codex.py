@@ -52,7 +52,8 @@ class HomeFixture:
         kw.setdefault("worktree", str(self.repo))
         kw.setdefault("model", "gpt-5.5")
         kw.setdefault("effort", "medium")
-        return codex.write_home(name, cwd=self.repo, **kw)
+        kw.setdefault("cwd", self.repo)
+        return codex.write_home(name, **kw)
 
     def config(self, home: Path) -> dict:
         return tomllib.loads((home / "config.toml").read_text())
@@ -143,7 +144,10 @@ class CodexHomeTest(HomeFixture, unittest.TestCase):
         `agentflow` store granted, a real `git commit` in a forked worktree returned exit
         128 — `Operation not permitted` creating `index.lock` — and so did `git push` and
         `gh pr create`. Every codex WORKER was therefore unable to do the one thing the
-        protocol closes on. Pinned on the paths git actually writes, not on a string."""
+        protocol closes on.
+
+        The worktree's own git folder has to be a root BY NAME: codex-cli 0.178.0 keeps it
+        read-only when only the shared `.git` above it is granted."""
         subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t",
                         "commit", "-q", "--allow-empty", "-m", "base"],
                        cwd=self.repo, capture_output=True)
@@ -151,19 +155,23 @@ class CodexHomeTest(HomeFixture, unittest.TestCase):
         subprocess.run(["git", "worktree", "add", "-q", "-b", "wt", str(wt)],
                        cwd=self.repo, capture_output=True)
         try:
-            home = self.write(name="w2", worktree=str(wt))
+            home = self.write(name="w2", worktree=str(wt), cwd=wt)
             roots = [Path(r) for r in
                      self.config(home)["sandbox_workspace_write"]["writable_roots"]]
             git_dir = Path(subprocess.run(["git", "rev-parse", "--absolute-git-dir"],
                                           cwd=wt, capture_output=True, text=True
                                           ).stdout.strip()).resolve()
-            objects = store.repo_root(wt) / "objects"
-            for needed in (git_dir, objects):
-                self.assertTrue(any(needed.is_relative_to(r) for r in roots),
-                                f"{needed} not under any of {roots}")
+            self.assertIn(git_dir, roots)
+            self.assertIn(store.repo_root(wt), roots)
+            self.assertNotIn(str(git_dir), store.agent_roots(wt))
         finally:
             subprocess.run(["git", "worktree", "remove", "--force", str(wt)],
                            cwd=self.repo, capture_output=True)
+
+    def test_only_a_linked_worktree_has_a_git_folder_of_its_own_to_grant(self):
+        self.assertEqual(codex._worktree_git_dir(self.repo), [])
+        with tempfile.TemporaryDirectory() as plain:
+            self.assertEqual(codex._worktree_git_dir(Path(plain)), [])
 
     def test_the_notes_tree_is_granted_where_the_symlink_really_points(self):
         """B2, found live 2026-08-23: in a worktree `.switchboard` is a SYMLINK to the

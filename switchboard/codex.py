@@ -50,6 +50,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 from pathlib import Path
 from typing import Mapping, Optional, Sequence
 
@@ -403,15 +404,33 @@ def _tool_state_roots() -> list[str]:
         return []                        # failure; the agent loses one grant, not its job
 
 
+def _worktree_git_dir(cwd: Optional[Path]) -> list[str]:
+    """The git folder of the linked worktree at `cwd`, or nothing anywhere else.
+
+    Codex keeps the folder a worktree's `.git` file points at read-only even when the
+    shared `.git` above it is a writable root, unless that folder is named as a root too.
+    """
+    from . import store
+    try:
+        out = subprocess.run(["git", "rev-parse", "--absolute-git-dir"],
+                             cwd=cwd, capture_output=True, text=True, check=True)
+        git_dir = Path(out.stdout.strip()).resolve()
+        return [] if git_dir == store.repo_root(cwd) else [str(git_dir)]
+    except (OSError, RuntimeError, subprocess.CalledProcessError):
+        return []
+
+
 def _writable_roots(cwd: Optional[Path]) -> list[str]:
     """The directories outside its own worktree a codex agent must be able to write to.
 
     `store.agent_roots` is the shared list — the four places the injected protocol tells
-    every agent to write, whichever provider it is running on — and `_tool_state_roots`
-    adds the ones that are codex's alone, because only codex's sandbox reaches the tools.
+    every agent to write, whichever provider it is running on. `_worktree_git_dir` and
+    `_tool_state_roots` add the ones that are codex's alone, because only codex's sandbox
+    reaches the tools, git included.
     """
     from . import store
-    return list(dict.fromkeys(store.agent_roots(cwd) + _tool_state_roots()))
+    return list(dict.fromkeys(store.agent_roots(cwd) + _worktree_git_dir(cwd)
+                              + _tool_state_roots()))
 
 
 def _provider_settings(name: str, cwd: Optional[Path]) -> tuple[dict, dict]:
@@ -524,9 +543,9 @@ def _config_toml(worktree: Optional[str], model: Optional[str], effort: Optional
         # neither be seen nor ring anyone. Nor, once those were fixed, write the note the
         # protocol asks it for or file the bug the protocol tells it to file. See
         # `store.agent_roots` for what each of the four is and why it is not
-        # optional, and `_tool_state_roots` for the one grant that is codex's alone —
-        # the cache base, because this sandbox binds the agent's TOOLS and not just
-        # its own file calls.
+        # optional. Two grants are codex's alone, because this sandbox binds the agent's
+        # TOOLS and not just its own file calls: `_worktree_git_dir`, without which git
+        # cannot commit in a linked worktree, and the cache base in `_tool_state_roots`.
         #
         # `network_access` — off by default in this mode, which is not what
         # `--permission-mode auto` means for a claude agent: no `git fetch`, no `git
