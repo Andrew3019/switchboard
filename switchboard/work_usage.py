@@ -26,6 +26,7 @@ PRICES_URL = ("https://raw.githubusercontent.com/BerriAI/litellm/main/"
               "model_prices_and_context_window.json")
 PRICES_EVERY = 24 * 3600
 RECENT = 5 * 3600
+UNKNOWN = "unknown model"
 CLAUDE_LINES = (b'"usage"', b'"turn_duration"')
 CODEX_LINES = tuple(f'"{k}"'.encode() for k in (
     "session_meta", "turn_context", "thread_settings_applied", "token_count", "task_complete",
@@ -113,26 +114,37 @@ class Prices:
         self.table: dict[str, dict[str, float]] = {}
 
     def refresh(self) -> None:
+        """Take up a newer copy, and ask for one when due. Without a usable file, no prices."""
+        try:
+            self._refresh()
+        except (OSError, ValueError):
+            return
+
+    def _refresh(self) -> None:
         if not self.path.exists():
             self.path.parent.mkdir(parents=True, exist_ok=True)
             self.path.write_text("{}")
             os.utime(self.path, (0, 0))
         stat = self.path.stat()
-        if stat.st_mtime_ns != self.loaded:
-            self.table, self.loaded = json.loads(self.path.read_text()), stat.st_mtime_ns
         if time.time() - stat.st_mtime >= PRICES_EVERY:
             os.utime(self.path)
             threading.Thread(target=self._fetch, daemon=True).start()
+        if stat.st_mtime_ns != self.loaded:
+            self.loaded = stat.st_mtime_ns
+            table = json.loads(self.path.read_text())
+            if not isinstance(table, dict) or not all(isinstance(x, dict) for x in table.values()):
+                raise ValueError("not a price list")
+            self.table = table
 
     def _fetch(self) -> None:
         try:
             with urllib.request.urlopen(PRICES_URL, timeout=60) as r:
                 table = _price_table(json.load(r))
+            part = self.path.with_suffix(f".{os.getpid()}")
+            part.write_text(json.dumps(table))
+            part.replace(self.path)
         except (OSError, ValueError, http.client.HTTPException):
             return
-        part = self.path.with_suffix(f".{os.getpid()}")
-        part.write_text(json.dumps(table))
-        part.replace(self.path)
 
 
 class _Log:
@@ -149,7 +161,7 @@ class _Log:
         self.turns: list[tuple[float, float]] = []
         self.context: Optional[int] = None
         self.owner: Optional[str] = None
-        self.model = self.tier = ""
+        self.model, self.tier = UNKNOWN, ""
         self.total: Optional[dict] = None
         self.priced_with: Optional[dict] = None
         self.days: dict[str, dict] = {}
@@ -202,11 +214,12 @@ class _ClaudeLog(_Log):
             return
         m = rec.get("message") or {}
         u = m.get("usage")
-        if not u or m["model"] == "<synthetic>":
+        model = m.get("model") or UNKNOWN
+        if not u or model == "<synthetic>":
             return
         wrote = u.get("cache_creation_input_tokens") or 0
         hour = (u.get("cache_creation") or {}).get("ephemeral_1h_input_tokens") or 0
-        call = Call(at, m["model"], u.get("input_tokens") or 0, u.get("output_tokens") or 0,
+        call = Call(at, model, u.get("input_tokens") or 0, u.get("output_tokens") or 0,
                     wrote - hour, hour, u.get("cache_read_input_tokens") or 0,
                     (u.get("server_tool_use") or {}).get("web_search_requests") or 0,
                     fast=u.get("speed") == "fast", us=u.get("inference_geo") == "us")
@@ -268,7 +281,8 @@ class Usage:
         """`{(name, created_at): {tool, context, recent, days}}`.
 
         `tool`, `context` and `recent` are None for an agent with no saved conversation. A day
-        has `tokens`, `seconds`, `cost` and `missing`, the models that have no list price.
+        has `tokens`, `seconds` and `cost`, each None when that day has no record of it, and
+        `missing`, the models that have no list price.
         """
         homes = repo.db_path.parent / codex.HOMES_DIRNAME
         with self.lock:
@@ -307,17 +321,17 @@ class Usage:
         days: dict[str, dict] = {}
 
         def on(day: str) -> dict:
-            return days.setdefault(day, {"tokens": 0, "seconds": None, "cost": None,
+            return days.setdefault(day, {"tokens": None, "seconds": None, "cost": None,
                                          "missing": set()})
 
         for log in logs:
             for day, x in log.by_day(self.prices.table).items():
                 d = on(day)
-                d["tokens"] += x["tokens"]
+                d["tokens"] = (d["tokens"] or 0) + x["tokens"]
                 d["missing"] |= x["missing"]
                 if x["cost"] is not None:
                     d["cost"] = (d["cost"] or 0) + x["cost"]
-        for end, seconds in main.turns if main else []:
+        for end, seconds in (t for log in logs for t in log.turns):
             for day, part in _split_by_day(end, seconds):
                 on(day)["seconds"] = (on(day)["seconds"] or 0) + part
         since = time.time() - RECENT
