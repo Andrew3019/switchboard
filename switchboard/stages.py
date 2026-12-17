@@ -110,6 +110,8 @@ class History:
         self._into = dict(db.execute("SELECT id, moved_to FROM tasks").fetchall())
         # `(task, branch)` to the stage of what has no pull request, and where each agent is.
         self.work: dict[tuple, dict] = {}
+        # `(task, branch)` to the last stage an agent gave it, with a pull request or without.
+        self.given: dict[tuple, dict] = {}
         self.on: dict[tuple, Optional[str]] = {
             (m["name"], m["spawn"]): m["branch"] for found in self.agents.values() for m in found}
         self._was: dict[tuple, str] = {}
@@ -150,7 +152,16 @@ class History:
         same = was is not None and was["stage"] == stage
         self.work[key] = {"stage": stage, "at": was["at"] if same else at, "assumed": assumed,
                           "given": given or bool(same and was["given"])}
+        if given:
+            self._give(key, stage, at)
         return not same
+
+    def _give(self, key: tuple, stage: str, at: int) -> None:
+        if self.given.get(key, {}).get("stage") != stage:
+            self.given[key] = {"stage": stage, "at": at}
+
+    def _pr_key(self, url: str) -> tuple:
+        return self.branch(self.prs[url]["task_id"], self.prs[url]["branch"])
 
     def _where(self, tid: Optional[str]) -> Optional[str]:
         while tid and self._into.get(tid):
@@ -241,6 +252,9 @@ class History:
                 self._set(on, DONE, e["created_at"], assumed=True, given=False)
             if kind == UPDATE and not urls:
                 self._loose.setdefault(on, []).append(e["id"])
+            for u in urls:
+                if stage and u in self.prs and counts(self.prs[u]):
+                    self._give(self._pr_key(u), stage, e["created_at"])
             moved = {u for u in urls if stage and stage_of.get(u) != stage}
             stage_of.update({u: stage for u in urls if stage})
             if kind == UPDATE:
@@ -304,7 +318,14 @@ class History:
         if p.get("took"):                           # an older `sb`: whatever its branch was
             life = self.life(p["took"], e["id"])
             self.work.pop(self.branch(self.home.get(life), self.on.get(life)), None)
-        if kind in ("pr_linked", "pr_reopened") and url in self.prs:
+        if url in self.prs and counts(self.prs[url]):
+            on = self._pr_key(url)
+            if p.get("state") == "merged" or kind == "pr_merged":
+                if on in self.given and (p.get("ended_at") or 0) >= self.given[on]["at"]:
+                    del self.given[on]
+            elif p.get("stage") and (kind == "pr_claimed" or p.get("given")):
+                self._give(on, p["stage"], e["created_at"])
+        if kind in ("pr_linked", "pr_reopened") and url in self.prs and counts(self.prs[url]):
             on, home = self.prs[url]["branch"], self._where(e["task_id"])
             if p.get("was") and self.branch(home, p["was"]) != self.branch(home, on):
                 self._was[(home, on)] = p["was"]
@@ -391,7 +412,10 @@ class History:
                 for m in found if not m["closed"]}
         left = [{"stage": p["stage"], "at": p["stage_at"], "assumed": bool(p["stage_assumed"])}
                 for p in prs if p["state"] == "open" and p["stage"]]
-        left += [x for key, x in own.items() if key in here]
+        # A branch no agent gave a stage says nothing about the task once another part has one.
+        own = {key: x for key, x in own.items() if x["given"] or x["assumed"]} or own
+        left += [x for key, x in own.items() if key in here and (
+            x["given"] or x["assumed"] or not prs)]
         if left:
             low = min(left, key=lambda x: (RANK[x["stage"]], x["at"] or 0))
             seen = sorted({x["stage"] for x in left}, key=RANK.get, reverse=True)
@@ -671,8 +695,8 @@ def opening(db: sqlite3.Connection, tid: str, branch: Optional[str],
     """
     past = History(db)
     key = past.branch(tid, was or branch)
-    now = past.work.get(key)
-    if now and now["given"] and now["stage"] != DONE:
+    now = past.given.get(key)
+    if now and now["stage"] != DONE:
         return {"stage": now["stage"], "at": now["at"], "assumed": False,
                 "joined": past.unlinked(key)}
     return {"stage": ASSUMED, "at": store.now(), "assumed": True, "joined": past.unlinked(key)}

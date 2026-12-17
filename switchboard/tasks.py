@@ -522,7 +522,7 @@ def _save_pr(db: sqlite3.Connection, pr: dict, tid: str, *, by: Optional[str], h
          now["stage"], now["at"], assumed))
     eid = store.log_event(
         db, kind="pr_linked", agent=by, task_id=tid, commit=False, url=pr["url"], how=how,
-        state=state, ours=ours, stage=now["stage"], joined=now["joined"],
+        state=state, ours=ours, stage=now["stage"], joined=now["joined"], given=bool(stage),
         opened_at=_epoch(pr.get("createdAt")), ended_at=ended, **({"was": was} if was else {}))
     if state != "open":
         db.execute("UPDATE task_prs SET posted=? WHERE url=?", (eid, pr["url"]))
@@ -622,8 +622,13 @@ def _local_name(db: sqlite3.Connection, pr: dict, tid: str, me: str, cwd) -> Opt
     said = pr.setdefault("headRefName", here)
     if said == here:
         return was
-    taken = stages._has_branch(cwd, said) or past.open_prs(past.branch(tid, was or here))
-    return None if taken else here
+    if stages._has_branch(cwd, said) or past.open_prs(past.branch(tid, was or here)):
+        return None
+    head = pr.get("headRefOid")
+    upstream = _git(cwd, "rev-parse", "--abbrev-ref", "@{upstream}") or ""
+    pushed = upstream.strip().partition("/")[2] == said \
+        and _git(cwd, "cat-file", "-e", f"{head}^{{commit}}") is not None
+    return here if pushed or (_git(cwd, "rev-parse", "HEAD") or "").strip() == head else None
 
 
 def ignore(db: sqlite3.Connection, target: str, *, me: str) -> dict:

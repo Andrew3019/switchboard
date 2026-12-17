@@ -36,7 +36,7 @@ class StageTest(unittest.TestCase):
             return self.branch + "\n"
         if args[0] == "log":
             return self.reflog
-        return "" if args[0] == "show-ref" else None
+        return "" if args[0] == "show-ref" and args[-1] != "refs/heads/elsewhere" else None
 
     def gh(self, args, cwd, send=None):
         if args[:2] == ["api", "user"]:
@@ -95,18 +95,49 @@ class StageTest(unittest.TestCase):
         self.agent("reviewer", task=tid, parent="helper", branch="helper")
 
         def now():
-            return {x["stage"]: x["n"] for x in stages.History(self.db).stage(tid)["counts"]}
+            return stages.say(stages.History(self.db).stage(tid))
+
+        self.assertEqual(now(), "Clarifying")
 
         for me, stage in (("helper", "Building"), ("reviewer", "In review"),
                           ("helper", "Building"), ("reviewer", "In review")):
             self.update("news", stage, me=me)
-            self.assertEqual(now(), {stage: 1, "Clarifying": 1})
+            self.assertEqual(now(), stage)
         url = self.link(1, "helper", me="helper")
-        self.assertEqual(now(), {"In review": 1, "Clarifying": 1})
+        self.assertEqual(now(), "In review")
         row = self.db.execute("SELECT * FROM task_prs WHERE url=?", (url,)).fetchone()
         self.assertEqual(row["stage_assumed"], 0)
         self.assertEqual(self.update("passed", "Merge ready", me="reviewer").prs, [url])
-        self.assertEqual(now(), {"Merge ready": 1, "Clarifying": 1})
+        self.assertEqual(now(), "Merge ready")
+
+    def test_a_closed_pull_request_leaves_its_branch_the_stage_it_had(self):
+        tid = self.agent("lead", branch="lead")
+        self.branch = "lead"
+        one = self.link(1, "lead")
+        self.update("review", "In review")
+        self.prs[one].update(state="CLOSED", closedAt="2030-01-02T00:00:00Z")
+        tasks.sync(self.db, self.repo)
+        two = self.link(2, "lead")
+        self.assertEqual(stages.say(stages.History(self.db).stage(tid)), "In review")
+        self.prs[two].update(state="CLOSED", closedAt="2030-01-02T00:00:00Z")
+        tasks.sync(self.db, self.repo)
+        self.update("rework", "Building")
+        self.prs[one].update(state="OPEN", closedAt=None)
+        tasks.sync(self.db, self.repo)
+        self.assertEqual(stages.say(stages.History(self.db).stage(tid)), "Building")
+
+    def test_linking_a_pull_request_from_another_branch_leaves_yours_alone(self):
+        for n, extra in ((1, {}), (2, {"author": {"login": "stranger"}})):
+            with self.subTest(**extra):
+                self.agent(f"lead{n}", branch=f"b{n}")
+                self.branch = f"b{n}"
+                self.update("where I am", "In review", me=f"lead{n}")
+                branch = "elsewhere" if n == 1 else self.branch
+                self.link(n, branch, me=f"lead{n}", **extra)
+                work = stages.History(self.db).work
+                self.assertIn("In review", [x["stage"] for (_, b), x in work.items()
+                                            if b == self.branch])
+                self.assertEqual(self.update("more", me=f"lead{n}").prs, [])
 
     def test_naming_the_same_stage_again_keeps_its_age(self):
         tid = self.agent("lead")
