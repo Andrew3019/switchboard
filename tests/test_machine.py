@@ -63,9 +63,9 @@ def fleet(tmp_path, monkeypatch):
              proc(30, agent="closed", pane="p5", socket=ELSEWHERE),
              proc(40, agent="lost", pane="p9", socket=HERE),
              proc(50, agent="closed", pane="p2", socket=HERE),
-             proc(60, name="Browser")]
+             proc(60, name="Browser"), proc(70, agent="closed", pane="p5")]
     m.os = SimpleNamespace(
-        name="x", processes=lambda: procs, memory=lambda: (1, 50.0, None), ticks=lambda: None,
+        name="x", processes=lambda fresh=False: procs, memory=lambda: (1, 50.0, None), ticks=lambda: None,
         swap=lambda: None, window_server=lambda: None, system_times=lambda: None)
     monkeypatch.setattr(machine, "_worktrees", lambda: None)
     monkeypatch.setattr(machine.os, "kill", lambda pid, sig: killed.append((pid, sig)))
@@ -78,15 +78,23 @@ def test_each_process_lands_in_one_row(fleet):
     assert {(a["name"], a["repo"], a["processes"], a["runs"]) for a in got["agents"]} == {
         ("open", "repo", 4, "node"), ("closed", None, 1, None)}
     assert {o["name"]: o["processes"] for o in got["others"]} == {
-        machine.NO_AGENT: 1, machine.OTHER_SESSION: 1, machine.NO_PANE: 1, "herdr": 1,
+        machine.NO_AGENT: 1, machine.OTHER_SESSION: 2, machine.NO_PANE: 1, "herdr": 1,
         "Browser": 1}
     assert [(x["pid"], x["agent"], x["processes"], x["closed_at"]) for x in got["left"]] == [
         (20, "closed", 2, 50)]
 
 
+def test_nothing_is_left_behind_when_neither_session_is_known(fleet):
+    m, repos, killed = fleet
+    m.socket, m.herdr.binary = None, "/nonexistent"
+    assert m.read(repos)["left"] == []
+    assert not m.stop(repos, 70, 70)["ok"]
+    assert killed == []
+
+
 def test_stop_ends_only_what_a_closed_agent_left_running(fleet):
     m, repos, killed = fleet
-    for pid, start in ((20, 999), (30, 30), (40, 40), (50, 50), (60, 60), (12, 12), (99, 99)):
+    for pid, start in ((20, 999), (30, 30), (40, 40), (50, 50), (60, 60), (70, 70), (12, 12), (99, 99)):
         assert not m.stop(repos, pid, start)["ok"]
     panes, m.herdr.pane_ids = m.herdr.pane_ids, lambda: set()
     assert not m.stop(repos, 20, 20)["ok"]

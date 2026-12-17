@@ -115,9 +115,9 @@ class Stats:
 
     # From the machine.
     memory_used_percent: Optional[float] = None
-    memory_pressure: Optional[str] = None     # macOS's own word: Normal, Warning, Critical
-    processor_percent: Optional[float] = None  # of every core together, so never over 100
-    agents: Optional[int] = None              # of this herdr session, over every repo
+    memory_pressure: Optional[str] = None
+    processor_percent: Optional[float] = None
+    agents: Optional[int] = None
     agents_memory_bytes: Optional[int] = None
     agents_processor_percent: Optional[float] = None
     proc_age: Optional[float] = None

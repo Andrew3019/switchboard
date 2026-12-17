@@ -30,14 +30,12 @@ PRESSURE = {1: "Normal", 2: "Warning", 4: "Critical"}
 WORKTREES = Path.home() / ".herdr" / "worktrees"
 WORKTREES_EVERY = 600
 SYSTEM_EVERY = 30
-# One `top` costs about a second of processor time, so it is read less often than `ps`.
 WINDOW_SERVER_EVERY = 120
 BASELINE_LASTS = 120
 OTHERS_BY_MEMORY, OTHERS_BY_PROCESSOR = 6, 3
 NO_AGENT, OTHER_SESSION, NO_PANE = (
     "Panes with no agent", "Agents of another herdr session", "Agents with no pane")
 SHELLS = {"sh", "bash", "zsh", "dash", "fish", "login", "env"}
-# What Claude and Codex keep beside themselves, which says nothing about the work.
 HELPERS = {"caffeinate", "codex-code-mode-host", "git"}
 TAKES_A_SCRIPT = re.compile(r"(python|node|ruby|perl|deno|bun|tsx|sh|bash|zsh)[\d.]*$", re.I)
 TAKES_A_COMMAND = {"npm", "pnpm", "yarn", "npx", "cargo", "go", "make", "uv", "docker"}
@@ -143,11 +141,13 @@ class Identity(NamedTuple):
 
 
 class Proc(NamedTuple):
+    """`spent` is seconds of processor time, `children` the same for children that have ended."""
+
     pid: int
     parent: int
-    start: int                  # microseconds since 1970, or the system's own clock on Linux
-    spent: float                # seconds of processor time
-    children: float             # the same, of its children that have ended
+    start: int
+    spent: float
+    children: float
     memory: int
     who: Identity
 
@@ -243,8 +243,11 @@ class _Mac:
         return {"used": usage[2], "total": usage[0],
                 "moved": pages and (pages[0] * page, pages[1] * page)}
 
-    def processes(self) -> list[Proc]:
-        """Every process of this user. The kernel refuses the others."""
+    def processes(self, fresh: bool = False) -> list[Proc]:
+        """Every process of this user. The kernel refuses the others.
+
+        Names are kept between reads, since only `exec` changes them, unless `fresh`.
+        """
         room = self.lib.proc_listallpids(None, 0) + 256
         pids = (ctypes.c_int * room)()
         found, known = [], {}
@@ -256,8 +259,8 @@ class _Mac:
             parent = struct.unpack_from("I", about, 16)[0]
             seconds, micros = struct.unpack_from("2Q", about, 120)
             start = seconds * 1_000_000 + micros
-            key = (pid, start, about[48:96])    # `exec` keeps the pid and the start time
-            who = self.known.get(key) or self._identify(pid)
+            key = (pid, start, about[48:96])
+            who = (not fresh and self.known.get(key)) or self._identify(pid)
             if who is None:
                 continue
             known[key] = who
@@ -269,10 +272,12 @@ class _Mac:
 
     def _identify(self, pid: int) -> Optional[Identity]:
         size = ctypes.c_size_t(len(self.args))
-        which = (ctypes.c_int * 3)(1, 49, pid)              # CTL_KERN, KERN_PROCARGS2
-        if self.lib.sysctl(which, 3, self.args, ctypes.byref(size), None, 0):
+        which = (ctypes.c_int * 3)(1, 49, pid)
+        failed = self.lib.sysctl(which, 3, self.args, ctypes.byref(size), None, 0)
+        said = b"" if failed else memoryview(self.args)[:size.value].tobytes()
+        ctypes.memset(self.args, 0, len(self.args))
+        if failed:
             return None
-        said = memoryview(self.args)[:size.value].tobytes()
         count = struct.unpack_from("i", said)[0]
         path, _, rest = said[4:].partition(b"\0")
         words = rest.lstrip(b"\0").split(b"\0")
@@ -328,7 +333,7 @@ class _Linux:
         return {"used": said["SwapTotal"] - said["SwapFree"], "total": said["SwapTotal"],
                 "moved": None}
 
-    def processes(self) -> list[Proc]:
+    def processes(self, fresh: bool = False) -> list[Proc]:
         tick, page, me = os.sysconf("SC_CLK_TCK"), os.sysconf("SC_PAGE_SIZE"), os.getuid()
         found = []
         for entry in os.scandir("/proc"):
@@ -342,7 +347,7 @@ class _Linux:
                 argv = os.fsdecode((at / "cmdline").read_bytes()).split("\0")[:-1]
                 who = _identity(os.readlink(at / "exe"), argv,
                                 (at / "environ").read_bytes().split(b"\0"))
-            except OSError:                     # it ended, or it is not ours to read
+            except OSError:
                 continue
             found.append(Proc(int(entry.name), int(n[1]), int(n[19]),
                               (int(n[11]) + int(n[12])) / tick,
@@ -486,22 +491,25 @@ class Machine:
             return out
 
     def stop(self, repos: Iterable[Any], pid: int, start: int) -> dict:
-        """Ask a process a closed agent left running to end, if it still is one."""
+        """Ask a process a closed agent left running to end, if it still is one.
+
+        herdr can take seconds to answer, so the process is read again right before the signal.
+        """
         with self.lock:
-            procs = {p.pid: p for p in self.os.processes()}
+            procs = {p.pid: p for p in self.os.processes(fresh=True)}
             _, left = self._sort(repos, procs)
-        if left is None:
-            return {"ok": False, "error": "herdr did not answer, so nothing was stopped"}
-        # herdr may have taken seconds to answer, so the process is looked at once more.
-        still = next((p for p in self.os.processes() if p.pid == pid), None)
-        if pid not in left or not still or still.start != start or still.who != procs[pid].who:
-            return {"ok": False, "error": "That process is no longer one a closed agent left "
-                                          "running, so nothing was stopped"}
-        try:
-            os.kill(pid, signal.SIGTERM)
-        except OSError as e:
-            return {"ok": False, "error": f"It could not be stopped: {e.strerror}"}
-        return {"ok": True, "error": None}
+            if left is None:
+                return {"ok": False, "error": "herdr did not answer, so nothing was stopped"}
+            still = next((p for p in self.os.processes(fresh=True) if p.pid == pid), None)
+            if pid not in left or not still or still.start != start \
+                    or still.who != procs[pid].who:
+                return {"ok": False, "error": "That process is no longer one a closed agent "
+                                              "left running, so nothing was stopped"}
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except OSError as e:
+                return {"ok": False, "error": f"It could not be stopped: {e.strerror}"}
+            return {"ok": True, "error": None}
 
     def _swap(self, now: float) -> Optional[dict]:
         swap = self.os.swap()
@@ -542,7 +550,7 @@ class Machine:
         for pid, p in procs.items():
             agent, pane, socket = owned[pid] or (None, None, None)
             top = None
-            if agent and socket == self.socket and panes is not None and pane \
+            if agent and socket and socket == self.socket and panes is not None and pane \
                     and pane not in panes and agent in closed:
                 top = root(pid)
             if top:
@@ -598,11 +606,11 @@ class Machine:
             system, _ = self.system.get(self._system)
             windows, _ = self.window_server.get(self.os.window_server)
             worktrees, _ = self.worktrees.get(_worktrees)
-        if windows:
-            others.append({"name": "WindowServer", "processes": 1, **windows,
-                           "processor": system and system["WindowServer"]})
-        others.sort(key=lambda x: -x["memory"])
-        shown = others[:OTHERS_BY_MEMORY]
+        if windows or system:
+            others.append({"name": "WindowServer", "processes": 1, "memory": None,
+                           "processor": system and system["WindowServer"], **(windows or {})})
+        others.sort(key=lambda x: -(x["memory"] or 0))
+        shown = [x for i, x in enumerate(others) if i < OTHERS_BY_MEMORY or x["memory"] is None]
         shown += [x for x in sorted(others, key=lambda x: -(x["processor"] or 0))
                   [:OTHERS_BY_PROCESSOR] if x not in shown and (x["processor"] or 0) >= 1]
         counted = sum(x["processor"] or 0 for x in [*agents, *shown, *(gone or [])])
