@@ -39,12 +39,13 @@ Entry format: one short claim, plus the date it was confirmed.
 
 ## Critical user journeys (CUJs)
 
-**Starting work.** I type what I want in the New task box on `sb web`, or run
-`sb new "<what I want>"` anywhere in the repo. The dispatcher is now one short model call:
-it reads my text once, decides which task it belongs to, and is gone. `sb` then starts an
-agent in a new task, or sends my text to the agent already on that work and brings it back
-if it was closed. The agent gets my exact words. If the text is unclear I get a question, and
-nothing starts until I answer it. With no text, an empty agent starts and waits for my first
+**Starting work.** I type what I want in the New task box on `sb web`, or run `sb new "<what
+I want>"` anywhere in the repo. The dispatcher is now one short model call: it reads my text
+once, decides which task it belongs to, and is gone. `sb` then starts an agent in a new
+task, or sends my text to the agent already on that work and brings it back if it was
+closed. If that agent cannot come back, or I ask for another one, a new agent joins the same
+task. The agent gets my exact words. If the text is unclear I get a question, and nothing
+starts until I answer it. With no text, an empty agent starts and waits for my first
 message. Each job has its own Undo for 10 minutes. `sb start` starts nothing now and points
 to `sb new`. — confirmed 2026-08-09, replaced by the New task box and `sb new` 2026-12-17
 
@@ -399,8 +400,8 @@ lead or a worker 2026-08-15, the capability half 2026-08-23
 
 **One space per repo, and everything else nested under it.** That is what the herdr UI
 should show. The exception is a dispatcher still open, which has a single space of its own.
-The New task box and `sb new` add none. — confirmed 2026-08-14, the dispatcher's space
-narrowed to those still open 2026-12-17
+An agent started with `sb new` gets its space under the repo like any other. — confirmed
+2026-08-14, the dispatcher's space narrowed to those still open 2026-12-17
 
 **Where that model can bend, and it is deliberately left bending.** herdr picks one pane
 already sitting in a repo's folder to serve as that repo's group parent. A dispatcher's
@@ -416,17 +417,18 @@ dispatches into, which `sb start` never supported. So this is a known limitation
 not pending work. — confirmed 2026-08-14
 
 **A dispatcher only dispatches; it does not interpret the engineering solution.** It decides
-which repo and task the text belongs to, how many jobs it holds, and whether a worker or a
-researcher owns each. It never rewrites Andrew's words, and it passes no questions or reports
-on, because it is gone before the work starts. It asks only when the text could mean two
-different jobs or continues work it cannot find, and never how to do the work. Closing,
-renaming, moving and approving are not done from the box: the answer names the button that
-does it. Research, direct and shaped paths are task-owner judgments after context is
-gathered, not categories Andrew must choose before a context-free dispatcher can act.
-Choosing who owns the work never decides how that owner must solve or decompose it. A
-dispatcher still open keeps the same limit, and it does relay: it passes Andrew's words to a
-child and puts that child's first report in front of him. — confirmed 2026-08-27, the single
-call that relays nothing 2026-12-17
+which repo and task the text belongs to, how many jobs it holds, and who owns each. It never
+rewrites Andrew's words, and it passes no questions or reports on, because it is gone before
+the work starts. It asks only when the text could mean two different jobs, continues work it
+cannot find, or belongs in another repo, and never how to do the work. Closing, renaming,
+moving and approving are not done from the box: the answer names the button that does it.
+Research, direct and shaped paths are task-owner judgments after context is gathered, not
+categories Andrew must choose before a context-free dispatcher can act. Choosing who owns
+the work never decides how that owner must solve or decompose it. A dispatcher still open
+does not interpret either. It asks only when a missing decision materially changes the owner
+or its authority, and it does relay: it passes Andrew's words to a child and puts that
+child's first report in front of him. — confirmed 2026-08-27, the single call that relays
+nothing 2026-12-17
 
 **A delegation brief goes to `.switchboard/briefs/<name>/brief.md`.** A task argument
 cannot carry a newline, so a dispatcher or lead relaying an ask longer than one line writes
@@ -478,8 +480,8 @@ repo — that is the record's silence, not a failed attempt to provoke one. What
 is that the fallback named then is now built. A lead may choose an isolated worktree for a
 particular spawn, and that is exactly the shape it was described in: a per-spawn escape
 hatch asked for one child at a time, not an isolated-by-default rebuild. Shared is still the
-default for everyone below the top. — confirmed 2026-08-14, the escape hatch built
-2026-08-23, `sb new` 2026-12-17
+default for everyone below those. — confirmed 2026-08-14, the escape hatch built 2026-08-23,
+`sb new` 2026-12-17
 
 **A lead owns the requested outcome and may perform every ordinary part of it.** It may
 investigate, read and edit the codebase, design, implement, verify, integrate, communicate
@@ -768,11 +770,12 @@ under **When the PR opens** in the CUJs above, never in a second comment.
 
 **Siblings are not invisible to each other; any other dispatcher's entire tree is
 invisible.** Across that boundary agents cannot `sb tell` or anything else. It now applies
-only to dispatchers still open. Everything I start myself is one group with no boundary
-inside it: every agent started from the New task box or with `sb new`, in any task, and
-everything under them. Those agents can message each other, and a message from an agent in
-another task is labelled with that task. Separating two subtrees inside one dispatcher's tree
-is not something we have to do. — confirmed 2026-08-09, agents I start myself 2026-12-17
+only to dispatchers still open. Everything I start myself in one repo is one group with no
+boundary inside it: every agent started from the New task box or with `sb new`, in any task,
+and everything under them. Those agents can message each other, and a message from an agent
+in another task is labelled with that task. Separating two subtrees inside one dispatcher's
+tree is not something we have to do. — confirmed 2026-08-09, agents I start myself
+2026-12-17
 
 **Only agents have the scope constraints.** The board is shared, and from it Andrew
 crosses freely into any tree. The New task box acts as him, so it reaches any task too. —
