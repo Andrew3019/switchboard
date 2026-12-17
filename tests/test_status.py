@@ -1805,8 +1805,7 @@ _STATUS_JSON_SAMPLE = {                                  # a minimal legal argv 
     "cleanup": [], "workspace": ["list"], "restore": ["w1"],
     "grant": ["w1", "spawn"],
     "who-holds": ["spawn"],
-    # Both arguments optional: with none it prints what the caller is tuned to.
-    "configure": [],
+    "configure": ["--layers"],
     "merge": ["w1"], "task": ["list"], "update": ["news"],
     "inspect": ["w1"], "log": [], "usage": [],
     "board": [], "web": [], "flush": [], "reconcile": [], "sweep": [],

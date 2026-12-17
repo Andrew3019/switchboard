@@ -1015,7 +1015,7 @@ class BareCascadeTest(CloseHarness, unittest.TestCase):
     def test_a_space_a_descendant_only_joined_is_never_touched(self):
         """The cascade is the spaces this subtree FORKED, not every space it is filed in.
 
-        `sb delegate --workspace <name>` files a child into a space somebody else opened,
+        `sb delegate --worktree <name>` files a child into a space somebody else opened,
         so a descendant of one top can carry another top's workspace on its row. Keyed on
         that value the close would delete a sibling top's worktree — clean and idle is
         exactly what the cascade takes, and no gate can tell whose it is. Keyed on the
@@ -1137,7 +1137,7 @@ class CrashedMarkTest(CloseHarness, unittest.TestCase):
         """The regression, and the brick it comes from. A person has no `agents` row, so
         `_owner_gone` can only ever answer "cannot tell" about one — and under the old
         rule that read as a live owner, which offered no flag. Crash a teardown the human
-        was running and the mark was set forever, with `workspace_new` and `--workspace`
+        was running and the mark was set forever, with `workspace_new` and `--worktree`
         refusing the name too: no verb reached the row again and the way back was editing
         the store by hand."""
         path = self.space()

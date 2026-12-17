@@ -71,7 +71,7 @@ class PrecedenceTest(_Isolation, unittest.TestCase):
     """The three rules, each alone."""
 
     def test_rule_1_a_named_workspace_wins_whoever_the_caller_is(self):
-        """`--workspace`, `sb start`, a workspace lead's placement: `inherited` is false,
+        """`--worktree <name>`, `sb start`, a workspace lead's placement: `inherited` is false,
         so the `mints_space` branch is never asked — even of a TOP, which is the caller
         that would otherwise always fork."""
         r = self._open("api", me=self._root("other-top"))
@@ -135,7 +135,7 @@ class OrderedNotIndependentTest(_Isolation, unittest.TestCase):
 
     def test_the_mints_space_branch_beats_an_explicit_isolation_shared(self):
         """Rule 2 over rule 3, and this is what "kept verbatim" means: a top's spawn forks
-        whether or not `shared` was asked for. Typing `--isolation shared` at a top cannot
+        whether or not `shared` was asked for. Typing `--worktree same` at a top cannot
         put a child in the human's own checkout."""
         kid = self.b.delegate("t", topic="t", role="worker", me=self._root(),
                               isolation="shared")
@@ -327,7 +327,7 @@ class ZeroRegressionTest(_Isolation, unittest.TestCase):
 
 
 class NonPrimaryCallerTest(_Isolation, unittest.TestCase):
-    """WHERE the worktree is created FROM — the half of `--isolation own` a live
+    """WHERE the worktree is created FROM — the half of `--worktree new` a live
     shakedown found broken (`.switchboard/notes/qa-shakedown-live-fleet.md` §2).
 
     herdr's `create_worktree`/`open_worktree` take `--cwd` to name WHICH REPO, and it

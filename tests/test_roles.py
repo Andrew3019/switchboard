@@ -641,7 +641,7 @@ class RolesTest(unittest.TestCase):
         it: "a rule in both places is paid for twice and drifts". The protocol carries the
         `sb block` two-step, the `sb delegate` / `--name` syntax and the waiting syntax, and
         every agent reads it BEFORE its role file — so a role restating any of them buys
-        nothing and gives the two copies room to disagree. `--isolation own` and
+        nothing and gives the two copies room to disagree. `--worktree new` and
         `sb merge <child>` are the same rule one layer further out: they are guidance rows
         that fire at the delegate itself, and a rule that moves to the ledger is deleted
         from the spawn prompt.
@@ -656,7 +656,7 @@ class RolesTest(unittest.TestCase):
                 self.assertIn(canonical, p)
         for name in ("worker", "dispatcher", "researcher"):
             said = r[name].prompt
-            for restated in ("--name", "short line", "sb waiting", "--isolation own",
+            for restated in ("--name", "short line", "sb waiting", "--worktree new",
                              "sb merge"):
                 with self.subTest(role=name, restated=restated):
                     self.assertNotIn(restated, said)

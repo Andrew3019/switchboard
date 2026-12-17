@@ -14,6 +14,8 @@ Everything runs through `cli.main` against `test_workspace.FakeHerdr`.
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import sys
 import unittest
@@ -76,7 +78,7 @@ class OneCallTest(SpawnConfigSandbox):
         self.as_agent("lead-1")
         self.live("lead-1")
         got = self.spawned(
-            "--assignment", "build the thing properly",
+            "build the thing properly",
             "--role", "worker", "--model", "careful",
             "--preset", "be brief", "--preset", "and correct",
             "--worktree", "same",
@@ -118,17 +120,6 @@ class OneCallTest(SpawnConfigSandbox):
         self.assertTrue(any("beta" in p for p in prompts), prompts)
         self.assertTrue(got["name"])
 
-    def test_assignment_beside_the_positional_task_is_refused(self):
-        """Two tasks in one call is a caller that has said two things, and picking one
-        silently is how a child does the job its parent did not send."""
-        self.as_agent("lead-1")
-        self.live("lead-1")
-        code, _, err = self.spawn("do this", "--assignment", "no, this", "--name", "x y")
-        self.assertEqual(code, 2)          # a usage error, like argparse's own
-        self.assertIn("same thing", err)
-        self.assertEqual(self.h.started, [])
-
-
 class PlacementTest(SpawnConfigSandbox):
     """Claim 2: the delegator chooses, and the choice it does not make is unchanged."""
 
@@ -159,7 +150,7 @@ class PlacementTest(SpawnConfigSandbox):
 
     def test_worktree_names_an_existing_workspace_to_join(self):
         """§8's third placement — "another isolated one" — and the one that must already
-        exist: `--workspace` joins and never forks, and this resolves to it."""
+        exist: it joins and never forks."""
         self.as_agent("lead-1")
         self.live("lead-1")
         first = self.spawned("do it", "--worktree", "new", "--name", "a thing")["name"]
@@ -167,20 +158,20 @@ class PlacementTest(SpawnConfigSandbox):
                               "--stage", "Building")
         self.assertEqual(self.row(joiner["name"])["workspace"], first)
         self.assertEqual(joiner["workspace"], first)
-
-    def test_worktree_beside_isolation_or_workspace_is_refused(self):
-        """One question, one flag. Two spellings of the same choice in one call is a
-        caller that has not decided, and resolving it by precedence is how a child ends up
-        somewhere nobody asked for."""
+    def test_an_option_that_was_removed_names_its_replacement_and_starts_nothing(self):
         self.as_agent("lead-1")
         self.live("lead-1")
-        for extra in (("--isolation", "own"), ("--workspace", "elsewhere")):
-            with self.subTest(extra=extra[0]):
-                code, _, err = self.spawn("do it", "--worktree", "same", *extra,
-                                          "--name", "a thing")
-                self.assertEqual(code, 2)
-                self.assertIn(extra[0], err)
-                self.assertEqual(self.h.started, [])
+        for old, value, instead in (("--isolation", "own", "--worktree new"),
+                                    ("--workspace", "api", "--worktree <name>"),
+                                    ("--assignment", "do it", "the task itself")):
+            with self.subTest(old=old):
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as end:
+                    cli.main(["delegate", old, value, "--name", "a thing"])
+                self.assertEqual(end.exception.code, 2)
+                self.assertEqual(len(err.getvalue().splitlines()), 1)
+                self.assertIn(instead, err.getvalue())
+        self.assertEqual(self.h.started, [])
 
 
 if __name__ == "__main__":

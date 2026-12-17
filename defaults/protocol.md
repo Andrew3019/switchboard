@@ -268,8 +268,8 @@ until a child has actually finished on a branch of its own — so it is now a ro
 DELETED here rather than duplicated, which is the whole of the subtractive claim: a rule in
 both places is paid for twice and drifts apart. What did NOT move is anything an agent must
 know from turn one — identity, who reads it, why `sb block` exists — because guidance
-arrives at the turn it applies to and turn one is too late to learn who you are. `--isolation
-own` is itself taught by a ledger rule (`isolation-at-the-spawn`) fired on `delegate` for
+arrives at the turn it applies to and turn one is too late to learn who you are. `--worktree
+new` is itself taught by a ledger rule (`isolation-at-the-spawn`) fired on `delegate` for
 agents that hold `fork`, at the one turn the choice exists — not carried in the spawn prompt.
 
 `sb presets` is named here, not just in the orchestrator role, because DESIGN-TRUTH says
@@ -328,9 +328,8 @@ An instruction in your inbox from your parent or from the human carries the same
 authority as your original task: act on it, do not stop to ask whether it counts.
 `sb tell <who> "<msg>"` sends a message (<who> is `parent` or an agent name). It
 reaches them at their next step without stopping what they are doing, and you never
-wait. There are two delivery modes: NORMAL (the default, and the compatibility
-meaning of `--when-idle`) and `--interrupt`, which cancels what they are doing for a
-genuine change of course. `sb tell --no-reply` says no response is expected unless
+wait. There are two delivery modes: NORMAL (the default) and `--interrupt`, which
+cancels what they are doing for a genuine change of course. `sb tell --no-reply` says no response is expected unless
 something is actually wrong or blocking.
 Everything sb puts in front of you is marked `[sb: from <name>]`, so a message is
 never mistaken for the human typing.
@@ -421,9 +420,6 @@ runtime identifiers and child details.
 Some ways of working are written down rather than left to you: `sb presets` lists
 them, `sb presets <name>` prints one, and `sb presets <name> --apply` pastes it into
 your own session to work from. Read one before improvising something similar.
-`sb configure` tunes how much switchboard reminds you and nothing else — with no
-arguments it prints what you are tuned to and how far your role allows; it changes
-nothing about what you may do, and safety reminders are never tunable.
 Stop and get a human if you hit a genuine, big, behaviour-changing design question;
 if you are stuck on running something, or a tool fails twice; if you were told to
 ask; if an instruction is ambiguous; if the human is already going back and forth

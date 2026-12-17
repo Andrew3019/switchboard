@@ -1,13 +1,10 @@
-"""Phase 1 — legibility: `sb who-holds` and the divergence marker (#163-A, C3).
+"""Phase 1 — legibility: the divergence marker (#163-A, C3).
 
 Capabilities are now fluid — seeded by the role's full template at spawn, widened by a
 grant — while the ROLE label is frozen at spawn. That is a readable design only if the drift between the two is
-VISIBLE, and these pin the two devices that make it so (§2.5):
-
-* the **`sb status` ROLE column** carries a SIGNED marker — widened and narrowed are
-  different news, and one undirected mark would collapse them into an unreadable bit;
-* **`sb who-holds <cap>`** answers the reverse question no per-row rendering can, in one
-  scan that reads no parent column and therefore survives a promote.
+VISIBLE, and these pin the device that makes it so (§2.5): the **`sb status` ROLE column**
+carries a SIGNED marker — widened and narrowed are different news, and one undirected mark
+would collapse them into an unreadable bit.
 """
 
 from __future__ import annotations
@@ -20,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from switchboard import board, status as status_mod, store  # noqa: E402
 from switchboard.broker import (  # noqa: E402
-    CAP_DISPATCH, CAP_FORK, CAP_SPAWN, CAP_WRITE_TRACKED, Broker,
+    CAP_DISPATCH, CAP_FORK, Broker,
 )
 
 from test_grants import Fixture  # noqa: E402
@@ -58,58 +55,6 @@ class Legibility(Fixture):
 
 
 # ---------------------------------------------------------------------------
-# `sb who-holds <cap>`
-# ---------------------------------------------------------------------------
-
-
-class WhoHoldsTest(Legibility, unittest.TestCase):
-
-    def test_it_lists_every_holder_and_keeps_delegable_apart(self):
-        """Objectives 1 and 4. Held and delegable-only are different answers to "who can
-        write?" — one is a writer, the other only equips writers — and provenance rides
-        along because the ROLE column deliberately does not carry it."""
-        top = self.top()
-        lead = self.spawn(top, "worker", "l")
-        worker = self.spawn(lead, "worker", "w")
-        # Narrowed by hand: since #326 no shipped role is short of `write-tracked`, so the
-        # "equips writers without writing" half has to be built. What is pinned — held and
-        # delegable-only are different answers — is unchanged.
-        researcher = self.spawn(lead, self.narrow("reader", CAP_SPAWN), "r")
-        self.b.grant(researcher, CAP_WRITE_TRACKED, delegable=True, me=lead,
-                     reason="to equip its workers")
-
-        holders = {h["agent"]: h for h in self.b.who_holds(CAP_WRITE_TRACKED)}
-        self.assertEqual(set(holders), {lead, worker, researcher})
-        self.assertNotIn(top, holders)                       # the top never writes
-        self.assertTrue(holders[worker]["held"])
-        self.assertIsNone(holders[worker]["granted_by"])      # seeded, nobody's decision
-        self.assertFalse(holders[researcher]["held"])         # pass-through only
-        self.assertTrue(holders[researcher]["delegable"])
-        self.assertEqual(holders[researcher]["granted_by"], lead)
-        self.assertEqual(holders[researcher]["reason"], "to equip its workers")
-
-    def test_it_does_not_depend_on_the_tree_shape(self):
-        """Objective 3: the audit a promote cannot invalidate. `parent` is write-once
-        today, so this moves the row the way F2 eventually will and asserts the answer is
-        the same — the query reads no parent column at all."""
-        top = self.top()
-        lead = self.spawn(top, "worker", "l")
-        other = self.spawn(top, "worker", "l2")
-        worker = self.spawn(lead, "worker", "w")
-        before = self.b.who_holds(CAP_WRITE_TRACKED)
-        self.db.execute("UPDATE agents SET parent=? WHERE name=?", (other, worker))
-        self.db.commit()
-        self.assertEqual(self.b.who_holds(CAP_WRITE_TRACKED), before)
-
-    def test_a_capability_that_does_not_exist_is_refused_not_answered(self):
-        """`sb who-holds wrte-tracked` returning "nobody" reads as an all-clear. Same
-        fail-closed rule the grant path applies to the same typo."""
-        self.top()
-        with self.assertRaises(ValueError):
-            self.b.who_holds("wrte-tracked")
-
-
-# ---------------------------------------------------------------------------
 # The `sb status` ROLE column
 # ---------------------------------------------------------------------------
 
@@ -118,7 +63,7 @@ class DivergenceMarkerTest(Legibility, unittest.TestCase):
 
     def test_caps_equal_to_the_template_draw_the_plain_role_name(self):
         """The absence of a marker IS the signal — a label with no mark must be
-        trustworthy, or every row has to be checked against `sb who-holds`. Since #326 that
+        trustworthy, or every row has to be checked by hand. Since #326 that
         is every ordinary row in a fleet, which makes it worth more rather than less."""
         top = self.top()
         lead = self.spawn(top, "worker", "l")

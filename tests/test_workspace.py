@@ -409,7 +409,7 @@ class WorkspaceTest(Fixture, unittest.TestCase):
     # -- attaching: the same name is always the same place -----------------
     #
     # `_attach_workspace` is what both remaining doors go through — a top's fork, and
-    # `--workspace` joining one — so what it does with a name is pinned here directly
+    # `--worktree <name>` joining one — so what it does with a name is pinned here directly
     # rather than through a verb. The name IS the branch, and a branch that already exists
     # is somewhere to go, not a collision to route around.
 
@@ -1123,7 +1123,7 @@ class ForkRuleTest(Fixture, unittest.TestCase):
         with self.assertRaises(ValueError) as cm:
             b.delegate("t", role="worker", name="spike", me="root")
         self.assertIn("--name", str(cm.exception))           # spawn under another name
-        self.assertIn("--workspace spike", str(cm.exception))   # or join what is there
+        self.assertIn("--worktree spike", str(cm.exception))   # or join what is there
 
     def test_a_refused_fork_spawns_nothing_and_holds_no_name(self):
         """Refused BEFORE anything is claimed, so the name is free for the retry the
@@ -1251,12 +1251,12 @@ class ForkBaseTest(Fixture, unittest.TestCase):
 
 
 class JoinWorkspaceTest(Fixture, unittest.TestCase):
-    """`sb delegate --workspace <name>` — join a workspace somebody already opened.
+    """`sb delegate --worktree <name>` — join a workspace somebody already opened.
 
     The other half of the fork rule: a spawn either forks its own worktree or joins one by
     name, and a joined workspace is shared — same branch, same checkout, same herdr
     workspace, however many agents are in it. The one thing it must never do is create,
-    because `--workspace` is what you type when a fork was refused.
+    because `--worktree <name>` is what you type when a fork was refused.
     """
 
     def _join(self, name: str, *, me: str = "root") -> str:

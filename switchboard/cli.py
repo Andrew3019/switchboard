@@ -121,6 +121,16 @@ def _role_help() -> str:
     return f"{listed}or --as <prompt> with one of them for a custom prompt (see: sb roles)"
 
 
+class _Gone(argparse.Action):
+    """An option that was removed. Typing it does nothing but print its replacement, `const`."""
+
+    def __init__(self, *args, **kw):
+        super().__init__(*args, nargs="?", **kw)
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        parser.exit(2, f"sb: {option_string} was removed, and nothing was done: {self.const}\n")
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="sb", description="switchboard")
     p.add_argument("--json", action="store_true", help="machine-readable output")
@@ -232,9 +242,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="put this agent in an existing task (see `sb task list`) instead "
                         "of starting one. For a person or a dispatcher: an agent spawned "
                         "by anyone else joins its caller's task")
-    d.add_argument("--assignment", metavar="TASK",
-                   help="the task, named as §11 names it — the same thing as the "
-                        "positional TASK and refused beside it")
+    d.add_argument("--assignment", action=_Gone, help=argparse.SUPPRESS,
+                   const="give the task itself, as in sb delegate \"<task>\"")
     d.add_argument("--task-file", metavar="PATH",
                    help="validate this file and give the child a pointer to read and "
                         "follow it; contents are not injected. TASK may be a one-line "
@@ -266,27 +275,15 @@ def build_parser() -> argparse.ArgumentParser:
                         '(e.g. --name "api client") — the agent is named '
                         "<role>-<topic>, and that is also its workspace and its branch. "
                         "Required: a spawn with nothing to be named for is refused")
-    d.add_argument("--workspace", metavar="NAME",
-                   help="join this EXISTING workspace instead of working where you are "
-                        "(a workspace is opened by a dispatcher delegating: the "
-                        "child's --name is the workspace's name)")
-    # WHERE the child works, when nothing else has already decided (`--workspace` and a
-    # top's fork both outrank it — broker `isolates`). `own` needs the `fork` capability.
-    d.add_argument("--isolation", choices=broker_mod.ISOLATIONS, default=None,
-                   help="'shared' (the default) works in YOUR checkout, alongside you and "
-                        "your other children; 'own' gives this child a worktree and "
-                        "branch of its own to be merged back later (needs `fork`). "
-                        "`--worktree` says the same thing in one flag")
-    # PLACEMENT AS ONE CHOICE (§8: "the delegator chooses placement"). The three answers
-    # already existed across two flags — `--isolation shared`, `--isolation own`,
-    # `--workspace <name>` — which made "where does this child work" a question you had to
-    # know the shape of before you could ask it. This is the one flag that asks it, and it
-    # resolves to exactly those two, so there is no second placement path.
-    d.add_argument("--worktree", metavar="WHERE",
+    d.add_argument("--workspace", action=_Gone, help=argparse.SUPPRESS,
+                   const="use --worktree <name>")
+    d.add_argument("--isolation", action=_Gone, help=argparse.SUPPRESS,
+                   const="use --worktree new for a worktree of its own, or --worktree same "
+                         "to share yours")
+    d.add_argument("--worktree", metavar="WHERE", default=WORKTREE_SAME,
                    help="where this child works: 'same' (your checkout — the default), "
                         "'new' (a worktree and branch of its own, needs `fork`), or the "
-                        "NAME of an existing workspace to join. Refused beside "
-                        "--isolation/--workspace, which are the same choice spelled long")
+                        "NAME of an existing workspace to join")
     d.add_argument("--model", help=_tier_help())
     staged(d, "where YOUR work is now, not the child's: In review when you start a reviewer. "
               "Required from a task's main agent")
@@ -320,7 +317,7 @@ def build_parser() -> argparse.ArgumentParser:
                         "without being able to do it itself")
     g.add_argument("--reason", help="why, recorded with your name against the grant")
 
-    # The other half of `--isolation own`: a fork gives a child its own branch, and this
+    # The other half of `--worktree new`: a fork gives a child its own branch, and this
     # is the way back off it. Assembly, not landing — see `Broker.merge`.
     mg = cmd(
         "merge", help="fold a finished child's branch into YOUR branch",
@@ -335,41 +332,13 @@ def build_parser() -> argparse.ArgumentParser:
                     "is done.")
     mg.add_argument("child", help="the finished child whose branch is folded in")
 
-    # The reverse of a grant: per-row rendering says what ONE agent may do, and this says
-    # who may do one THING. Not human-only and not subtree-scoped — an audit that stops at
-    # the caller's own subtree cannot answer the question anybody asks it (§2.1).
-    wh = cmd("who-holds", help="list every agent holding a capability, project-wide",
-             description="The reverse capability query. One scan over the capability "
-                         "rows, so it does not depend on the tree's shape and a promote "
-                         "cannot invalidate it. Says who may DO the thing and, apart, who "
-                         "may only pass it DOWN — and who granted it.")
-    wh.add_argument("cap", metavar="CAPABILITY",
-                    help="the capability string (see: sb capabilities)")
+    cmd("who-holds", hidden=True).add_argument("cap", nargs="*")
 
-    # The one verb that acts on the caller itself. `grant` above hands somebody else a
-    # right and is bounded by a subtree check; this tunes nothing but how loudly
-    # switchboard talks to YOU, takes no target at all, and is bounded by the ceiling in
-    # your own role template — which nothing above you can lift, and which a promote
-    # cannot move. Safety-critical reminder categories are not tunable at any ceiling.
-    cf = cmd("configure",
-             help="tune your own reminder settings, or read the repo's config layers",
-             description="Self-directed and self-directed only: there is no target agent, "
-                         "and no agent configures another. With no arguments it prints "
-                         "what you are tuned to and how far your role may go. It changes "
-                         "how loudly switchboard talks to you and never what you may do — "
-                         "capabilities are granted from above with `sb grant`. "
-                         "`--layers` is the other subject: the REPO's configuration, read "
-                         "only, as switchboard's default against this repo's override.")
-    cf.add_argument("setting", nargs="?",
-                    help="e.g. reminders, reminders.<category>, debounce; with --layers, a "
-                         "dotted prefix such as `timeouts`")
-    cf.add_argument("value", nargs="?", help="the value to set it to")
-    # The two-level model, surfaced (spec §10). READ ONLY and a different subject from the
-    # rest of this verb — that one is an agent tuning itself inside its role's ceiling, this
-    # is where every default in the repo comes from and what overrode it. Under `configure`
-    # rather than a verb of its own because they are the same question asked at two scopes,
-    # and an agent that has just been refused a value is the reader most likely to want the
-    # layer behind it. The browser (wave 12) edits what this reports; `--json` is its shape.
+    cf = cmd("configure", help="read the repo's config layers",
+             description="With `--layers`, the repo's configuration, read only, as "
+                         "switchboard's default against this repo's override.")
+    cf.add_argument("prefix", nargs="*",
+                    help="show only the settings under a dotted prefix such as `timeouts`")
     cf.add_argument("--layers", action="store_true",
                     help="read the repo's config as default -> repo override -> effective")
 
@@ -385,15 +354,10 @@ def build_parser() -> argparse.ArgumentParser:
     reply.add_argument("--no-reply", action="store_true",
                        help="tell them no reply is expected; reply only if something is "
                             "wrong or blocking")
-    # §7 defines two delivery modes. The old when-idle spelling remains
-    # accepted as a compatibility alias for NORMAL, while interrupt is the only explicit
-    # alternative. No `--normal` flag: the default is the answer for almost every message.
-    m = t.add_mutually_exclusive_group()
-    m.add_argument("--when-idle", dest="mode", action="store_const",
-                   const=broker_mod.NORMAL,
-                   help="compatibility alias for NORMAL; deliver at their next turn "
-                        "boundary instead of holding until idle")
-    m.add_argument("--interrupt", dest="mode", action="store_const",
+    # §7 defines two delivery modes, and interrupt is the only one with a flag. No `--normal` flag: the default is the answer for almost every message.
+    t.add_argument("--when-idle", action=_Gone, help=argparse.SUPPRESS,
+                   const="leave it out, a plain sb tell does the same")
+    t.add_argument("--interrupt", dest="mode", action="store_const",
                    const=broker_mod.INTERRUPT,
                    help="CANCEL what they are doing and deliver this instead — for "
                         "changing course, not for being quick")
@@ -847,39 +811,13 @@ def _validate(args) -> None:
                                    "--request")
 
     elif cmd == "delegate":
-        # `--assignment` IS the positional, so exactly one of them may be there. Refused
-        # rather than resolved by precedence: two different tasks in one call is a caller
-        # who has said two things, and silently executing one of them is how a child ends
-        # up doing the job its parent did not send.
-        if args.assignment is not None:
-            if args.task is not None:
-                raise validate.Invalid(
-                    "--assignment and the positional TASK are the same thing — give one. "
-                    "§11 names the flag; this repo's spawn has always taken it positionally.")
-            args.task = args.assignment
-        # PLACEMENT, resolved into the two flags the broker already takes (§8). `same` and
-        # `new` are the two isolations; anything else names a workspace to JOIN, which is
-        # §8's "another isolated one" and is the one placement that must already exist.
-        if args.worktree is not None:
-            said = [f for f, v in (("--isolation", args.isolation),
-                                   ("--workspace", args.workspace)) if v is not None]
-            if said:
-                raise validate.Invalid(
-                    f"--worktree and {', '.join(said)} are the same choice — give one. "
-                    f"`--worktree same` is `--isolation shared`, `--worktree new` is "
-                    f"`--isolation own`, and `--worktree <name>` is `--workspace <name>`.")
-            where = validate.line(args.worktree, "--worktree", max_len=validate.MAX_TOKEN)
-            if where == WORKTREE_SAME:
-                args.isolation = broker_mod.ISOLATION_SHARED
-            elif where == WORKTREE_NEW:
-                args.isolation = broker_mod.ISOLATION_OWN
-            else:
-                args.workspace = where
-        # NULL MEANS "NOT SAID", which is what made the check above possible; the broker's
-        # own default is what it has always been, and is applied here so nothing downstream
-        # has to know the flag can be absent.
-        if args.isolation is None:
-            args.isolation = broker_mod.ISOLATION_SHARED
+        # `same` and `new` are the broker's two isolations. Anything else names a workspace
+        # to JOIN, which must already exist.
+        where = validate.line(args.worktree, "--worktree", max_len=validate.MAX_TOKEN)
+        args.isolation = (broker_mod.ISOLATION_OWN if where == WORKTREE_NEW
+                          else broker_mod.ISOLATION_SHARED)
+        args.workspace = (None if where in (WORKTREE_SAME, WORKTREE_NEW)
+                          else validate.ref_name(where, "--worktree"))
         # None is a taskless spawn and is legal (#145) — the broker substitutes the
         # placeholder that tells the child to wait. A file is deliberately a POINTER, not
         # an inline payload: herdr rejects newline-bearing agent arguments, and the child
@@ -927,10 +865,6 @@ def _validate(args) -> None:
         # front so the truncation falls on the topic rather than on the prefix.
         if args.name is not None:
             args.name = validate.line(args.name, "--name", max_len=validate.MAX_TOKEN)
-        # A workspace name IS a branch name, so it is checked as one — the same rule
-        # `sb workspace close` is held to, since both name the same place.
-        if args.workspace is not None:
-            args.workspace = validate.ref_name(args.workspace, "--workspace")
         if args.model is not None:
             args.model = validate.line(args.model, "--model", max_len=validate.MAX_TOKEN)
         if args.as_prompt is not None:
@@ -978,16 +912,11 @@ def _validate(args) -> None:
             args.reason = validate.line(args.reason, "--reason")
 
     elif cmd == "configure":
-        # Both are one word out of a closed table the broker checks against; this only
-        # keeps a sentence out of the column, exactly as `grant` does for a capability.
-        # The setting carries a dot in its per-category form, which `token` allows.
-        if args.setting is not None:
-            args.setting = validate.token(args.setting, "setting")
-        if args.value is not None:
-            args.value = validate.token(args.value, "value")
-        # `--layers` READS; a value beside it would look like a write this verb will not do,
-        # and failing silently on the extra word is how somebody comes to believe it did.
-        if args.layers and args.value is not None:
+        if not args.layers:
+            raise validate.Invalid(
+                "`sb configure` no longer tunes an agent's reminders, and nothing replaces "
+                "it. `sb configure --layers` shows this repo's settings.")
+        if len(args.prefix) > 1:
             raise validate.Invalid(
                 "`sb configure --layers` reads the repo's configuration and writes nothing "
                 "— drop the value. An override is a line in the repo's settings file, and "
@@ -995,9 +924,6 @@ def _validate(args) -> None:
 
     elif cmd == "merge":
         args.child = validate.agent_name(args.child)
-
-    elif cmd == "who-holds":
-        args.cap = validate.token(args.cap, "capability")
 
     elif cmd == "roles":
         # The same check `delegate --role` gets, because it is the same string looked up in
@@ -1258,59 +1184,6 @@ def _scope(b: Broker, me: str, mine: bool) -> dict:
     return {"tree": b.tree_of(me), "mine": me if mine else None}
 
 
-def _who_holds_text(cap: str, holders: list) -> str:
-    """`sb who-holds` as lines. Held first, pass-through after, and never mixed.
-
-    The order is the answer to the question, not a preference: somebody asking who can
-    `write-tracked` is asking who can write, and a list that interleaved the agents that
-    may only hand it down would read as a longer list of writers. Provenance sits on the
-    line because it is what the divergence marker deliberately does NOT carry (§2.5) —
-    the column says a row diverged, this says who did it and why.
-    """
-    if not holders:
-        return f"nobody holds {cap}"
-    lines = []
-    for kind, word in (("held", "holds"), ("delegable", "may pass down")):
-        rows = [h for h in holders
-                if (h["held"] if kind == "held" else not h["held"] and h["delegable"])]
-        if not rows:
-            continue
-        lines.append(f"{word} {cap}:")
-        for h in rows:
-            how = ("from its role (a row older than the capability table)" if h["derived"]
-                   else f"granted by {h['granted_by']}" if h["granted_by"]
-                   else "seeded at spawn")
-            why = f" — {h['reason']}" if h["reason"] else ""
-            lines.append(f"  {h['agent']}  ({h['role']}, {h['state']})  {how}{why}")
-    return "\n".join(lines)
-
-
-def _configure_text(r: dict) -> str:
-    """What `sb configure` says — a READOUT either way, set or not.
-
-    The set case prints the whole resolved config rather than only the line that changed,
-    for the reason the ceiling is worth printing at all: an agent that has just turned
-    something down is exactly the agent about to wonder what else there is and how far it
-    goes, and a one-line "ok" sends it to trial and error against a refusal message.
-    """
-    cfg, ceiling = r["config"], r["ceiling"]
-    if r["setting"] is None:
-        lines = [f"{r['agent']} ({r['role']}) — your own settings; nothing else is tuned "
-                 f"by this and no agent configures another:"]
-        for k, v in sorted(cfg.items()):
-            # A per-category key (`reminders.<category>`) is bounded by its BASE setting's
-            # ceiling — one ceiling per setting, however many categories are addressed
-            # under it — so the lookup splits rather than reading the dotted name.
-            top = ceiling.get(roles_mod.split_setting(k)[0])
-            lines.append(f"  {k} = {v}" + (f"   (your role's ceiling: {top})"
-                                           if top is not None else ""))
-        return "\n".join(lines)
-    was = "" if r["was"] is None else f" (was {r['was']})"
-    top = f"; your role's ceiling is {r['ceiling']}" if r["ceiling"] is not None else ""
-    return (f"{r['setting']} = {r['value']}{was}{top}. Safety-critical reminders are "
-            f"never affected by this.")
-
-
 def _config_layers(repo, prefix: str) -> dict:
     """The whole two-level readout as data — `--json`, and what `_layers_text` renders.
 
@@ -1380,9 +1253,8 @@ def _layers_text(data: dict, repo, prefix: str) -> str:
 # `inbox`, `done`, `ask`, `status`, `log`, `inspect` are the verbs an agent runs dozens
 # of times a turn-cycle; a state readout under each of them would be the nag-fatigue
 # §5 warns about, arriving through a second channel. The read verbs are also the ones
-# that already SHOW state — `sb status` draws the divergence marker, `sb who-holds`
-# answers about capabilities outright — so a footer there would be a second, shorter
-# answer to the question the command was asked.
+# that already SHOW state — `sb status` draws the divergence marker — so a footer there
+# would be a second, shorter answer to the question the command was asked.
 STATE_COMMANDS = frozenset({"delegate", "grant", "merge", "workspace"})
 # Report verbs use the same guidance delivery door after their body is durable, but do not
 # carry the caller-state readout above: `done` and `tell` are frequent report channels and
@@ -1433,7 +1305,7 @@ def _state_output(args, b: Broker, db, key: Optional[str], *, code: int = 0) -> 
     QUIET IN `--json`. The footer is prose for a reader, and stdout in `--json` mode is one
     JSON document that a program parses; appending lines to it would corrupt the one output
     of `sb` that is machine-readable. A caller that wants this data structured already has
-    `sb inspect --json` and `sb who-holds --json`.
+    `sb inspect --json`.
 
     QUIET FOR THE HUMAN, and for a caller with no row: neither holds capabilities, neither
     is attached to anything, and `held_for` answers None for both — the same rowless
@@ -1470,9 +1342,7 @@ def _state_output(args, b: Broker, db, key: Optional[str], *, code: int = 0) -> 
             roles_mod.get_or_fallback(b.roles, row["role"], b.repo).model
             if row is not None else None)
         text = "\n".join(t for t in (
-            guidance.state_note(db, me, held=held, delegable=passable - held, tier=tier,
-                                config=guidance.configuration(db, me, repo=b.repo,
-                                                              roles=b.roles)),
+            guidance.state_note(db, me, held=held, delegable=passable - held, tier=tier),
             guidance.deliver(db, me, command=key, repo=b.repo),
         ) if t)
         if text:
@@ -1979,6 +1849,10 @@ def _main(argv: Optional[list[str]], capture: dict[str, Any]) -> int:
               "    code plugins are `sb plugin list`.", file=sys.stderr)
         return 2
 
+    if args.cmd == "who-holds":
+        print("sb: `sb who-holds` was removed, and nothing replaces it.", file=sys.stderr)
+        return 2
+
     if args.cmd == "start":
         print("sb: `sb start` is now `sb new`. Say what you want done and it starts or continues "
               "the work:\n      sb new \"<what you want>\"\n"
@@ -2115,7 +1989,7 @@ def _main(argv: Optional[list[str]], capture: dict[str, Any]) -> int:
         code = 1
 
     # AFTER the command, and on the refusals too. State is most worth reading exactly when
-    # a command did not do what its caller expected — an agent refused `--isolation own`
+    # a command did not do what its caller expected — an agent refused `--worktree new`
     # wants to see that it does not hold `fork` — and reading it afterwards is what makes
     # it true: a spawn that just moved this agent's child into a new workspace, or a grant
     # that just widened somebody, is already reflected.
@@ -2297,7 +2171,7 @@ def _dispatch(args, b: Broker, db, h: Herdr) -> int:
         # `_resolve_bindings`, because this branch is not the only way a spawn happens:
         # `sb workspace new` and `sb start` reach `delegate` directly, and while the
         # layering lived here their leads got nothing bound at all.
-        # `--workspace` says WHERE, and only where: the broker resolves the name to the
+        # `--worktree <name>` says WHERE, and only where: the broker resolves the name to the
         # placement keywords `delegate` already takes, so a join spawns through exactly
         # the same call an inheriting child does. Without it, `delegate` inherits the
         # caller's workspace or forks, as it always has.
@@ -2374,18 +2248,9 @@ def _dispatch(args, b: Broker, db, h: Herdr) -> int:
         return 0
 
     if cmd == "configure":
-        if args.layers:
-            data = _config_layers(b.repo, args.setting or "")
-            _emit(args, _layers_text(data, b.repo, args.setting or ""), data)
-            return 0
-        r = b.configure(args.setting, args.value, me=me)
-        _emit(args, _configure_text(r), r)
-        return 0
-
-    if cmd == "who-holds":
-        holders = b.who_holds(args.cap)
-        _emit(args, _who_holds_text(args.cap, holders),
-              {"cap": args.cap, "holders": holders})
+        prefix = args.prefix[0] if args.prefix else ""
+        data = _config_layers(b.repo, prefix)
+        _emit(args, _layers_text(data, b.repo, prefix), data)
         return 0
 
     if cmd == "tell":
@@ -2425,8 +2290,7 @@ def _dispatch(args, b: Broker, db, h: Herdr) -> int:
         notes = []
         if waiting:
             # NORMAL queues at the next turn boundary, so an undelivered target is
-            # unavailable rather than merely mid-turn. The old `--when-idle` spelling is
-            # normalized before this report is built.
+            # unavailable rather than merely mid-turn.
             notes.append(f"{', '.join(waiting)} not reachable right now — "
                          "will be rung when free")
         if lost:
@@ -2825,11 +2689,6 @@ def _dispatch(args, b: Broker, db, h: Herdr) -> int:
             # it here would say a role grants something no `--role dispatcher` spawn gets.
             caps = sorted(roles_mod.template_capabilities(
                 defined, role.name, is_top=False, repo=b.repo))
-            # The EFFECTIVE ceiling — this role's overrides over `[config.settings]` — for
-            # the same reason: `sb configure` refuses against this, and the role's bare
-            # override alone would show a ceiling nobody is actually held to.
-            ceiling = roles_mod.template_ceiling(defined, role.name, repo=b.repo)
-            pad = "\n" + " " * 18
             # THE CAPABILITY LINE IS A DEFAULT, not a fact about this role, and since #326
             # it is the same four strings under every name — so printing it bare read as
             # nine roles that happen to agree, which is the opposite of what it means.
@@ -2845,9 +2704,6 @@ def _dispatch(args, b: Broker, db, h: Herdr) -> int:
                      f"  {'tier':16}{role.model}",
                      f"  {'capabilities':16}{', '.join(caps) or '(none)'}",
                      f"  {'':16}({provenance})",
-                     f"  {'config ceiling':16}" + (
-                         pad.join(f"{k} = {v}" for k, v in sorted(ceiling.items()))
-                         or "(none)"),
                      "  prompt:",
                      role.prompt.rstrip("\n") or "  (none)"]
             _emit(args, "\n".join(lines),
@@ -2856,7 +2712,7 @@ def _dispatch(args, b: Broker, db, h: Herdr) -> int:
                    # data has no line of prose to read it off: `capabilities` stays the
                    # whole effective set, and these two say which half is which.
                    "capabilities_default": shipped, "capabilities_added": extra,
-                   "config_ceiling": ceiling, "prompt": role.prompt})
+                   "prompt": role.prompt})
             return 0
         _emit(args, "\n".join(f"  {n:16}{defined[n].model}" for n in sorted(defined))
               or "(none)", {"roles": sorted(defined)})

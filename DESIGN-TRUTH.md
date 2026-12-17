@@ -124,7 +124,7 @@ isolation exceptions corrected against the merged code 2026-08-23, `sb new` 2026
 **A worktree belongs to a space, not to an agent.** Everything in a lead's space shares
 that lead's worktree, since a lead's spawns are tabs in it by default. A bare agent gets
 its own worktree because it gets its own space, and so does a child spawned with
-`--isolation own`: isolation mints a space, it never gives one agent a private tree inside
+`--worktree new`: isolation mints a space, it never gives one agent a private tree inside
 somebody else's. — confirmed 2026-08-09, read-only exception dropped 2026-08-12, isolation
 added 2026-08-23
 
@@ -461,7 +461,7 @@ click that starts it there 2026-12-17
 **Shared placement does not determine decomposition.** Children share a lead's worktree by
 default, so overlapping concurrent writes must be avoided, serialized or isolated. The lead
 first chooses coherent outcome boundaries; it does not create children merely to assign
-disjoint files. `--isolation own` remains the per-child escape hatch when overlap or
+disjoint files. `--worktree new` remains the per-child escape hatch when overlap or
 independent integration justifies it, and `sb merge` folds that branch back. — confirmed
 2026-08-27
 
@@ -567,14 +567,15 @@ two: the recipient's children are seeded with the capability while the recipient
 not use it, which is what lets a read-only researcher equip the writers below it without
 becoming a writer. The subtree rule is an admission check at the moment of granting and not
 an invariant anything maintains: a later promote may lift a granted agent under a lead that
-never authorized it, and what carries that residual is `sb who-holds` and the divergence
-marker on the agent's row rather than a re-check — `sb status` draws that marker in the
+never authorized it, and what carries that residual is the divergence marker on the
+agent's row rather than a re-check — `sb status` draws that marker in the
 ROLE column, on the agent and on everything above it. — confirmed 2026-08-23, against the
 merged code
 
 **Isolation is asked for per spawn, and `sb merge` is the way back off it.** `sb delegate
---isolation own|shared` decides whether a child gets a worktree and branch of its own.
-`shared` is the default, and `own` needs `fork`, which the lead template carries — so a
+--worktree same|new|<name>` decides where a child works: the caller's checkout, a worktree
+and branch of its own, or a workspace that already exists. `same` is the default, and `new`
+needs `fork`, which the lead template carries — so a
 lead arrives able to isolate a child that needs it, and its ordinary spawns are unchanged.
 Three rules decide placement, in order: a workspace named outright wins, otherwise a caller
 with no space to lend forks anyway, otherwise what the spawn asked for. `sb merge <child>`
@@ -586,7 +587,7 @@ into the same branch. It refuses on a dirty checkout rather than stashing, since
 shared children are working in that same checkout and their uncommitted work is not the
 caller's to move. A real conflict spawns one integrator for that one merge, and the caller
 carries on with the next child against the result. — confirmed 2026-08-23, against the
-merged code
+merged code, one option for placement 2026-12-17
 
 **An agent's parent is mutable, and `sb done --preserve-children` is the one thing that
 moves it.** `parent` is read through a thin resolver at the point of use, so `done` mails
@@ -634,17 +635,6 @@ twice and drifts. Reminder-shaped rules move; identity and orientation prose doe
 since it has no later turn to wait for and must be true from turn one. A ledger that only
 grows is the failure mode, so rows are pruned against how often they have actually changed
 what an agent did. — confirmed 2026-08-23, against the merged code
-
-**`sb configure` tunes how loudly an agent is reminded, and never what it may do.** It is
-self-directed and has no target: one agent cannot configure another by any path. Its bound
-is a ceiling its ROLE template sets — the role and not the parent, deliberately, because
-`parent` is mutable and a promote above an agent must not silently change what that agent
-may do to its own reminders. Nobody above can lift it either; the way past it is a person
-editing the role template, which is one decision about every agent of that role. The
-setting vocabulary is closed, which is how "no self-widening by any path" is enforced: a
-capability string is simply not a setting name, so `sb configure spawn true` is refused in
-the same breath as a typo. Safety-category rules are delivered whatever anybody has
-configured. — confirmed 2026-08-23, against the merged code
 
 **`write-tracked` is one instance of a repo-configurable side-effect class, not a rule of
 its own.** `[capabilities.side_effects]` names the capability strings that stand for an
@@ -825,11 +815,11 @@ later.) — confirmed 2026-08-09
 
 ### Commands
 
-**`sb delegate` works out where a spawn lands, and `--isolation` is the one flag that
+**`sb delegate` works out where a spawn lands, and `--worktree` is the one flag that
 overrides it.** A dispatcher's spawn gets a space and worktree of its own whatever role it
 is given — the code branches on the `is_top` stamp, not on the role — and so does anything
 Andrew starts himself. Below those the default is a tab in the caller's space, and
-`--isolation own` asks for a separate worktree. A dispatcher chooses a worker for a clearly
+`--worktree new` asks for a separate worktree. A dispatcher chooses a worker for a clearly
 bounded outcome and a lead for uncertain shape, planning or broader ownership, but neither
 choice decides whether children will be spawned. Both receive the same top-level workspace
 setup; their role templates differ in authority. — confirmed 2026-08-27, what Andrew starts
@@ -864,10 +854,11 @@ dispatcher entirely off it; the sweep's place in it 2026-08-16 and its agent row
 2026-09-02; agents with no dispatcher above them 2026-12-17
 
 **`sb done` keeps the agent open.** It is just a status update and a message for the
-parent, which then decides whether to close it. It always uses the **when idle**
-delivery mode — which is also how an idle dispatcher learns a child finished: the held
-doorbell fires the moment it is idle, so it is woken rather than monitoring. — confirmed
-2026-08-09
+parent, which then decides whether to close it. It uses the default
+delivery mode, so an idle dispatcher is woken when a child finishes rather than
+monitoring. When other children may finish at the same moment, the doorbell is held briefly
+and rings once for all of them. — confirmed 2026-08-09, delivery corrected against the code
+2026-12-17
 
 **Cleanup closes the agents, closes the tab, and closes the entire space and deletes the
 worktree if everything else is closed too.** Pushing first is a convention and not a gate
@@ -909,16 +900,12 @@ rather than gated confirmed 2026-08-12
 inserts a static prompt saying you must reply to that agent at some point, since it is
 waiting for a reply. — confirmed 2026-08-09
 
-**`sb tell` has three delivery modes.** — confirmed 2026-08-09
+**`sb tell` has two delivery modes.** — confirmed 2026-08-09, the when-idle mode removed
+2026-12-17
 
 - **next turn** (the default). The doorbell is sent instantly; the agent's own system
   queues it and delivers it at its next turn boundary — the same as sending a message to
   Claude while it is working. It waits for nothing and cancels nothing.
-- **when idle.** sb holds the doorbell and sends it once the agent marks itself idle —
-  no more turns, and if we waited an hour there would be no new activity. That is a safe
-  idle signal, and herdr's status is the more accurate place to derive it from. A
-  blocked agent is not idle: when-idle mail is held until its block is answered, so a
-  reply is never buried under it.
 - **interrupt.** Injected mid-turn, cancelling what the agent was doing. Used when we
   need to change course, or the agent is doing something wrong.
 

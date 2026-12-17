@@ -58,8 +58,8 @@ A third disagreement, in the mailbox rather than the pane:
 
     never announced AND never read            →  UNDELIVERED
 
-A doorbell can be held back rather than rung: `sb tell --when-idle` waits for the target's
-turn to end. `broker.flush_pending`
+A doorbell can be held back rather than rung: a burst of reports from one
+agent's children is held for a moment. `broker.flush_pending`
 rings those once the wait is over, and that introduces a way for mail to sit forever: if the
 flush never runs, nothing is on the agent's screen and nothing is in its inbox count.
 (The default mode rings straight away — `agent prompt` queues rather than interleaving, so
@@ -764,7 +764,7 @@ class AgentStatus:
         finding the one granted child by reading twenty leaf rows is not a glance.
 
         Provenance is deliberately absent: the column carries THAT it diverged and WHICH
-        WAY, and `sb who-holds` carries who and why.
+        WAY, and `sb inspect` carries the rest.
 
         The named forms are dropped for a bare sign past `ROLE_MARK_MAX`. The column is
         sized to content and never clipped (`render`), so naming every cap on a heavily
@@ -788,7 +788,7 @@ class AgentStatus:
             # Narrowed rows are not named: what a legacy ∩-narrowed row (§2.1: new spawns
             # seed the full template) is MISSING is the whole template minus what it got,
             # which is longer than the news is worth. The sign says "read this row's caps";
-            # `sb who-holds` and `sb inspect` say which.
+            # `sb inspect` says which.
             signs += "\u2212"
         if deleg:
             mark = _named_mark("\u2192", deleg)
@@ -1022,7 +1022,7 @@ class AgentStatus:
         row it leaves behind is worse than anything this signal fixed: `stalled` is false so
         no readout ever names it, `gone` is false because the pane is alive,
         `signal_drift` is false because herdr answers `idle` rather than `unknown`, and
-        `sb cleanup` refuses a row that has not reported an end. Its `--when-idle` mail is
+        `sb cleanup` refuses a row that has not reported an end. Its held mail is
         held for good. Constructed live and confirmed to behave exactly that way.
 
         So a `working` edge is a fact with an age, and past a point it stops being evidence.

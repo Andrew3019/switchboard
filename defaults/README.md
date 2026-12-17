@@ -105,9 +105,6 @@ For an ARRAY the override and the effective value differ on purpose: arrays join
 that wrote one entry has an effective value holding the shipped ones too, and the readout
 shows both rather than making you guess which entry is yours.
 
-`sb configure` with no `--layers` is a different subject: an agent tuning its own reminders
-inside its role's ceiling. Nothing there touches repo configuration.
-
 ## Pointing switchboard somewhere else
 
 `SWITCHBOARD_DEFAULTS=/path/to/dir` replaces this directory wholesale. Used by the test

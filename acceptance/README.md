@@ -69,7 +69,7 @@ printed at the start and the end.
   told to run one command; a model that decides to explore first makes a check slower, and
   in the worst case times out and reads as a failure of the fleet. If a check fails, read
   the run log before believing it.
-- **`sb restore`, `--workspace` delegation, drift, the board's own rendering.** Not covered
+- **`sb restore`, `--worktree <name>` delegation, drift, the board's own rendering.** Not covered
   at all.
 
 ## Proving the checker itself
