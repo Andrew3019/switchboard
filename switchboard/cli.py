@@ -2184,7 +2184,10 @@ def _new(args, b: Broker, me: str) -> int:
         request.undo(args.undo - 1)
     elif args.go_on or args.worker or args.to:
         request.go_on(worker=args.worker, to=args.to)
-    elif text is not None or not args.request or request.readout() is None:
+    elif args.request and text is None:
+        if request.readout() is None:
+            raise ValueError(f"no such request: {args.request}")
+    else:
         request.start(text or "", before=args.before, hint=args.hint, origin=args.origin,
                       only=args.only, answered=args.answered)
     x = request.readout()

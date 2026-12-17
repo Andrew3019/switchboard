@@ -68,6 +68,7 @@ export type Job = {
   detail: string | null;
   can: ("retry" | "send" | "undo")[];
   undo_until: number | null;
+  links: string[];
 };
 
 export type Request = {

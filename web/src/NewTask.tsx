@@ -1,5 +1,5 @@
 import { ReactNode, useEffect, useRef, useState } from "react";
-import { Job, RepoState, Request, State, ago, enc, post, taskName } from "./api";
+import { Job, RepoState, Request, State, ago, enc, post, safeUrl, taskName } from "./api";
 import { useDraft, useStored } from "./hooks";
 import { TaskLink } from "./parts";
 import { QuestionCard } from "./Question";
@@ -24,6 +24,9 @@ function JobLine({ x, job, repo, now, press, busy, children }: {
           {job.lead}
           {job.task && <TaskLink repo={repo} task={job.task} />}
           {job.tail}
+          {job.links.map((url) => (
+            <span key={url}> Still on GitHub: <a href={safeUrl(url) || "#"} target="_blank" rel="noopener noreferrer">{url}</a></span>
+          ))}
         </div>
         <div className="small muted">{job.detail ? `${job.detail} ` : ""}{ago(now, x.at)}</div>
       </div>
@@ -116,6 +119,7 @@ export function NewTask({ state, filter, from, focus }: {
   const [pending, setPending] = useStored<Pending[]>("sb:new:pending", []);
   const [dismissed, setDismissed] = useStored<string[]>("sb:new:dismissed", []);
   const [picked, setPicked] = useState<string | null>(null);
+  const [lastRepo, setLastRepo] = useStored<string | null>("sb:new:repo", null);
   const last = useRef(0);
   const box = useRef<HTMLTextAreaElement>(null);
   useEffect(() => setPicked(null), [filter, from?.repo, from?.task]);
@@ -126,7 +130,7 @@ export function NewTask({ state, filter, from, focus }: {
   const newest = state.repos
     .flatMap((r) => r.tasks.map((t) => ({ id: r.id, at: t.created_at })))
     .sort((a, b) => b.at - a.at)[0];
-  const repo = [picked, from?.repo, filter, newest?.id].find((id) => state.repos.some((r) => r.id === id)) || "";
+  const repo = [picked, from?.repo, filter, lastRepo, newest?.id].find((id) => state.repos.some((r) => r.id === id)) || "";
   const hint = from && from.repo === repo ? state.repos.find((r) => r.id === repo)?.tasks.find((t) => t.id === from.task) : undefined;
 
   const saved = new Set(state.repos.flatMap((r) => r.requests.map((x) => x.id)));
@@ -144,6 +148,7 @@ export function NewTask({ state, filter, from, focus }: {
     const p: Pending = { id: crypto.randomUUID(), repo, text, at: Math.floor(Date.now() / 1000) };
     setPending((all) => [p, ...all]);
     setText("");
+    setLastRepo(repo);
     if (from) window.location.hash = "#/activity";
     const r = await post(`/api/new/${enc(repo)}/${p.id}/start`, { text: p.text, task: hint?.id });
     if (!r.ok) setPending((all) => all.map((x) => (x.id === p.id ? { ...x, error: r.error || "no answer" } : x)));
@@ -177,7 +182,7 @@ export function NewTask({ state, filter, from, focus }: {
             {state.repos.map((r) => <option key={r.id} value={r.id}>{r.id}</option>)}
           </select>
           {hint && <span className="small muted wrap">From the page of {taskName(hint)}</span>}
-          <button className="btn primary push" disabled={!repo} onClick={start}>{text.trim() ? "Start" : "Start empty agent"}</button>
+          <button className="btn primary push" disabled={!repo} onClick={(e) => (text.trim() || e.detail > 0) && start()}>{text.trim() ? "Start" : "Start empty agent"}</button>
         </div>
       </div>
       {waiting.map((p) => (

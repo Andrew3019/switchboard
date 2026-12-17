@@ -6654,7 +6654,7 @@ class Broker:
         # A direct instruction supersedes every kind of wait, but the intent is cleared
             # only after the prompt actually lands. While an explicit delivery hold is still held,
         # the stop hook must continue to recognize the turn as intentionally waiting.
-        if any(m["kind"] in ("ask", "tell") for m in causal):
+        if any(m["kind"] in ("ask", "tell", "request") for m in causal):
             return True, wait
         if wait["mode"] == "background":
             return any(m["kind"] != SIGNAL for m in causal), wait

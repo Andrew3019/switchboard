@@ -763,7 +763,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, run_sb(repo, [verb, "--json", key]))
         if kind == "new" and newtask.ID.match(key) and (argv := self._new_argv(key, verb, body)):
             try:
+                if verb == "start" and body["text"].strip():
+                    validate.text(body["text"], "the text")
                 newtask.launch(repo.checkout, argv)
+            except validate.Invalid as e:
+                return self._json(200, {"ok": False, "error": str(e)})
             except (OSError, subprocess.SubprocessError) as e:
                 return self._json(200, {"ok": False, "error": f"sb could not be started: {e}"})
             return self._json(200, {"ok": True})

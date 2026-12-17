@@ -104,7 +104,8 @@ def read(db: sqlite3.Connection, rid: str) -> dict:
             pid = None
         elif kind == DECIDED:
             out["decided"], out["jobs"] = p, {
-                n: {"state": "waiting", "claims": [], "started": None, "note": None}
+                n: {"state": "waiting", "claims": [], "started": None, "note": None,
+                    "links": []}
                 for n in range(len(p["jobs"]))}
             if p["question"]:
                 routes[p["question"]] = {o["label"].lower() for o in p["options"] if "go" in o}
@@ -125,7 +126,7 @@ def read(db: sqlite3.Connection, rid: str) -> dict:
                 undoing[p["job"]] = p["pid"]
             elif kind == UNDONE:
                 undoing.pop(p["job"], None)
-                job.update(state="undone", note=p["line"])
+                job.update(state="undone", note=p["line"], links=p["links"])
     out["busy"] = _running(pid)
     for q in db.execute("SELECT * FROM questions WHERE asker=? ORDER BY id", (PREFIX + rid,)):
         if q["answer"] and q["answer"].strip().lower() not in routes.get(q["id"], ()):
@@ -136,7 +137,7 @@ def read(db: sqlite3.Connection, rid: str) -> dict:
         if n in undoing:
             job["state"] = "undoing" if _running(undoing[n]) else job["state"]
         job["half"] = not job["started"] and bool(job["claims"]) \
-            and _was_started(db, job["claims"][-1])
+            and _was_started(db, PREFIX + rid, n, job["claims"][-1])
         if out["busy"] and job["state"] in ("waiting", "claimed"):
             job["state"] = "starting"
         elif job["half"] and job["state"] != "undoing":
@@ -146,9 +147,15 @@ def read(db: sqlite3.Connection, rid: str) -> dict:
     return out
 
 
-def _was_started(db: sqlite3.Connection, claim: dict) -> bool:
+def _own_row(db: sqlite3.Connection, key: str, n: int, name: str) -> Optional[sqlite3.Row]:
+    """The agent under this name, when this job is what started it."""
+    row = store.get_agent(db, name)
+    return row if row and (row["request_id"], row["request_job"]) == (key, n) else None
+
+
+def _was_started(db: sqlite3.Connection, key: str, n: int, claim: dict) -> bool:
     """Did the agent this claim was for start before the command died?"""
-    return claim["how"] != "message" and store.get_agent(db, claim["name"]) is not None \
+    return claim["how"] != "message" and _own_row(db, key, n, claim["name"]) is not None \
         and db.execute("SELECT 1 FROM events WHERE kind='delegate' AND agent=? AND "
                        "created_at>=?", (claim["name"], claim["at"])).fetchone() is not None
 
@@ -164,7 +171,8 @@ def _title(db: sqlite3.Connection, tid: Optional[str]) -> Optional[dict]:
 def _line(db: sqlite3.Connection, here: str, job: dict, seen: dict) -> dict:
     """One job's line, as the words around a link to its task, and what can be done with it."""
     state, s, label = seen["state"], seen["started"], job["title"] or "an empty agent"
-    out = {"state": state, "lead": "", "task": None, "tail": "", "detail": None, "can": [], "undo_until": None}
+    out = {"state": state, "lead": "", "task": None, "tail": "", "detail": None, "can": [],
+           "undo_until": None, "links": seen["links"]}
     if state in ("starting", "waiting"):
         return {**out, "lead": f"Starting: {label}"}
     if state == "undoing":
@@ -250,7 +258,8 @@ def say(x: dict) -> str:
     for j in x["jobs"]:
         name = j["task"] and (j["task"]["title"] or f"Untitled task {j['task']['id']}")
         lines.append(f"{j['lead']}{name or ''}{j['tail']}"
-                     + (f". {j['detail']}" if j["detail"] else ""))
+                     + (f". {j['detail']}" if j["detail"] else "")
+                     + "".join(f"\n  Still on GitHub: {url}" for url in j["links"]))
         if "undo" in j["can"] and store.now() < j["undo_until"]:
             lines.append(f"  Undo: sb new --request {x['id']} --undo {j['n'] + 1}")
         if "send" in j["can"]:
@@ -316,13 +325,19 @@ class Request:
     def go_on(self, *, worker: bool = False, to: Optional[str] = None) -> bool:
         """Do what is still missing. False when another process is already doing it."""
         to = tasks.resolve(self.db, to)["id"] if to else None
+        for _ in range(50):
+            now = read(self.db, self.id)
+            if not (now["busy"] and now["question"] and now["question"]["state"] != store.Q_OPEN):
+                break
+            time.sleep(0.1)
         with store.mutation(self.db):
             now = read(self.db, self.id)
             if now["asked"] is None:
                 raise ValueError(f"no such request: {self.id}")
             if now["busy"]:
                 return False
-            if (worker or to) and (now["jobs"] or now["off"]):
+            if (worker or to) and (now["off"] or any(
+                    j["claims"] or j["started"] for j in now["jobs"].values())):
                 raise ValueError("this request already has its jobs")
             self.log(RUN, commit=False, pid=os.getpid())
             if worker or to:
@@ -519,26 +534,31 @@ class Request:
     def _claim(self, n: int, job: dict, seen: dict, task: Optional[str]) -> str:
         """Save the name this job's agent will have, before anything is made under it."""
         last = next((c for c in reversed(seen["claims"]) if c["how"] != "message"), None)
-        name = last["name"] if last and self._clear(last) else None
+        name = last["name"] if last and self._clear(n, last) else None
         stem = name or self.b._compose_name(
-            job["role"] or WORKER, "untitled" if job["blank"] else job["name"].strip() or job["title"],
-            fresh=True)
+            job["role"] or WORKER,
+            "untitled" if job["blank"] else job["name"].strip() or job["title"], fresh=True)
         k = 1
         with store.mutation(self.db):
             name = stem
             while self.db.execute(
-                    "SELECT 1 FROM events WHERE kind=? AND agent!=? AND "
-                    "json_extract(payload, '$.name')=?", (CLAIMED, self.key, name)).fetchone():
+                    "SELECT 1 FROM events WHERE kind=? AND json_extract(payload, '$.name')=? "
+                    "AND NOT (agent=? AND json_extract(payload, '$.job')=?)",
+                    (CLAIMED, name, self.key, n)).fetchone():
                 k += 1
                 name = f"{stem}-{k}"
             self.log(CLAIMED, commit=False, job=n, how="joined" if task else "new", name=name,
                      branch=name, task=task, pid=os.getpid())
         return name
 
-    def _clear(self, claim: dict) -> bool:
-        """Remove what a try that died left under its name. False when that holds work."""
+    def _clear(self, n: int, claim: dict) -> bool:
+        """Remove what a try that died left under its name. False when the name is taken."""
         name = claim["name"]
-        row = store.get_agent(self.db, name)
+        row = _own_row(self.db, self.key, n, name)
+        if row is None and (store.get_agent(self.db, name) or self.db.execute(
+                "SELECT 1 FROM events WHERE kind='delegate' AND agent=? AND created_at>=?",
+                (name, claim["at"])).fetchone()):
+            return False
         if row is not None:
             if row["pane_id"]:
                 self.b.cleanup([name], force=True, me=HUMAN)
@@ -577,8 +597,10 @@ class Request:
                                 (after["spawn"],)).fetchone()
         brief = json.loads(spawn["payload"])["task"] if spawn else None
         done = self.db.execute(
-            "SELECT payload FROM events WHERE kind='done' AND agent=? AND id>? ORDER BY id DESC "
-            "LIMIT 1", (after["name"], after["spawn"] or 0)).fetchone()
+            "SELECT payload FROM events WHERE kind='done' AND agent=:name AND id>:spawn AND id<"
+            "IFNULL((SELECT MIN(id) FROM events WHERE kind='delegate' AND agent=:name AND "
+            "id>:spawn), 9e18) ORDER BY id DESC LIMIT 1",
+            {"name": after["name"], "spawn": after["spawn"] or 0}).fetchone()
         prs = [r["url"] for r in self.db.execute(
             "SELECT url FROM task_prs WHERE task_id=?", (task,))]
         return self.b._say(
@@ -596,10 +618,11 @@ class Request:
         task = row["id"]
         found = tasks.members(self.db).get(task, [])
         lead = stages.mains(found)
-        mains = [m for m in found if (m["name"], m["spawn"]) in lead]
+        mains = [m for m in found if (m["name"], m["spawn"]) in lead
+                 and (m["deleted"] or not self.b._spawn_husk(m["name"]))]
         alive = self._alive()
-        to = self._pick(mains, seen["claims"][-1]["name"] if seen["claims"] else job["agent"],
-                        alive)
+        sent = [c["name"] for c in seen["claims"] if c["how"] == "message"]
+        to = self._pick(mains, sent[-1] if sent else job["agent"], alive)
         if to is None:
             return self._new(n, job, seen, text, task=task, made=made,
                              why="the task had no agent left")
@@ -686,7 +709,7 @@ class Request:
         s = seen["started"] or {**seen["claims"][-1], "why": "its first start did not finish"}
         s = {"made": False, "closed": None, **s}
         name = s["name"]
-        row = store.get_agent(self.db, name)
+        row = _own_row(self.db, self.key, n, name)
         if row is None:
             raise Plain(f"The record of {name} is gone, so your text cannot reach it.")
         keep = {k: s[k] for k in ("how", "why", "made", "closed")}
@@ -696,7 +719,8 @@ class Request:
             return self.log(STARTED, job=n, name=name, task=task, arrived=True, **keep)
         if name not in self._alive():
             if not row["session_id"]:
-                return self._new(n, job, seen, text, task=None if s["how"] == "new" else task)
+                return self._new(n, job, seen, text, task=None if s["how"] == "new" else task,
+                                 why=s["why"], made=s["made"])
             self.b.restore(name)
         self._message(n, job, name, task, text, say="brief", told=False, **keep)
 
@@ -714,14 +738,16 @@ class Request:
                                  "undone. Close the task, or write to its agent")
             self.log(UNDOING, commit=False, job=n, pid=os.getpid())
         s = {"made": False, "closed": None, "message": None, "brought_back": False, **s}
-        line = self._undo_message(s) if s["how"] == "message" else self._undo_agent(s)
-        self.log(UNDONE, job=n, line=line)
+        line, links = (self._undo_message(s), []) if s["how"] == "message" \
+            else self._undo_agent(n, s)
+        self.log(UNDONE, job=n, line=line, links=links)
 
-    def _undo_agent(self, s: dict) -> str:
+    def _undo_agent(self, n: int, s: dict) -> tuple[str, list[str]]:
+        """-> what was done, and the pull requests that stay on GitHub."""
         name = s["name"]
-        row = store.get_agent(self.db, name)
+        row = _own_row(self.db, self.key, n, name)
         if row is None:
-            return f"{name} was already gone."
+            return f"{name} was already gone.", []
         task = row["task_id"]
         prs = [r["url"] for r in self.db.execute(
             "SELECT url FROM task_prs WHERE task_id=? AND (linked_by=? OR branch=?)",
@@ -739,12 +765,14 @@ class Request:
             row["workspace"], row["cwd"])
         if kept:
             said += f" Its worktree was kept, because it has changes or is still in use: {kept}."
-        return said + (f" Still on GitHub: {', '.join(prs)}" if prs else "")
+        return said, prs
 
     def _undo_message(self, s: dict) -> str:
         name = s["name"]
         unread = store.withdraw_message(self.db, s["message"])
-        if s["brought_back"]:
+        if s["brought_back"] and not self.db.execute(
+                "SELECT 1 FROM messages WHERE to_agent=? AND from_agent=? AND id>?",
+                (name, HUMAN, s["message"])).fetchone():
             row = store.get_agent(self.db, name)
             self.b.cleanup([name], force=True, me=HUMAN)
             self._close_again(s["task"], s)

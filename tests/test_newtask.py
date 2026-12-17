@@ -110,6 +110,32 @@ class NewTaskTest(unittest.TestCase):
         self.assertEqual(checkout, self.repos["blog"].checkout)
         self.assertEqual(argv[-1], TEXT)
 
+    def test_a_failed_job_never_takes_another_agent_for_its_own(self):
+        with self.decided(job("shop", "Slow export")):
+            with mock.patch.object(Broker, "delegate", side_effect=ValueError("no room")):
+                self.request().start(TEXT)
+            b = Broker(self.db, self.h, repo=self.repo)
+            other = b.delegate("something else", role="worker", topic="slow export", me="human",
+                               about="Something else")
+            [line] = self.request().readout()["jobs"]
+            self.assertEqual((line["state"], line["can"]), ("failed", ["retry"]))
+            self.request().go_on()
+        mine = self.db.execute("SELECT name FROM agents WHERE request_id IS NOT NULL").fetchone()
+        self.assertNotEqual(mine["name"], other)
+        self.assertEqual(store.get_agent(self.db, other)["task"], "something else")
+
+    def test_a_follow_up_skips_an_agent_that_never_started(self):
+        with self.decided(job("shop", "Slow export")):
+            self.request().start(TEXT)
+        [real] = self.agents()
+        store.claim_agent(self.db, name="worker-dead", role="worker", task_id=real["task_id"])
+        store.set_state(self.db, "worker-dead", "failed")
+        self.h.states_by_name = {real["name"]: "idle"}
+        with self.decided(job("shop", "More", task=real["task_id"])):
+            self.request("request-2").start("also this")
+        [told] = self.db.execute("SELECT to_agent FROM messages WHERE kind='request'").fetchall()
+        self.assertEqual(told["to_agent"], real["name"])
+
 
 if __name__ == "__main__":
     unittest.main()

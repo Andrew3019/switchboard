@@ -245,7 +245,7 @@ def call(spec: models.ModelSpec, system: str, body: str, schema: dict, timeout: 
 
 
 def _check(got: dict, text: str, repos: Iterable[str], ids: Iterable[str],
-           tiers: Iterable[str], procedures: Iterable[str]) -> dict:
+           tiers: Iterable[str], procedures: Iterable[str], *, partial: bool) -> dict:
     """The answer, with everything in it known to exist."""
     unusable = NoAnswer("The dispatcher gave an answer that cannot be used.")
     allowed = {"repo": set(repos), "task": {"", *ids}, "role": set(ROLES),
@@ -255,7 +255,7 @@ def _check(got: dict, text: str, repos: Iterable[str], ids: Iterable[str],
                                    "part")} for j in got["jobs"]]
         if any(j[k] not in values for j in jobs for k, values in allowed.items()):
             raise unusable
-        shared = len(jobs) > 1 or bool(got["not_work"].strip())
+        shared = partial or len(jobs) > 1 or bool(got["not_work"].strip())
         for j in jobs:
             j["title"] = flat(j["title"], TITLE_MAX) or flat(text, TITLE_MAX)
             part = j["part"] if j["part"].strip() and j["part"] in text else j["title"]
@@ -306,7 +306,8 @@ def decide(db: sqlite3.Connection, repo: Path, text: str, *, here: str,
 
     def ask(ids: Iterable[str]) -> dict:
         known = (list(repos), list(ids), tiers.names(), list(skills))
-        return _check(call(spec, system, "\n\n".join(body), _schema(*known), wait), text, *known)
+        return _check(call(spec, system, "\n\n".join(body), _schema(*known), wait), text, *known,
+                      partial=bool(only))
 
     got = ask(lines)
     if got["find"] and not got["jobs"] and not got["question"]:
