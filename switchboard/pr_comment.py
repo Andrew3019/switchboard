@@ -57,10 +57,7 @@ def _entry(x: dict, inside: bool = False) -> str:
     when = datetime.fromtimestamp(x["at"])
     text = _safe(" ".join((x["text"] or "").split()))
     if x["kind"] == "created":
-        typed, title = (" ".join((s or "").split()).lower() for s in (x["more"], x["text"]))
-        if title.removesuffix("...") in typed:      # a title made of what Andrew typed
-            text = ""
-        said = f"**Task created** · {text}" if text else "**Task created**"
+        said = f"**Task created** · {text}" if text and not x["typed"] else "**Task created**"
     elif x["kind"] == "made":
         said = f"**Branch created** {_safe('`' + x['text'] + '`')}"
     else:

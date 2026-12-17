@@ -211,6 +211,8 @@ class StageTest(unittest.TestCase):
         tasks.rename(self.db, "secret req...", me="human", task=tid)
         self.assertRegex(pr_comment.timeline(pr_comment._entries(stages.History(self.db), url)),
                          r"Task created\*\*\n")
+        other = tasks.create(self.db, title="SECRET req...", by="human")
+        self.assertTrue(stages.History(self.db).created(other)["typed"])
         self.assertIn("SECRET day", [x["answer"] for x in stages.History(self.db).timeline(tid)])
 
     def test_a_helper_that_finishes_does_not_change_the_status_of_the_branch(self):

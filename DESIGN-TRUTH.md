@@ -648,10 +648,10 @@ was answered, never what Andrew answered.
 
 A pull request's timeline holds its branch's entries in the same order, with a helper's result
 under the entry that started it. On GitHub it is a plain list, and it may be public: it has the
-questions to Andrew and what helpers reported, but never his answers, his approvals or what he
-typed. It sits at the bottom of the one comment described under **When the PR opens** in the CUJs
-above, never in a second comment. — confirmed 2026-12-18, in place of a pull request's timeline
-with only its updates and stage changes
+questions to Andrew, why a merge stopped and what helpers reported, but never his answers, his
+approvals or what he typed. It sits at the bottom of the one comment described under **When the PR
+opens** in the CUJs above, never in a second comment. — confirmed 2026-12-18, in place of a pull
+request's timeline with only its updates and stage changes
 
 ### Scope
 

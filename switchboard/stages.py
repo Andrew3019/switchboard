@@ -146,6 +146,7 @@ class History:
         self._former: dict[tuple, set] = {}         # who owned a branch before handing it on
         self._trees: dict[str, list[dict]] = {}
         self._request: dict[str, dict] = {}         # what a person typed that started the task
+        self._typed: list[str] = []                 # everything a person typed, on one line each
         self._read(db)
 
     def life(self, name: str, at: int) -> tuple:
@@ -243,6 +244,7 @@ class History:
                     if p.get("by") == tasks.BY_SB else "Task closed"})
                 continue
             if kind == YOU_ASKED:
+                self._typed.append(_plain(p["text"]))
                 tid = e["task_id"]
                 row["first"] = tid not in self._request and self._where(tid) == tid and all(
                     (m["spawn"] or 0) > e["id"] for m in self.agents.get(tid, []))
@@ -534,9 +536,11 @@ class History:
 
     def created(self, tid: str) -> dict:
         task, asked = self._tasks[tid], self._request.get(tid, {})
+        title = _plain(task["title"] or "").removesuffix("...")
         return {"id": 0, "at": task["created_at"] or 0, "kind": "created",
                 "text": task["title"], "agent": asked.get("by") or task["created_by"],
-                "more": asked.get("text"), "helper": False, "private": False, "touched": 0}
+                "more": asked.get("text"), "typed": any(title in x for x in self._typed),
+                "helper": False, "private": False, "touched": 0}
 
     def _places(self, tid: str, x: dict) -> list[tuple]:
         """The branches of this task that an entry belongs to, or none."""
@@ -631,6 +635,10 @@ class History:
                  for p in prs if p["state"] == "closed" and p["stage"]]
         last = max(past, key=lambda x: (x["stage"] == DONE, x["at"] or 0), default=None)
         return {**_bare(last or {"stage": None, "at": None, "assumed": False}), "counts": []}
+
+
+def _plain(text: str) -> str:
+    return " ".join(text.split()).lower()
 
 
 def _bare(x: dict) -> dict:
