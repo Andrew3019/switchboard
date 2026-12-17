@@ -1377,9 +1377,9 @@ class Broker:
 
         ONE function for every gated action, and a new gated action is a new capability
         STRING — not a new refusal function beside this one. That is the whole reason the
-        set is data: `spawn` (a bare agent does not spawn — DESIGN-TRUTH: "A bare agent's
-        delegate is refused outright — and since 2026-08-31 no SHIPPED role is bare, so
-        that refusal is now for a role a repo declared without `spawn`.") and `fork`
+        set is data: `spawn` (a bare agent does not spawn — DESIGN-TRUTH: "An agent whose
+        set lacks `spawn` is refused when it delegates, though no role leaves it out
+        now.") and `fork`
         (whose spawn mints a space of its own) were two hardcoded checks reading two
         different columns, and every rule added beside them would have been a third.
 
@@ -2091,8 +2091,8 @@ class Broker:
 
         The check is skipped, never guessed, when the main checkout cannot be established:
         a repo that `sb init` has not pinned and whose layout defeats the inference is a
-        reason not to answer, not a reason to refuse. See DESIGN-TRUTH: "`sb start` run
-        inside a worktree is refused too, naming the main checkout to run it from."
+        reason not to answer, not a reason to refuse. See DESIGN-TRUTH: "It sits in a bare
+        space over the repo's main checkout".
         """
         try:
             main = Path(store.main_checkout(self.repo)).resolve()
@@ -5997,7 +5997,7 @@ class Broker:
         if blockers:
             # NO STASH, and that is the point of the refusal rather than an omission. A
             # lead's non-isolated children share this very checkout (DESIGN-TRUTH:
-            # "Children share a lead's worktree by default"), so what is uncommitted in it is
+            # "Children share their parent's worktree by default"), so what is uncommitted in it is
             # very likely not the caller's, and
             # stash-and-pop would be taking somebody else's work sideways through a merge.
             # Names the files, because "commit first" is only actionable if you can see
