@@ -616,7 +616,7 @@ def pull_github(repo: Repo, cache: Cache, url: str) -> dict:
         cache.github[(repo.id, url)] = {"github": got["github"], "at": int(time.time())}
         error = None
     return {"github": None, "at": None, **cache.github.get((repo.id, url), {}),
-            "error": error or None,
+            "error": error or None, "closing": got.get("closing"),
             "missing": bool(got.get("missing")) and (repo.id, url) not in cache.github}
 
 
@@ -1132,8 +1132,8 @@ class Handler(BaseHTTPRequestHandler):
             if verb == "approve" and url and head:
                 answers = [f"--answers={n}" for n in body.get("answers") or []
                            if isinstance(n, int)]
-                again = ["--again"] if body.get("again") is True else []
-                return [*base, f"--head={head}", *agent, *answers, *again, "--", url]
+                close = ["--close-task"] if body.get("close") is True else []
+                return [*base, f"--head={head}", *agent, *answers, *close, "--", url]
             if verb == "take-back" and url and head:
                 return [*base, f"--head={head}", "--take-back", "--", url]
             if verb == "changes" and url and (text := arg("text")):

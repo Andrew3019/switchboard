@@ -7,13 +7,13 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from switchboard import broker, cli, pr_comment, pulls, stages, store, tasks
+from switchboard import broker, cli, newtask, pr_comment, pulls, stages, store, tasks
 
 URL = "https://github.com/o/r/pull/1"
 OLD, NEW = "a" * 40, "b" * 40
 
 
-class ApproveTest(unittest.TestCase):
+class PullCase(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -21,8 +21,11 @@ class ApproveTest(unittest.TestCase):
         self.db = store.connect(path=self.repo / "state.db")
         self.addCleanup(self.db.close)
         self.head, self.url = OLD, URL
+        self.said, self.launched = {}, []
         for p in (mock.patch.object(tasks, "_gh", self.gh),
                   mock.patch.object(tasks, "_git", lambda *a: None),
+                  mock.patch.object(newtask, "launch", lambda where, argv: self.launched.append(argv)),
+                  mock.patch.object(store, "main_checkout", lambda repo: self.repo),
                   mock.patch.object(broker.Broker, "_ring", lambda *a, **kw: True)):
             p.start()
             self.addCleanup(p.stop)
@@ -34,9 +37,13 @@ class ApproveTest(unittest.TestCase):
     def gh(self, args, cwd, send=None):
         if args[:2] == ["api", "user"]:
             return {"login": "andrew"}, None
+        if args[:2] == ["pr", "list"]:
+            return [], None
         return {"number": 1, "title": "Export", "url": self.url, "headRefName": "one", "state": "OPEN",
                 "author": {"login": "andrew"}, "isDraft": False, "headRefOid": self.head,
-                "createdAt": "2030-01-01T00:00:00Z"}, None
+                "createdAt": "2030-01-01T00:00:00Z", "mergeable": "MERGEABLE",
+                "mergeStateStatus": "CLEAN", "baseRefName": "main", "statusCheckRollup": [],
+                **self.said}, None
 
     def agent(self, name, parent=None):
         store.create_agent(self.db, name=name, role="worker", task_id=self.tid, pane_id="p1",
@@ -48,6 +55,9 @@ class ApproveTest(unittest.TestCase):
         return [r["body"] for r in self.db.execute(
             "SELECT body FROM messages WHERE to_agent=? ORDER BY id", (to,))]
 
+    def stage(self):
+        return tasks._pr_row(self.db, URL)["stage"]
+
     def ask(self, body, by="lead", prs=(URL,), **extra):
         qid = store.create_question(self.db, asker=by, target="human", body=body,
                                     task_id=self.tid)
@@ -55,13 +65,15 @@ class ApproveTest(unittest.TestCase):
                         question=qid, target="human", text=body, prs=list(prs), **extra)
         return qid
 
+
+class ApproveTest(PullCase):
     def test_nothing_is_sent_when_the_commit_moved(self):
         self.head = NEW
         with self.assertRaisesRegex(ValueError, "newest commit is now bbbbbbb"):
             pulls.approve(self.b, URL, head=OLD)
         self.assertEqual(self.mail("lead"), [])
         pulls.approve(self.b, URL, head=NEW)
-        self.assertIn(f"--match-head-commit {NEW}", self.mail("lead")[0])
+        self.assertIn(f"for commit {NEW}", self.mail("lead")[0])
 
     def test_a_question_closes_only_when_it_is_named(self):
         one, two = self.ask("Merge it?"), self.ask("Which wording?")
@@ -104,18 +116,28 @@ class ApproveTest(unittest.TestCase):
                     cli._task(args, self.b, self.db, None, me)
         self.assertEqual(self.mail("lead"), [])
 
-    def test_the_same_commit_twice_needs_again_or_a_take_back(self):
-        self.agent("second")
+    def test_the_same_commit_twice_needs_a_take_back(self):
         pulls.approve(self.b, URL, head=OLD)
-        with self.assertRaisesRegex(ValueError, "already approved"):
+        with self.assertRaisesRegex(ValueError, "already merging"):
             pulls.approve(self.b, URL, head=OLD)
-        pulls.approve(self.b, URL, head=OLD, again=True, to="second")
-        self.assertIn("Approval taken back", self.mail("lead")[-1])
-        self.assertIn("Merge approved", self.mail("second")[-1])
         pulls.take_back(self.b, URL, head=OLD)
-        self.assertIn("Approval taken back", self.mail("second")[-1])
+        self.assertIn("Approval taken back", self.mail("lead")[-1])
+        self.assertEqual(self.stage(), "Merge ready")
         pulls.approve(self.b, URL, head=OLD)
         self.assertIn("Merge approved", self.mail("lead")[-1])
+
+    def test_asking_for_changes_stops_the_merge(self):
+        pulls.approve(self.b, URL, head=OLD)
+        pulls.ask_changes(self.b, URL, "Rename it")
+        self.assertIn("Rename it", self.mail("lead")[-1])
+        self.assertIn("Approval taken back", self.mail("lead")[-1])
+        self.assertEqual(self.stage(), "Merge ready")
+
+    def test_a_typed_answer_to_a_merge_question_approves_nothing(self):
+        one = self.ask("Merge it?", merge=True)
+        self.b.answer(one, "Merge it", me="human")
+        self.assertIn("approves no merge", self.mail("lead")[-1])
+        self.assertEqual(stages.History(self.db).merging, {})
 
     def test_a_word_reaches_the_main_agent_behind_the_link_or_a_person_picks(self):
         def to():

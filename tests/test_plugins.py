@@ -1069,7 +1069,7 @@ class IsolationTest(Sandbox):
         # `models`' two siblings: config reads and nothing else — no store write, no spawn,
         # and deliberately no plugin import, because both are vocabulary listings an agent
         # runs mid-turn to find out what `--role` and `sb grant` will accept.
-        "roles": [], "capabilities": [],
+        "roles": [], "capabilities": [], "merges": [],
         # A capability handed to an agent below the caller: one store write, no spawn and
         # no plugin code — the same level as the rest of the fleet's own bookkeeping.
         "grant": ["w1", "spawn"],
@@ -1109,6 +1109,7 @@ class IsolationTest(Sandbox):
                   # to be loadable. The git plumbing either side of that is level 0 work.
                   "merge",
                   "workspace",                          # reads and tears down; no spawn
+                  "pr",                                 # needs a pull request on GitHub
                   "plugin", "doctor",                   # level 3
                   "plugins",                            # retired, answers before anything
                   "web"}                                # the human's server, before the store

@@ -31,6 +31,7 @@ from typing import Any, NamedTuple, Optional
 
 from . import config
 from . import guidance
+from . import merging
 from . import models as models_mod
 from . import newtask
 from . import panel as panel_mod
@@ -163,7 +164,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     def staged(to: argparse.ArgumentParser, why: str) -> None:
         to.add_argument("--stage", metavar="STAGE",
-                        help=f"{', '.join(stages.STAGES)}. {why}")
+                        help=f"{', '.join(stages.NAMED)}. {why}")
         to.add_argument("--pr", action=_Gone, help=argparse.SUPPRESS,
                         const="a stage goes on the branch you are on, so leave --pr out. To ask "
                               "about merging a pull request, link it: --stage \"Merge ready\" "
@@ -230,6 +231,7 @@ def build_parser() -> argparse.ArgumentParser:
     # design (collector module note).
     # An agent has no use for this and is not taught it.
     cmd("reconcile", hidden=True)
+    cmd("merges", hidden=True)
 
     d = cmd("delegate", help="spawn a child agent to do a task")
     # OPTIONAL, and that is the whole of #145. A parent whose real context is still coming
@@ -458,6 +460,11 @@ def build_parser() -> argparse.ArgumentParser:
     staged(ak, "Where the work on your branch is now. At Merge ready, the question is about the "
                "pull requests you --link. Required for the human if that branch was made for you")
 
+    ak.add_argument("--last", action="store_true",
+                    help="with a question about merging: these are the task's last pull "
+                         "requests, so the task can close after the merge. Only its main "
+                         "agent can say so")
+
     up = cmd("update", help="add a line to your task's timeline, and change its stage",
              description="For news between your questions and your report. Nobody is "
                          "interrupted and nothing waits for a reply. It may appear on the pull "
@@ -675,20 +682,21 @@ def build_parser() -> argparse.ArgumentParser:
     tp.add_argument("--body-file", required=True, metavar="FILE",
                     help="markdown with three headings: "
                          + ", ".join(f"## {h}" for h in pr_comment.HEADINGS))
-    ta = tcmd("approve", help="tell a pull request's agent to merge one commit of it; only a "
+    ta = tcmd("approve", help="merge one commit of a pull request once its checks pass; only a "
                               "person can",
-              description="Asks GitHub for the newest commit first, and sends nothing if it is "
-                          "not --head. Never merges anything itself.")
+              description="Asks GitHub first, and starts nothing if --head is not the newest "
+                          "commit, a check failed, or it has a conflict.")
     ta.add_argument("url", metavar="URL")
     ta.add_argument("--head", metavar="COMMIT", help="the full commit you looked at")
-    ta.add_argument("--to", metavar="AGENT", help="which of the task's main agents to tell. "
-                                                  "By default, the one it came from")
+    ta.add_argument("--to", metavar="AGENT", help="which of the task's main agents hears about "
+                                                  "it. By default, the one it came from")
+    ta.add_argument("--close-task", action="store_true",
+                    help="close the task too once it has merged, if nothing is left in it")
     ta.add_argument("--answers", metavar="ID", type=int, action="append", default=[],
                     help="an open question of that agent's that this also answers")
     how = ta.add_mutually_exclusive_group()
-    how.add_argument("--again", action="store_true", help="send an approval a second time")
     how.add_argument("--take-back", action="store_true",
-                     help="tell the agent not to merge that commit after all")
+                     help="do not merge that commit after all")
     how.add_argument("--ask-changes", metavar="TEXT",
                      help="send the agent this instead, and take back any approval")
     ti = tcmd("ignore", help="stop listing a pull request that belongs to no task")
@@ -705,6 +713,19 @@ def build_parser() -> argparse.ArgumentParser:
     tc.add_argument("--yes", dest="confirm", action="store_true", help="close it")
     tcmd("sync", help="bring the tasks up to date with GitHub and the running agents; "
                       "`list` and `sb web` run this themselves")
+
+    pm = cmd("pr", help="merge a pull request of yours, once you were told you may")
+    psub = pm.add_subparsers(dest="pcmd", required=True, metavar="COMMAND")
+    pg = psub.add_parser(
+        "merge", parents=[common], help="merge one commit once its checks pass",
+        description="sb waits for the checks and merges, so nothing here waits and you merge "
+                    "nothing yourself. You are told if it cannot be merged.")
+    pg.add_argument("url", metavar="URL")
+    pg.add_argument("--head", metavar="COMMIT", required=True,
+                    help="the full commit that was approved")
+    pg.add_argument("--last", action="store_true",
+                    help="a person approved this merge, and it is the task's last, so the task "
+                         "can close after it. Only its main agent can say so")
 
     w = cmd("workspace", help="workspaces (worktree + herdr workspace + lead)")
     wsub = w.add_subparsers(dest="wcmd", required=True)
@@ -1013,6 +1034,10 @@ def _validate(args) -> None:
         elif not re.fullmatch(r"[0-9a-f]{40}", args.head or ""):
             raise validate.Invalid("--head needs the full commit, 40 characters")
 
+    elif cmd == "pr":
+        if not re.fullmatch(r"[0-9a-f]{40}", args.head):
+            raise validate.Invalid("--head needs the full commit, 40 characters")
+
     elif cmd == "task" and args.tcmd == "rename":
         args.title = validate.line(args.title, "title", max_len=validate.MAX_ABOUT)
 
@@ -1135,7 +1160,7 @@ def _validate_plugin(args) -> None:
 #
 # `workspace` left the list with `workspace new`: what is left of the verb reads and tears
 # down, and a store too old to spawn into is exactly when a human still needs both.
-_NEEDS_FRESH_SCHEMA = {"new", "delegate", "restore", "task", "update"}
+_NEEDS_FRESH_SCHEMA = {"new", "delegate", "restore", "task", "update", "pr"}
 
 
 # Markers that say the typing is not being done by a human, any one of which is enough.
@@ -1462,12 +1487,14 @@ def _task(args, b: Broker, db, h, me: str) -> int:
         _emit(args, f"{len(r['prs'])} open pull request(s), {len(r['no_task'])} of yours "
                     f"with no task" + (f"; not checked: {r['error']}" if r["error"] else "")
                     + "".join(f"\n{said}" for said in r["comments"]), r)
+        merging.wake(db, b.repo)
     elif verb == "show" and (pull := tasks.github_url(args.id or "")) and pull[1] == "pull":
         r = _pull(b, db, me, pull[0])
         _emit(args, _pull_text(r), r)
     elif verb == "approve":
         if (who := _agent_caller(me)) is not None:
-            raise ValueError(f"only a person can approve a merge, and {who}. Nothing was sent")
+            raise ValueError(f"only a person can approve a merge, and {who}. Nothing was "
+                             f"started. If you were told to merge it: sb pr merge")
         if args.ask_changes is not None:
             r = pulls.ask_changes(b, args.url, args.ask_changes, to=args.to)
             said = f"asked {r['to']} for changes" + (
@@ -1476,15 +1503,17 @@ def _task(args, b: Broker, db, h, me: str) -> int:
         elif args.take_back:
             r = pulls.take_back(b, args.url, head=args.head)
             said = f"took back your approval of {pulls.short(r['head'])}" + (
-                f" and told {r['to']}" if r["told"]
+                f", so sb will not merge it, and told {r['to']}" if r["told"]
                 else f". {r['to']} is closed, so nobody was told")
         else:
             r = pulls.approve(b, args.url, head=args.head, to=args.to, answers=args.answers,
-                              again=args.again)
-            said = f"told {r['to']} to merge commit {pulls.short(r['head'])}"
+                              close=args.close_task)
+            said = f"sb is merging commit {pulls.short(r['head'])}, and told {r['to']}"
         _emit(args, said, r)
     elif verb in ("list", "show"):
         synced = tasks.sync(db, b.repo) if verb == "list" else {}
+        if synced:
+            merging.wake(db, b.repo)
         snap = status_mod.collect(db, h, repo=b.repo)
         found = tasks.view(db, {a.name: a.as_dict() for a in snap.agents},
                            synced.get("prs", ()))
@@ -1578,6 +1607,8 @@ def _pull(b: Broker, db, me: str, url: str) -> dict:
         known["timeline"] = [x for x in known["timeline"] if x["agent"] not in hidden]
         known["questions"] = [q for q in known["questions"] if q["asker"] not in hidden]
         known["choices"] = [n for n in known["choices"] if n not in hidden]
+        if me == HUMAN and got and got["state"] == "open":
+            known["closing"] = merging.closing(b, known["url"], got["head"])
     return {**known, "github": got, "error": error, "missing": missing}
 
 
@@ -1599,7 +1630,9 @@ def _pull_text(r: dict) -> str:
     if r.get("stage") == "Merge ready":
         late = sum(at > (r["stage_at"] or 0) for at in g["commits"])
         lines += [f"  {late} commit(s) added since it was marked Merge ready"] if late else []
-    if r.get("approval"):
+    if r.get("merging"):
+        lines.append(f"  sb is merging commit {r['merging']['head']}")
+    elif r.get("approval"):
         a = r["approval"]
         lines.append(f"  approved for commit {a['head']}, sent to {a['to']}"
                      + ("" if a["read"] else ", not read yet"))
@@ -1714,7 +1747,7 @@ def _context_text(data: dict) -> str:
 # the counter — so a `board` row would pair a huge latency with ~zero counted output and skew
 # the fleet-wide max/p95 this report exists to make legible. Nothing is lost: efficiency
 # analysis is about command cost, not how long a person left a dashboard open.
-_USAGE_SKIP = {"board", "web"}
+_USAGE_SKIP = {"board", "web", "merges"}
 # An env marker an internal sb-subprocess sets to keep its own call out of the usage log.
 # The board's per-agent `sb inspect` poll (board.py `_inspect`) sets it: that poll was
 # ~99.7% of every `inspect` row and buried the real agent/human signal the log exists for.
@@ -1942,6 +1975,10 @@ def _main(argv: Optional[list[str]], capture: dict[str, Any]) -> int:
         _emit(args, f"rang {', '.join(rung)}" if rung else "rang nobody", {"rung": rung})
         return 0
 
+    if args.cmd == "merges":
+        merging.watch(b)
+        return 0
+
     if args.cmd == "reconcile":
         # Never fatal, for `flush`'s reason turned around: this one runs unattended on the
         # collector's timer, so a failure has nobody to read it and must not be a traceback
@@ -1972,6 +2009,7 @@ def _main(argv: Optional[list[str]], capture: dict[str, Any]) -> int:
         # second one a minute later is what confirms it (`status._confirmed_gone`).
         gone = sorted(a.name for a in snap.agents if a.gone)
         woken = b.wake_expired_waits(a.name for a in snap.agents if a.wait_expired)
+        merging.wake(db, repo, look=True)
         human = []
         if gone:
             human.append(f"gone: {', '.join(gone)}")
@@ -2243,6 +2281,17 @@ def _dispatch(args, b: Broker, db, h: Herdr) -> int:
     if cmd == "task":
         return _task(args, b, db, h, me)
 
+    if cmd == "pr":
+        if me != HUMAN:
+            r = pulls.merge(b, args.url, head=args.head, me=me, last=args.last)
+        elif (who := _agent_caller(me)) is not None:
+            raise ValueError(f"{who}, so nothing was started")
+        else:
+            r = pulls.approve(b, args.url, head=args.head, close=args.last)
+        _emit(args, f"sb is merging commit {pulls.short(r['head'])} of {r['url']} once its "
+                    f"checks pass", r)
+        return 0
+
     if cmd == "grant":
         r = b.grant(args.agent, args.cap, delegable=args.delegable,
                     reason=args.reason, me=me)
@@ -2459,7 +2508,7 @@ def _dispatch(args, b: Broker, db, h: Herdr) -> int:
 
     if cmd == "ask":
         r = b.ask(args.target, args.question, parts=args.parts, me=me, task=args.task,
-                  stage=args.stage)
+                  stage=args.stage, last=args.last)
         if r["target"] == HUMAN:
             # Says WHAT they read, not just that they were told. "The board", not `sb
             # board`: this is read by an agent, and the verb is deliberately not part of an

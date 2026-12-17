@@ -134,7 +134,7 @@ class RolesTest(unittest.TestCase):
                                          "## Verified and reviewed")]
         self.assertEqual(order, sorted(order))
         self.assertIn("`Risks:` line", said)
-        self.assertIn("--match-head-commit <reviewed sha>", p)
+        self.assertIn("`sb pr merge <PR> --head <reviewed sha>`", " ".join(p.split()))
 
     def test_every_role_is_told_to_get_shaped_work_approved_before_editing(self):
         """Andrew kept this approval when the plans plugin was deleted, and the protocol is
