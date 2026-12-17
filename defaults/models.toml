@@ -270,7 +270,7 @@ model_auto_compact_token_limit = 650000
 
 # -- the deepseek tiers --------------------------------------------------------
 #
-# The same codex BINARY as the two tiers above, pointed at a different API. `provider` is
+# The same codex BINARY as the codex tiers above, pointed at a different API. `provider` is
 # still `codex` because that is what herdr starts; `codex_provider` is the new part, and
 # it names a `[codex.<name>]` section of `defaults/settings.toml` — the endpoint, the
 # wire protocol and the environment variable holding the key all live there, so a machine
@@ -296,7 +296,7 @@ model_auto_compact_token_limit = 650000
 # vocabulary to use instead. `deepseek-v4-flash` is the cheap one and the reason this tier
 # is shipped rather than left to config — simple work, cheaply (Andrew, 2026-08-25).
 #
-# `low`, where the two gpt tiers say `medium`, and NOT as a further economy: DeepSeek's own
+# `low`, below every gpt tier above, and NOT as a further economy: DeepSeek's own
 # model catalog lists `low | high | max` for every v4 model and no `medium` at all, so
 # medium here would name a level the model does not have. Their default is `high`; this
 # tier exists to be cheap, so it takes the bottom of the three.
