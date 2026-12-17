@@ -536,6 +536,16 @@ class RootPaneTest(CloseHarness, unittest.TestCase):
         self.assertEqual(sorted(self.h.closed), ["w1:p1", "w9:p1"])
         self.assertNotIn(path, self.registered())
 
+    def test_a_pane_the_caller_keeps_keeps_its_checkout(self):
+        path = self.space()
+        self.agent("api-lead", workspace="api", cwd=path, pane="w9:p1")
+        self.pane("w1:p1", path, shell=54892)
+        self.shell_in("w1:p1", path)
+        self.assertEqual(self.b.cleanup(me=HUMAN, dry_run=True, keep=["w1:p1"]).spaces, [])
+        self.assertEqual(self.b.cleanup(me=HUMAN, keep=["w1:p1"]).spaces, [])
+        self.assertEqual(self.h.closed, ["w9:p1"])
+        self.assertIn(path, self.registered())
+
 
 class SettleClock:
     """The clock the settle loop reads, so that the loop's own arithmetic is what ends it.

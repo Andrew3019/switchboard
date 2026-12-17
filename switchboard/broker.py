@@ -7758,10 +7758,12 @@ class Broker:
     def cleanup(self, names: Sequence[str] = (), *,
                 force: bool = False, dry_run: bool = False,
                 me: Optional[str] = None,
-                without: Collection[str] = ()) -> "CleanupResult":
+                without: Collection[str] = (),
+                keep: Collection[str] = ()) -> "CleanupResult":
         """Close agents. With no names, every finished one in the caller's scope.
 
-        `without` is for a dry run: panes the caller will have closed by then.
+        `without` is for a dry run: panes the caller will have closed by then. A workspace
+        with a pane of `keep` in it stays.
 
         Safe to be aggressive: closing costs only the pane. Session, summary, messages
         and the on-disk transcript all survive, and `sb restore` brings the agent back.
@@ -8248,7 +8250,7 @@ class Broker:
             if not dry_run and (taken := [k for k in kids if k in done_now]):
                 store.log_event(self.db, kind="cleanup_forced_subtree", agent=named,
                                 descendants=",".join(taken))
-        self._close_empty_spaces(candidates, closed, me=me, dry_run=dry_run)
+        self._close_empty_spaces(candidates, closed, me=me, dry_run=dry_run, keep=keep)
         return closed
 
     def _leaves_up(self, named: list) -> tuple[list, dict[str, list[str]]]:
@@ -8296,7 +8298,8 @@ class Broker:
     # -- the space, once the agents in it are gone --------------------------------------
 
     def _close_empty_spaces(self, candidates: Sequence, closed: "CleanupResult", *,
-                            me: str, dry_run: bool, named: bool = False) -> None:
+                            me: str, dry_run: bool, named: bool = False,
+                            keep: Collection[str] = ()) -> None:
         """The second half of cleanup: close the space too, once nothing is left in it.
 
         > **Cleanup closes the agents, closes the tab, and closes the entire space and
@@ -8369,7 +8372,8 @@ class Broker:
                         (name, f"you are standing in {row['checkout']}, and a close never "
                                f"deletes the directory it is being run from"))
                 continue
-            why = self._space_ready(name, row, me=me, closing=closed if dry_run else None)
+            why = self._space_ready(name, row, me=me, closing=closed if dry_run else None,
+                                    keep=keep)
             if why is None and not dry_run:
                 try:
                     # The nested close's own panes are this command's too: it closed them,
@@ -8410,7 +8414,8 @@ class Broker:
         return names, dirs
 
     def _space_ready(self, name: str, row, *, me: str,
-                     closing: Optional["CleanupResult"] = None) -> Optional[str]:
+                     closing: Optional["CleanupResult"] = None,
+                     keep: Collection[str] = ()) -> Optional[str]:
         """None if this space would close unattended, else the gate's own reason it stays.
 
         `workspace_close`'s own checks, run read-only and in the cheap-first order a sweep
@@ -8465,6 +8470,8 @@ class Broker:
             spare = [(pane, pid) for pane, pid in self._spare_panes(name, checkout)
                      if pane not in taken]
             for pane, pid in spare:
+                if pane in keep:
+                    return "a terminal there stays, because another open task uses it"
                 running = None if pid else terminals.running_in(self.h, pane)
                 if running and terminals.BOARD not in running:
                     return f"{running} is still running in a terminal there"
@@ -9465,7 +9472,7 @@ class Broker:
             return []
         panes = {p["pane_id"]: p for p in self.h.pane_list()}
         since = {r["agent"] for r in self.db.execute(
-            "SELECT DISTINCT agent FROM events WHERE kind IN ('delegate','restore') "
+            "SELECT DISTINCT agent FROM events WHERE kind IN ('delegate','restore','start','fork') "
             "AND created_at>?", (int(boot),))}
         picked = []
         for a in scope:

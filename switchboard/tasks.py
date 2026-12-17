@@ -756,7 +756,9 @@ def close_preview(b, tid: str, *, me: str) -> dict:
     main = Path(b._primary_checkout()).resolve()
     shells = terminals.closing(b.h, b.db, main, t["id"])
     dry = b.cleanup(live, force=True, dry_run=True, me=me,
-                    without=[x["pane"] for x in shells["close"]]) if live else []
+                    without=[x["pane"] for x in shells["close"]],
+                    keep=[x["pane"] for x in shells["keep"]]) if live else []
+    going_too = [x for x in shells["other"] if x["pane"] in getattr(dry, "terminals", [])]
     spaces = [store.get_workspace(b.db, n) for n in getattr(dry, "spaces", [])]
     going = {str(Path(w["checkout"]).resolve()): w["branch"] for w in spaces}
     questions = [dict(q) for q in b.db.execute(
@@ -772,7 +774,7 @@ def close_preview(b, tid: str, *, me: str) -> dict:
             work.append({"worktree": cwd, "uncommitted": len(dirty.splitlines()),
                          "unpushed": int(ahead)})
     return {"task": t["id"], "title": t["title"], "closing": list(dry),
-            "terminals": shells["close"], "terminals_kept": shells["keep"],
+            "terminals": shells["close"] + going_too, "terminals_kept": shells["keep"],
             "refused": [list(x) for x in getattr(dry, "refused", [])],
             "questions": questions, "work": work,
             "removed": [{"worktree": w, "branch": branch} for w, branch in going.items()],
@@ -794,11 +796,12 @@ def close(b, tid: str, *, me: str) -> dict:
         "SELECT asker FROM questions WHERE task_id=? AND state='open'", (t["id"],))}
     if outside(members(db).get(t["id"], []), seen) or (seen is not None and asked - seen):
         raise ValueError(OTHER_TREE)
-    shells = terminals.closing(b.h, db, Path(b._primary_checkout()), t["id"])["close"]
-    for x in shells:
+    shells = terminals.closing(b.h, db, Path(b._primary_checkout()), t["id"])
+    for x in shells["close"]:
         b.h.close_pane(x["pane"])
     live = [m["name"] for m in members(db).get(t["id"], []) if not m["closed"]]
-    closed = b.cleanup(live, force=True, me=me) if live else []
+    closed = b.cleanup(live, force=True, me=me,
+                       keep=[x["pane"] for x in shells["keep"]]) if live else []
     still = [m["name"] for m in members(db).get(t["id"], []) if not m["closed"]]
     if still:
         why = dict(getattr(closed, "refused", []))
@@ -808,7 +811,7 @@ def close(b, tid: str, *, me: str) -> dict:
     b.drop_task_questions(t, by=me)
     db.execute("UPDATE tasks SET closed_at=?, closed_by=? WHERE id=?",
                (store.now(), me, t["id"]))
-    ran = [{k: x[k] for k in ("name", "running")} for x in shells]
+    ran = [{k: x[k] for k in ("name", "running")} for x in shells["close"]]
     store.log_event(db, kind="task_closed", agent=_by(me), task_id=t["id"],
                     closed=list(closed), terminals=ran)
     return {"task": t["id"], "title": t["title"], "closed": list(closed), "terminals": ran}

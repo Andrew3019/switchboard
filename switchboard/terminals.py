@@ -129,9 +129,9 @@ def listing(h: Herdr, repos: list[Known]) -> list[dict]:
 
 
 def closing(h: Herdr, db: sqlite3.Connection, checkout: Path, tid: str) -> dict:
-    """The terminals closing a task takes, and the ones it leaves for another open task.
+    """The terminals closing a task takes, the ones it leaves for another open task, and the rest.
 
-    The terminal the caller is typing in is in neither.
+    The terminal the caller is typing in is in none of them.
     """
     here = os.environ.get("HERDR_PANE_ID")
     try:
@@ -140,9 +140,10 @@ def closing(h: Herdr, db: sqlite3.Connection, checkout: Path, tid: str) -> dict:
         if e.code != "server_not_running":
             raise
         found = []
-    mine = [t for t in found if tid in t["tasks"] and t["pane"] != here]
-    return {"close": [t for t in mine if t["tasks"] == [tid]],
-            "keep": [t for t in mine if t["tasks"] != [tid]]}
+    found = [t for t in found if t["pane"] != here]
+    return {"close": [t for t in found if t["tasks"] == [tid]],
+            "keep": [t for t in found if tid in t["tasks"] and t["tasks"] != [tid]],
+            "other": [t for t in found if tid not in t["tasks"]]}
 
 
 def agent_pane(h: Herdr, agent) -> Optional[str]:

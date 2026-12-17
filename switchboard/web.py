@@ -198,6 +198,7 @@ class Cache:
         self.herdr = Herdr()
         self.inside_herdr = any(os.environ.get(k) for k in PANE_ENV)
         self.boot: Optional[float] = None
+        self.last_boot: Optional[float] = None
         self.lost: dict[str, list[dict]] = {}
         self.lost_at = 0.0
         self.returning: dict[tuple[str, str], dict] = {}
@@ -219,7 +220,8 @@ class Cache:
 
     def _boot(self) -> None:
         boot = self.herdr.started_at()
-        if boot and boot != self.boot:
+        if boot and boot != self.last_boot:
+            self.last_boot = boot
             self.lost, self.lost_at = {}, 0.0
             with self.lock:
                 self.returning = {}
@@ -716,11 +718,18 @@ def close_agent_preview(repo: Repo, cache: Cache, name: str) -> dict:
         "codex": codex.is_codex_agent(name, repo.checkout)}}
 
 
+def _matters(found: Any) -> Any:
+    """A terminal's folder and an agent's state change by themselves, so they do not count."""
+    return [{k: x.get(k) for k in ("pane", "running", "agent", "worktree", "branch")}
+            if isinstance(x, dict) else x for x in found] if isinstance(found, list) else found
+
+
 def changed(now: dict, shown: Any, keys: tuple[str, ...]) -> Optional[dict]:
     """The refusal to close what the person was not shown, or None when it is the same."""
     if not now["ok"]:
         return now
-    if isinstance(shown, dict) and all(now["result"][k] == shown.get(k) for k in keys):
+    if isinstance(shown, dict) and all(
+            _matters(now["result"][k]) == _matters(shown.get(k)) for k in keys):
         return None
     return {"ok": False, "changed": now["result"],
             "error": "Something changed since you opened this. Read it again, then confirm."}
