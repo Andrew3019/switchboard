@@ -308,7 +308,7 @@ function TaskView({ state, where, rows, panel, setPanel, up, repo, id, url, pull
     );
   };
 
-  const next = rows.find((n) => !n.approved && n.task !== id);
+  const next = rows.find((n) => !n.approved && n.task !== `${repo.id} ${id}`);
   const nextLink = next && !phone && <a className="b p" href={next.href}>Next: {NEXT[next.kind]}</a>;
   const ask = (mark: Mark, title: string, detail: string | undefined, href: string) => (
     <a className="bar ask" href={href}>
