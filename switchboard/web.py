@@ -440,6 +440,7 @@ def _read_repo(repo: Repo, cache: Cache, pull: Optional[str] = None) -> dict:
         on = [past.prs[u] for u in past.asked_on.get(q["id"], ()) if u in past.prs] \
             if past else []
         q["prs"] = [{k: p[k] for k in ("url", "number", "title")} for p in on]
+        q["merge"] = bool(past) and q["id"] in past.merges
         q["task_title"] = task and task["title"]
         q["tree"] = ([n for n in trees[top] if n["visible"]] if top else []) \
             or [node(q["asker"], 0)]

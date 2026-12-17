@@ -214,7 +214,8 @@ def describe(db: sqlite3.Connection, rid: str, here: str) -> Optional[dict]:
         return None
     d, q = now["decided"] or {"jobs": [], "not_work": ""}, now["question"]
     asking = q is not None and q["state"] == store.Q_OPEN
-    out = {"id": rid, "at": now["asked"]["at"], "text": now["asked"]["text"], "state": "done",
+    out = {"id": rid, "at": now["asked"]["at"], "text": now["asked"]["text"],
+           "by": now["asked"].get("by"), "state": "done",
            "note": None, "can": [], "jobs": [],
            "question": {"id": q["id"], "body": q["body"]} if asking else None}
     if asking:
