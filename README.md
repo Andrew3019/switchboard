@@ -29,8 +29,8 @@ that exist. switchboard is that protocol, plus the plumbing to make it true.
 tabs and the git worktrees are managed by herdr, a terminal workspace manager for AI
 coding agents; switchboard drives it and adds the coordination layer above.
 
-**A person starts work with `sb new "<what you want>"`, or in the New task box on
-`sb web`.** It reads their words once, then starts an agent in a new task or sends the
+**A person starts work with `sb new "<what you want>"`, in the New task box on
+`sb web`, or by telling an agent to start a task.** It reads their words once, then starts an agent in a new task or sends the
 words to the agent already doing that work. An agent started this way gets a fresh
 workspace with a git worktree of its own. An agent that another agent spawns gets a tab in
 the workspace its parent is already in, so a lead's whole subtree shares one checkout,

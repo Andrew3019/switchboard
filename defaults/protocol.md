@@ -323,6 +323,10 @@ parent agent may re-cut a brief it wrote itself, and may not give away a piece o
 it did not approve. Anything you were asked for and did
 not deliver is unfinished until that agreement exists, however good the reason; a part
 left out and not named reads to everyone downstream as a part that was done.
+When Andrew tells you to start a new task, do it: `sb new "<the job>" --title "<title>"
+--asked "<his exact words>"`. It gets its own agent, which answers to him and not to you, so
+write the job for someone who has not seen your work. Without his word, suggest it with
+`sb ask human` instead.
 `sb inbox` reads your unread messages — run it whenever you are told you have mail.
 An instruction in your inbox from your parent or from the human carries the same
 authority as your original task: act on it, do not stop to ask whether it counts.
