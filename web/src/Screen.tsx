@@ -61,9 +61,13 @@ export default function Screen({
     let wheel = 0;
 
     const send = (message: object) => {
-      if (open) ws!.send(JSON.stringify(message));
-      else setDropped(true);
+      if (!open) return setDropped(true);
+      ws!.send(JSON.stringify(message));
+      setDropped(false);
     };
+
+    const resize = ({ cols, rows }: { cols: number; rows: number }) =>
+      ws!.send(JSON.stringify({ type: "resize", cols, rows }));
 
     function connect(take: boolean) {
       clearTimeout(retry);
@@ -87,8 +91,7 @@ export default function Screen({
           term.reset();
           if (!isAgent.current) term.write("\x1b[?1h");
           setHow("open");
-          setDropped(false);
-          if (term.cols !== cols || term.rows !== rows) send({ type: "resize", cols: term.cols, rows: term.rows });
+          if (term.cols !== cols || term.rows !== rows) resize(term);
           if (toType.current) {
             const text = toType.current;
             send(text.includes("\n") ? { type: "paste", text } : { type: "input", text });
@@ -140,7 +143,7 @@ export default function Screen({
 
     term.onData((text) => send({ type: "input", text }));
     term.onBinary((text) => send({ type: "input", text }));
-    term.onResize(({ cols, rows }) => open && send({ type: "resize", cols, rows }));
+    term.onResize((size) => open && resize(size));
     term.attachCustomKeyEventHandler((e) => {
       if (!isAgent.current || e.key !== "Enter" || !e.shiftKey) return true;
       e.preventDefault();
@@ -185,10 +188,10 @@ export default function Screen({
           <button className="btn small-btn" onClick={() => use.current()}>Use it here</button>
         </div>
       )}
-      {(how === "down" || how === "gone") && (
+      {(how === "down" || how === "gone" || dropped) && (
         <div className="screen-say" role="status">
-          {how === "gone" ? why : "The connection dropped. Reconnecting."}
-          {dropped && " What you typed since then was not sent."}
+          {how === "gone" ? why : how === "down" ? "The connection dropped. Reconnecting." : ""}
+          {dropped && " What you typed while it was down was not sent."}
         </div>
       )}
       <div className="screen-scroll">

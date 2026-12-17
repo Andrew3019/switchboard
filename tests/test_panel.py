@@ -513,6 +513,15 @@ class WhichCheckoutTheCollectorRuns(PanelTest):
         paths = panel.Paths.resolve(elsewhere)
         self.assertIsNone(panel.canonical_checkout(paths))
 
+    def test_a_collector_for_a_different_repo_does_not_stand_in_a_linked_worktree(self):
+        other = a_git_repo(self._tmp() / "other")
+        linked = self._tmp() / "linked"
+        subprocess.run(["git", "-C", str(other), "worktree", "add", "-q", str(linked)],
+                       check=True, capture_output=True)
+        with mock.patch.object(panel.subprocess, "Popen") as popen:
+            panel.ensure_collector(panel.Paths.resolve(other), cwd=linked)
+        self.assertEqual(Path(popen.call_args.kwargs["cwd"]).resolve(), other.resolve())
+
     def test_the_child_both_stands_in_the_primary_and_imports_from_it(self):
         """cwd and `PYTHONPATH` are one decision, not two. `-m` puts cwd at the FRONT of
         the child's `sys.path`, so a collector standing in the electing worktree would

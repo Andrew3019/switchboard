@@ -215,6 +215,21 @@ class RestoreCleanupTest(unittest.TestCase):
             self.db.commit()
         return {"name": name, "pane_id": pane}
 
+    def test_only_agents_the_restart_took_out_are_offered(self):
+        self.h.started_at = lambda: 1_000_000.0
+        for name, pane, terminal in (("long-dead", "w1:p1", "t1"), ("exited", "w1:p2", "t2"),
+                                     ("lost", "w1:p3", "t3")):
+            store.create_agent(self.db, name=name, role="worker", session_id=name,
+                               cwd=str(self.repo), pane_id=pane, terminal_id=terminal)
+        self.db.execute("UPDATE agents SET state='failed', ended_at=500000 "
+                        "WHERE name='long-dead'")
+        self.h.restore_panes = [
+            {"pane_id": "w1:p2", "terminal_id": "t2", "cwd": str(self.repo)},
+            {"pane_id": "w1:p3", "terminal_id": "t9", "cwd": str(self.repo)}]
+        self.h.restore_shells = {"w1:p2": 1, "w1:p3": 2}
+        self.assertEqual(
+            list(self.b.restore_sweep(dry_run=True, after_restart=True)), ["lost"])
+
     def test_restore_cleanup_takes_this_agent_s_own_panes_and_no_others(self):
         """The tightening, and the whole reason it matters now: an idle shell in the same
         workspace and checkout may be an unrelated agent's leftover — or Andrew's own

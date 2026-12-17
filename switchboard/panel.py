@@ -183,19 +183,16 @@ def primary_worktree(checkout: Optional[Path] = None) -> Optional[Path]:
     checkout AND agree with us about which repo it is in; anything else returns None and
     the caller keeps today's behaviour, which is a wrong-code collector rather than none.
     """
+    root = _main_worktree(checkout)
+    return root if root and (root / "switchboard" / "collector.py").is_file() else None
+
+
+def _main_worktree(checkout: Optional[Path]) -> Optional[Path]:
     try:
         common = git_common_dir(checkout)
+        return common.parent if git_common_dir(common.parent) == common else None
     except (RuntimeError, OSError):
         return None
-    root = common.parent
-    try:
-        if not (root / "switchboard" / "collector.py").is_file():
-            return None
-        if git_common_dir(root) != common:        # not this repo's own working tree
-            return None
-    except (RuntimeError, OSError):
-        return None
-    return root
 
 
 @dataclass(frozen=True)
@@ -565,8 +562,9 @@ def ensure_collector(paths: Paths, *, cwd: Optional[Path] = None) -> bool:
     The lookup happens here — once, when a collector is actually being launched — and never
     on a tick that finds one already running, so it is off the renderer's hot path.
 
-    If the primary cannot be determined we launch exactly as before, from this renderer's
-    own checkout: a fleet with a wrong-code collector still beats a fleet with none.
+    For another repo the code is this renderer's own checkout, and the collector stands in
+    that repo's primary worktree: standing in a linked one would keep it from being removed.
+    If no primary can be determined it stands where the renderer does.
     """
     if collector_running(paths):
         return False
@@ -577,7 +575,7 @@ def ensure_collector(paths: Paths, *, cwd: Optional[Path] = None) -> bool:
     try:
         subprocess.Popen(
             [sys.executable, "-m", "switchboard.collector"],
-            cwd=str(root) if root else (str(cwd) if cwd else None),
+            cwd=str(root or _main_worktree(cwd) or cwd or Path.cwd()),
             env={**os.environ, DIR_ENV: str(paths.dir),
                  "PYTHONPATH": f"{checkout}{os.pathsep}{existing}" if existing else checkout},
             stdin=subprocess.DEVNULL,

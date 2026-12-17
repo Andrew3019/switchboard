@@ -453,24 +453,29 @@ class Herdr:
 
     def started_at(self) -> Optional[float]:
         """When the running server started, or None when none is running."""
-        p = self._spawn([self.binary, "status", "server", "--json"], SUBPROCESS_TIMEOUT)
         try:
+            p = self._spawn([self.binary, "status", "server", "--json"], SUBPROCESS_TIMEOUT)
             said = json.loads(p.stdout)
             return os.stat(said["socket"]).st_mtime if said["running"] else None
-        except (ValueError, KeyError, OSError):
+        except (HerdrError, ValueError, KeyError, OSError):
             return None
 
     def start_server(self, env: Mapping[str, str]) -> None:
         """Start herdr in the background with no window. It outlives this process.
 
-        A socket path alone would give a named session's server the default session's saved
-        spaces, and it would save over them.
+        A socket path alone gives the new server the default session's saved spaces, and it
+        saves over them. So a session's own socket starts that session, and any other is
+        refused.
         """
         env = {k: v for k, v in env.items() if k not in PANE_ENV}
-        session = Path(env.get("HERDR_SOCKET_PATH", "")).parent
-        if session.parent.name == "sessions":
-            env["HERDR_SESSION"] = session.name
-            del env["HERDR_SOCKET_PATH"]
+        home = Path(env.get("HOME") or Path.home()) / ".config" / "herdr"
+        if at := env.pop("HERDR_SOCKET_PATH", None):
+            session = Path(at).parent
+            if session.parent == home / "sessions":
+                env["HERDR_SESSION"] = session.name
+            elif session != home:
+                raise HerdrError("unknown_session", f"herdr is not running, and sb will not "
+                                 f"start it at {at}, which is no session's own socket")
         subprocess.Popen([self.binary, "server"], cwd=str(Path.home()), start_new_session=True,
                          env=env,
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,

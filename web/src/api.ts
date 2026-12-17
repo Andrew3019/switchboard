@@ -285,6 +285,7 @@ export type Result = {
   text?: string;
   running?: string | null;
   stopped?: boolean;
+  changed?: unknown;
 };
 
 export class HttpError extends Error {

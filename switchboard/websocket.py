@@ -80,7 +80,8 @@ def _command(message: Any, wraps_paste: Callable[[], bool]) -> Optional[dict]:
     kind = message.get("type")
     if kind in ("input", "paste") and isinstance(text := message.get("text"), str):
         if kind == "paste":
-            text = text.replace("\r\n", "\r").replace("\n", "\r").replace("\x1b[201~", "")
+            text = text.replace("\r\n", "\r").replace("\n", "\r")
+            text = text.replace("\x1b", "").replace("\x9b", "")
             if wraps_paste():
                 text = f"\x1b[200~{text}\x1b[201~"
         return {"type": "terminal.input", "text": text}

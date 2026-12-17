@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { State, plural, post } from "./api";
 import { useStored } from "./hooks";
 
@@ -8,6 +8,11 @@ const SAID = { lost: "", waiting: "waiting", "coming back": "coming back", back:
 export function HerdrBanner({ state }: { state: State }) {
   const { running, boot, agents, inside } = state.herdr;
   const [notNow, setNotNow] = useStored<number | null>("sb:not-now", null);
+  const [seen, setSeen] = useStored<number | null>("sb:herdr-seen", null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (seen === null && boot) setSeen(boot);
+  }, [seen, boot]);
   const [starting, setStarting] = useState(false);
   const name = (id: string) => state.repos.find((r) => r.id === id)?.name || id;
   const warning = inside && (
@@ -24,17 +29,19 @@ export function HerdrBanner({ state }: { state: State }) {
             disabled={starting}
             onClick={async () => {
               setStarting(true);
-              await post("/api/herdr/-/-/start");
+              const r = await post("/api/herdr/-/-/start");
+              setError(r.error || null);
               setTimeout(() => setStarting(false), 10000);
             }}
           >
             {starting ? "Starting…" : "Start herdr"}
           </button>
+          {error && <span>{error}</span>}
         </div>
       </>
     );
   }
-  if (!agents.length || notNow === boot) return warning || null;
+  if (notNow === boot || (!agents.length && (seen === null || seen === boot))) return warning || null;
   const repos = [...new Set(agents.map((a) => a.repo))];
   const going = agents.some((a) => a.state === "waiting" || a.state === "coming back");
   const lost = agents.some((a) => a.state === "lost");
@@ -43,10 +50,12 @@ export function HerdrBanner({ state }: { state: State }) {
     <>
       {warning}
       <div className="banner calm" role="status">
-        <div className="strong">herdr was restarted. {plural(agents.length, "agent")} {agents.length === 1 ? "was" : "were"} open.</div>
+        <div className="strong">
+          herdr was restarted.{agents.length > 0 && ` ${plural(agents.length, "agent")} ${agents.length === 1 ? "was" : "were"} open.`}
+        </div>
         <div>
-          {repos.map((r) => `${name(r)} ${agents.filter((a) => a.repo === r).length}`).join(", ")}. Terminals came back
-          empty, so anything that ran in them has to be started again.
+          {repos.length > 0 && `${repos.map((r) => `${name(r)} ${agents.filter((a) => a.repo === r).length}`).join(", ")}. `}
+          Terminals came back empty, so anything that ran in them has to be started again.
         </div>
         {(asked || agents.some((a) => a.error)) && (
           <ul>
@@ -57,7 +66,10 @@ export function HerdrBanner({ state }: { state: State }) {
         )}
         <div className="row">
           {lost && <button className="btn small-btn primary" disabled={going} onClick={() => post("/api/herdr/-/-/bring-back")}>Bring them back</button>}
-          {!going && <button className="btn small-btn" onClick={() => setNotNow(boot)}>{lost ? "Not now" : "Done"}</button>}
+          {!going && <button className="btn small-btn" onClick={() => {
+              setNotNow(boot);
+              setSeen(boot);
+            }}>{lost ? "Not now" : "Done"}</button>}
         </div>
       </div>
     </>

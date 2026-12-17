@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { GitHub, GitHubRead, Pull, RepoState, State, ago, enc, plural, post, pullHref, safeUrl } from "./api";
 import { useDraft, usePoll, useTitle } from "./hooks";
 import { hasBoxes, openBoxes, renderFromGitHub } from "./markdown";
-import { NotThere, StageTag, TaskLink, setWhen } from "./parts";
+import { AgentLink, NotThere, StageTag, TaskLink, setWhen } from "./parts";
 import { QuestionCard } from "./Question";
 import { PickTask } from "./TaskForms";
 import { PullRow, inOrder } from "./Task";
@@ -63,8 +63,9 @@ function PickAgent({ names, value, onChange }: { names: string[]; value: string;
 type Step = { head: string; to: string; pick: boolean; again: boolean };
 
 function Confirm({
-  step, pull, g, act, onCancel,
+  repo, step, pull, g, act, onCancel,
 }: {
+  repo: string;
   step: Step;
   pull: Pull;
   g: GitHub;
@@ -83,7 +84,7 @@ function Confirm({
         {step.again ? "Send your approval again" : "Approve merging"} commit <span className="mono">{short(step.head)}</span>?
       </div>
       <div>
-        {to ? <><span className="mono">{to}</span> is told to merge this commit and nothing newer.</> : "Choose who merges it."}
+        {to ? <><AgentLink repo={repo} name={to} /> is told to merge this commit and nothing newer.</> : "Choose who merges it."}
         {step.again && pull.approval && to && to !== pull.approval.to && ` ${pull.approval.to} is told not to.`}
       </div>
       {step.pick && <PickAgent names={pull.choices ?? []} value={to} onChange={setTo} />}
@@ -95,7 +96,7 @@ function Confirm({
       )}
       {asked.map((q) => (
         <div key={q.id} className="field">
-          <div className="lbl">{q.asker} is also asking you</div>
+          <div className="small strong"><AgentLink repo={repo} name={q.asker} at={q.created_at} /> is also asking you</div>
           <p className="prose small-prose strong">{q.body}</p>
           {q.parts?.context && <p className="prose small-prose">{q.parts.context}</p>}
           {q.parts?.options?.map((o) => (
@@ -148,7 +149,7 @@ function AskChanges({ repo, pull, act, onDone }: {
   return (
     <div className="field">
       <label className="lbl" htmlFor="ask-changes">What should change</label>
-      {held ? <span className="small">To <span className="mono">{to}</span></span>
+      {held ? <span className="small">To <AgentLink repo={repo} name={to} /></span>
         : <PickAgent names={pull.choices ?? []} value={to} onChange={setTo} />}
       <textarea id="ask-changes" rows={4} value={text} onChange={(e) => setText(e.target.value)} />
       <span className="small muted">
@@ -236,12 +237,12 @@ function Decision({ repo, pull, read, now, reload }: {
       {held && (
         <div>
           You approved <span className="mono">{short(held.head)}</span>, {ago(now, held.at)}
-          <div className="small muted">Sent to {held.to}{held.read ? "" : ", not read yet"}</div>
+          <div className="small muted">Sent to <AgentLink repo={repo} name={held.to} at={held.at} />{held.read ? "" : ", not read yet"}</div>
         </div>
       )}
       {!held && !g?.draft && (
         <div className="small muted">
-          {pull.to ? <>Approving tells <span className="mono">{pull.to}</span> to merge the commit you see here and nothing newer.</>
+          {pull.to ? <>Approving tells <AgentLink repo={repo} name={pull.to} /> to merge the commit you see here and nothing newer.</>
             : "You choose which agent merges it."}
         </div>
       )}
@@ -269,7 +270,7 @@ function Decision({ repo, pull, read, now, reload }: {
         </div>
       )}
       {step && g && (
-        <Confirm step={step} pull={pull} g={g} act={send("approve", "Your approval was sent.")} onCancel={() => setStep(null)} />
+        <Confirm repo={repo} step={step} pull={pull} g={g} act={send("approve", "Your approval was sent.")} onCancel={() => setStep(null)} />
       )}
       {asking && !step && (
         <AskChanges repo={repo} pull={pull} act={send("changes", "Your request was sent.")} onDone={() => setAsking(false)} />

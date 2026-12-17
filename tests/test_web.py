@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from switchboard import store, tasks, web
+from switchboard import store, tasks, web, websocket
 
 
 class WebTest(unittest.TestCase):
@@ -23,6 +23,14 @@ class WebTest(unittest.TestCase):
         self.repo = web.Repo("repo", self.checkout / ".git", self.checkout)
         self.db = store.connect(path=self.repo.db_path)
         self.addCleanup(self.db.close)
+
+
+class Paste(unittest.TestCase):
+    def test_pasted_text_cannot_end_the_paste(self):
+        text = "harmless\x1b[20\x1b[201~1~\recho run\r"
+        sent = websocket._command({"type": "paste", "text": text}, lambda: True)["text"]
+        self.assertEqual(sent.count("\x1b"), 2)
+        self.assertTrue(sent.startswith("\x1b[200~") and sent.endswith("\x1b[201~"))
 
 
 class ChildIsTheHuman(WebTest):

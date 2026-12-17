@@ -58,6 +58,7 @@ from . import stages
 from . import store
 from . import sweep as sweep_mod
 from . import tasks
+from . import terminals
 from . import validate
 from . import herdr as herdr_mod
 from .herdr import WORKING, Agent, Herdr, HerdrError
@@ -8463,6 +8464,10 @@ class Broker:
                     () if closing is None else closing.terminals)
             spare = [(pane, pid) for pane, pid in self._spare_panes(name, checkout)
                      if pane not in taken]
+            for pane, pid in spare:
+                running = None if pid else terminals.running_in(self.h, pane)
+                if running and terminals.BOARD not in running:
+                    return f"{running} is still running in a terminal there"
             self._gate(name, checkout, me=me, gone=gone,
                        ignore={p for _, p in spare if p} | self._running_in(taken))
         except ValueError as e:
@@ -9451,7 +9456,7 @@ class Broker:
     def _restart_cohort(self, scope, live_now) -> list:
         """Every agent whose pane was open when herdr last stopped, parents first.
 
-        Its pane came back as an empty shell, or it did not come back at all and nobody had
+        Its pane came back as a new, empty shell, or it did not come back at all and nobody had
         seen the agent missing before. A finished agent has only the first as evidence,
         because nothing records when its pane was closed by hand.
         """
@@ -9464,14 +9469,16 @@ class Broker:
             "AND created_at>?", (int(boot),))}
         picked = []
         for a in scope:
-            if not a["pane_id"] or a["name"] in live_now or a["name"] in since:
+            if not a["pane_id"] or a["name"] in live_now or a["name"] in since \
+                    or (a["state"] == "failed" and (a["ended_at"] or 0) < int(boot)):
                 continue
             pane = panes.get(a["pane_id"])
             if pane is None:
                 absent = _column(a, "absent_since")
                 if not is_closed(a) and (not absent or absent >= int(boot)):
                     picked.append(a)
-            elif _same_dir(pane.get("cwd") or "", a["cwd"] or str(self.repo)) \
+            elif pane["terminal_id"] != a["terminal_id"] \
+                    and _same_dir(pane.get("cwd") or "", a["cwd"] or str(self.repo)) \
                     and self.h.pane_shell(a["pane_id"]) is not None:
                 picked.append(a)
         return self._parents_first(picked)

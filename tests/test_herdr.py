@@ -863,10 +863,13 @@ class StartServer(unittest.TestCase):
     def test_a_named_sessions_socket_starts_that_session(self):
         """With the socket alone herdr loads the default session's spaces and saves over them."""
         env = {"HERDR_SOCKET_PATH": "/h/.config/herdr/sessions/trial/herdr.sock",
-               "HERDR_PANE_ID": "w1:p1", "PATH": "/bin"}
+               "HERDR_PANE_ID": "w1:p1", "HOME": "/h"}
         with mock.patch.object(herdr_mod.subprocess, "Popen") as popen:
             herdr_mod.Herdr().start_server(env)
-        self.assertEqual(popen.call_args.kwargs["env"], {"HERDR_SESSION": "trial", "PATH": "/bin"})
+            with self.assertRaises(HerdrError):
+                herdr_mod.Herdr().start_server({**env, "HERDR_SOCKET_PATH": "/tmp/x/herdr.sock"})
+        self.assertEqual(popen.call_count, 1)
+        self.assertEqual(popen.call_args.kwargs["env"], {"HERDR_SESSION": "trial", "HOME": "/h"})
 
 
 if __name__ == "__main__":

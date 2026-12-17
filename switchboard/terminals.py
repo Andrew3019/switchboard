@@ -57,7 +57,7 @@ def command(process: dict) -> str:
     return " ".join([os.path.basename(argv[0]), *argv[1:]])
 
 
-def _running(h: Herdr, pane: str) -> Optional[str]:
+def running_in(h: Herdr, pane: str) -> Optional[str]:
     """What runs in front of this pane's shell, or None when nothing does."""
     try:
         info = h.pane_process(pane)
@@ -123,7 +123,7 @@ def listing(h: Herdr, repos: list[Known]) -> list[dict]:
     """
     found = place(h.pane_list(), h.checkouts(), repos)
     for t in found:
-        t["running"] = _running(h, t["pane"])
+        t["running"] = running_in(h, t["pane"])
     return [t for t in found if BOARD not in (t["running"] or "")
             and (t["running"] or not t["left_by_agent"])]
 
@@ -134,8 +134,13 @@ def closing(h: Herdr, db: sqlite3.Connection, checkout: Path, tid: str) -> dict:
     The terminal the caller is typing in is in neither.
     """
     here = os.environ.get("HERDR_PANE_ID")
-    mine = [t for t in listing(h, [known(db, "", checkout)])
-            if tid in t["tasks"] and t["pane"] != here]
+    try:
+        found = listing(h, [known(db, "", checkout)])
+    except HerdrError as e:
+        if e.code != "server_not_running":
+            raise
+        found = []
+    mine = [t for t in found if tid in t["tasks"] and t["pane"] != here]
     return {"close": [t for t in mine if t["tasks"] == [tid]],
             "keep": [t for t in mine if t["tasks"] != [tid]]}
 

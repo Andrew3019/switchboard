@@ -75,8 +75,9 @@ export function CloseConfirm({ repo, task, onCancel }: { repo: string; task: Ful
           onClick={async () => {
             setBusy(true);
             setError(null);
-            const r = await post(`${url}/close`);
+            const r = await post(`${url}/close`, { shown: preview });
             setBusy(false);
+            if (r.changed) setPreview(r.changed as Preview);
             setDone(r.ok);
             if (!r.ok) setError(r.error || "close failed");
           }}

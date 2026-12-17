@@ -263,7 +263,7 @@ def _carries(path: Path, needle: str, floor: float) -> bool:
             return False
     except OSError:
         return False
-    needle = same_words(needle)
+    needle = same_words(as_sent(needle))
     for rec in _records_since(path, floor):
         content = _submitted_text(rec)
         if content is None:

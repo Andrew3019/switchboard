@@ -267,13 +267,20 @@ class Cache:
             for name in todo[rid]:
                 self.returning[(rid, name)] = {"state": "coming back", "error": None}
                 r = run_sb(repos[rid], ["restore", "--json", name], timeout=CLOSE_TIMEOUT)
-                here = not r["ok"] and "already running" in (r["error"] or "")
+                here = not r["ok"] and self._is_open(repos[rid], name)
                 self.returning[(rid, name)] = {
                     "state": "back" if r["ok"] or here else "failed",
                     "error": None if here else r["error"]}
 
         for rid in todo:
             threading.Thread(target=one_repo, args=(rid,), daemon=True).start()
+
+    def _is_open(self, repo: Repo, name: str) -> bool:
+        """Is this very agent in its pane, and not another repo's of the same name?"""
+        try:
+            return terminals.agent_pane(self.herdr, _life(repo, name, None)) is not None
+        except HerdrError:
+            return False
 
     def list_terminals(self, *, fresh: bool = False) -> list[dict]:
         """Every terminal of every repo, read at most every few seconds."""
@@ -705,7 +712,18 @@ def close_agent_preview(repo: Repo, cache: Cache, name: str) -> dict:
         "unread": {n: u for n in took["closed"] if (u := status.get(n, {}).get("unread"))},
         "spaces": took["spaces"], "kept": took["spaces_refused"], "branch": a["branch"],
         "terminals": [names.get(p, p) for p in took["terminals"]],
+        "panes": took["terminals"],
         "codex": codex.is_codex_agent(name, repo.checkout)}}
+
+
+def changed(now: dict, shown: Any, keys: tuple[str, ...]) -> Optional[dict]:
+    """The refusal to close what the person was not shown, or None when it is the same."""
+    if not now["ok"]:
+        return now
+    if isinstance(shown, dict) and all(now["result"][k] == shown.get(k) for k in keys):
+        return None
+    return {"ok": False, "changed": now["result"],
+            "error": "Something changed since you opened this. Read it again, then confirm."}
 
 
 def close_agent(repo: Repo, name: str, force: bool) -> dict:
@@ -947,7 +965,12 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 return {"ok": False, "error": "no such call"}
             cache.list_terminals(fresh=True)
-        except (HerdrError, validate.Invalid) as e:
+        except HerdrError as e:
+            if e.code == "confirmation_required":
+                return {"ok": False, "error": "herdr keeps this one open. It is the last terminal "
+                        "of the main checkout, and the repo's worktrees are grouped under it."}
+            return {"ok": False, "error": e.message}
+        except validate.Invalid as e:
             return {"ok": False, "error": str(e)}
         return {"ok": True}
 
@@ -969,7 +992,9 @@ class Handler(BaseHTTPRequestHandler):
         if verb == "preview":
             return close_agent_preview(repo, cache, name)
         if verb == "close":
-            return close_agent(repo, name, body.get("force") is True)
+            keys = ("helpers", "force", "spaces", "panes")
+            return changed(close_agent_preview(repo, cache, name), body.get("shown"), keys) \
+                or close_agent(repo, name, body.get("shown")["force"])
         if verb == "restore":
             return run_sb(repo, ["restore", "--json", name], timeout=CLOSE_TIMEOUT)
         if verb not in ("stop", "focus"):
@@ -1079,7 +1104,10 @@ class Handler(BaseHTTPRequestHandler):
         _, kind, rid, key, verb = parts
         cache = self.server.cache
         if kind == "herdr" and verb == "start":
-            cache.herdr.start_server(child_env())
+            try:
+                cache.herdr.start_server(child_env())
+            except (HerdrError, OSError) as e:
+                return self._json(200, {"ok": False, "error": getattr(e, "message", str(e))})
             return self._json(200, {"ok": True})
         if kind == "herdr" and verb == "bring-back":
             cache.bring_back()
@@ -1109,6 +1137,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, {"ok": False, "error": f"sb could not be started: {e}"})
             return self._json(200, {"ok": True})
         if kind == "task" and (argv := self._task_argv(key, verb, body)):
+            if verb == "close" and (no := changed(
+                    run_sb(repo, self._task_argv(key, "preview", {})), body.get("shown"),
+                    ("closing", "terminals", "removed"))):
+                return self._json(200, no)
             return self._json(200, run_sb(
                 repo, argv, timeout=CLOSE_TIMEOUT if verb == "close" else SB_TIMEOUT))
         if kind == "terminal" and verb == "open":
@@ -1163,7 +1195,10 @@ def run(port: int, extra_repos: list[str]) -> int:
               "Run it in another terminal app.", file=sys.stderr, flush=True)
     if RESTARTED_ENV not in os.environ and cache.herdr.started_at() is None:
         print("sb web: herdr was not running, starting it", flush=True)
-        cache.herdr.start_server(child_env())
+        try:
+            cache.herdr.start_server(child_env())
+        except (HerdrError, OSError) as e:
+            print(f"sb web: {getattr(e, 'message', e)}", file=sys.stderr, flush=True)
     cache.tick()
     threading.Thread(target=cache.loop, daemon=True).start()
     threading.Thread(target=_watch_source, args=(collector.source_signature(),),

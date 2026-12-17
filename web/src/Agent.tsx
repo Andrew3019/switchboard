@@ -20,6 +20,7 @@ type Preview = {
   spaces: string[];
   kept: { name: string; reason: string }[];
   terminals: string[];
+  panes: string[];
   branch: string | null;
   codex: boolean;
 };
@@ -81,8 +82,9 @@ function CloseAgent({ url, name, onDone }: { url: string; name: string; onDone: 
           onClick={async () => {
             setBusy(true);
             setError(null);
-            const r = await post(`${url}/close`, { force: p!.force });
+            const r = await post(`${url}/close`, { shown: p });
             setBusy(false);
+            if (r.changed) setPreview(r.changed as Preview);
             if (r.ok) onDone();
             else setError(r.error || "close failed");
           }}
