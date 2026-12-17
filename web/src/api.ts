@@ -284,6 +284,7 @@ export type Result = {
   result?: unknown;
   id?: string;
   text?: string;
+  url?: string;
   running?: string | null;
   stopped?: boolean;
   changed?: unknown;
