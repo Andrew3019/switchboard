@@ -250,7 +250,7 @@ class History:
                         else "Started"})
                 continue
             if kind == "question_answered":
-                if p.get("question") in asked:
+                if p.get("question") in asked and p.get("by") != tasks.BY_SB:
                     asked[p["question"]]["answer"] = p.get("text")
                 continue
             life = self.life(agent, e["id"])

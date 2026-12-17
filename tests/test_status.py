@@ -1809,6 +1809,7 @@ _STATUS_JSON_SAMPLE = {                                  # a minimal legal argv 
     "merge": ["w1"], "task": ["list"], "update": ["news"],
     "inspect": ["w1"], "log": [], "usage": [],
     "board": [], "web": [], "flush": [], "reconcile": [], "sweep": [],
+    "merges": [], "pr": ["merge", "https://github.com/o/r/pull/1", "--head", "a" * 40],
     # Retired: a hard error naming `sb presets` and `sb plugin list`. Still parsed,
     # so it can print that instead of an argparse usage dump.
     "plugins": [],

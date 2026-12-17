@@ -96,7 +96,7 @@ export function QuestionView({ q, repo, now, back, others, closed, onSent }: {
       )}
       {q.merge && (
         <>
-          <Options q={q} />
+          <p className="ctx"><Options q={q} /></p>
           <p className="ctx">Words here mean not yet and approve nothing. To approve, open the pull request:</p>
           <div className="bs links">
             {q.prs.map((x) => <a key={x.url} className="b y" href={pullHref(repo, x.url, "decision")}>Approve {pullName(x)}</a>)}
@@ -241,7 +241,7 @@ export function MergeView({ repo, pull, read, now, act, changes, onDone, title }
   const review = g?.comment && section(g.comment.text, "Verified and reviewed");
   const merging = on ? [] : pull.questions.filter((q) => q.merge);
   const asked = on ? [] : pull.questions.filter((q) => q.asker === to && !q.merge);
-  const others = pull.questions.filter((q) => !asked.includes(q) && !merging.includes(q));
+  const others = pull.questions.filter((q) => !asked.includes(q) && !q.merge);
   const moved = g && head && g.head !== head;
   const why = !read ? "Waiting for GitHub." : read.error || !g ? "You can approve when GitHub answers again." : g.draft ? "This is a draft, so it cannot be approved yet." : g.mergeable === "CONFLICTING" ? "It has a conflict, so it cannot be merged." : g.checks.some((c) => c.result === "failing") ? "A check failed, so it cannot be merged." : !to ? "Choose which agent hears about it." : null;
   const inTheWay = read?.closing?.in_the_way;
@@ -301,7 +301,7 @@ export function MergeView({ repo, pull, read, now, act, changes, onDone, title }
         {late > 0 && <div><b className="bad">{plural(late, "commit")}</b> added since it was marked Merge ready</div>}
         {boxes.map((box) => <div key={box}>{"\u2610"} {box}<br /><span className="q">Not ticked on GitHub yet</span></div>)}
         {!g && <div className="q">{read ? "GitHub did not answer, and there is no earlier copy." : "Reading GitHub"}</div>}
-        {checks && <div className={checks.good ? (g!.checks.length ? "good" : "") : "bad"}>{checks.text}{!checks.good && `: ${g!.checks.filter((c) => c.result === "failing" || c.result === "running").map((c) => c.name).join(", ")}`}</div>}
+        {checks && <div className={checks.good ? (g!.checks.length ? "good" : "") : on ? "" : "bad"}>{checks.text}{!checks.good && `: ${g!.checks.filter((c) => c.result === "failing" || c.result === "running").map((c) => c.name).join(", ")}`}</div>}
         {conflicts && <div className={g!.mergeable === "CONFLICTING" ? "bad" : ""}>{conflicts}</div>}
         {g && !g.comment && <div>{g.comment_error || "No summary from the agent yet"}</div>}
         {review && <div className="md" dangerouslySetInnerHTML={{ __html: renderFromGitHub(review, g!.comment!.url) }} />}

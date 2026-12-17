@@ -127,6 +127,8 @@ class MergeTest(PullCase):
         self.look()
         self.assertEqual((self.open(), self.task()["closed_by"]), (set(), "sb"))
         self.assertEqual(store.open_questions(self.db), [])
+        self.assertEqual([x["answer"] for x in stages.History(self.db).timeline(self.tid)
+                          if x["answer"]], [])
 
     def test_the_task_stays_open_unless_it_was_said_to_be_the_last(self):
         pulls.approve(self.b, URL, head=OLD)

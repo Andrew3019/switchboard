@@ -23,9 +23,9 @@ export const questionHref = (repo: string, q: { id: number; task_id: string | nu
 
 export const asksMerge = (p: TaskPR) => p.state === "open" && p.stage === "Merge ready" && !p.approved_at;
 
-/** A merge question is shown by its pull requests while one of them waits for approval. */
+/** A merge question is shown by its pull requests while one of them waits for approval or is merging. */
 export const shownByPull = (q: Question, prs: TaskPR[]) =>
-  q.merge && prs.some((p) => asksMerge(p) && !p.draft && q.prs.some((x) => x.url === p.url));
+  q.merge && prs.some((p) => (p.stage === "Merging" || (asksMerge(p) && !p.draft)) && q.prs.some((x) => x.url === p.url));
 
 /** Everything that waits on the person, in the order the page shows it. */
 export function needs(state: State): Need[] {
