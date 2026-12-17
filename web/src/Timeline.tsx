@@ -19,9 +19,9 @@ function EntryLine({ x, repo }: { x: Entry; repo: string }) {
       <div className="wrap">
         {x.named && <span className="mono">{x.agent}: </span>}
         {entryText(x)} <StageTag stage={x.stage} />
+        {x.pr && <span className="small"> <PullLink repo={repo} pr={x.pr} /></span>}
         {x.answer && <div className="muted">You answered: {x.answer}</div>}
         {x.more && <div className="more muted">{x.more}</div>}
-        {x.pr && <div className="small"><PullLink repo={repo} pr={x.pr} /></div>}
       </div>
     </div>
   );
@@ -41,7 +41,7 @@ export function Timeline({
   const key = (x: Entry) => `${x.id}-${x.kind}-${x.text}-${x.pr?.url}`;
   const mark = seen && (
     <div key="seen" className="seen">
-      You last looked at {new Date(seen * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}
+      You last looked {day(seen, now) === "Today" ? "" : `${day(seen, now)} `}at {clock(seen)}
     </div>
   );
   const first = seen && entries.find((x) => !x.helper && x.at <= seen);

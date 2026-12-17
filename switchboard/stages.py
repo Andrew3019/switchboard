@@ -215,7 +215,6 @@ class History:
                 if kind == "question_escalated" or p.get("target") == tasks.HUMAN:
                     full = {**row, "kind": "question", "question": p["question"], "stage": stage,
                             "text": p.get("text") or p.get("why")}
-                    asked[p["question"]] = full
                 else:
                     full = None
             elif kind == "done":
@@ -230,7 +229,9 @@ class History:
             if not full and (moved or (p.get("own") and (before or {}).get("stage") != stage)):
                 full = bare
             if full:
-                self._add(home, urls[0] if len(urls) == 1 else None, full)
+                saved = self._add(home, urls[0] if len(urls) == 1 else None, full)
+                if saved and full["kind"] == "question":
+                    asked[p["question"]] = saved
             for u in moved:
                 if u in self.prs and self.prs[u]["task_id"] != home:
                     self._add(self.prs[u]["task_id"], u, bare)
@@ -283,9 +284,12 @@ class History:
             if url in self.prs:
                 self._add(self.prs[url]["task_id"], url, line)
 
-    def _add(self, tid: Optional[str], url: Optional[str], line: dict) -> None:
-        if tid:
-            self._task.setdefault(tid, []).append({**line, "pr": url} if url else line)
+    def _add(self, tid: Optional[str], url: Optional[str], line: dict) -> Optional[dict]:
+        if not tid:
+            return None
+        saved = {**line, "pr": url} if url else line
+        self._task.setdefault(tid, []).append(saved)
+        return saved
 
     def timeline(self, tid: str) -> list[dict]:
         """A task's entries, newest first. Reports by helpers carry `helper`, and `named` is

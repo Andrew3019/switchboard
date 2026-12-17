@@ -28,9 +28,10 @@ function checksSay(g: GitHub): string {
 }
 
 const conflictsSay = (g: GitHub) =>
-  g.mergeable === "CONFLICTING" ? `Conflicts with ${g.base}`
-    : g.mergeable === "MERGEABLE" ? "No conflicts"
-      : g.state === "open" ? "GitHub has not worked out conflicts yet" : null;
+  g.state !== "open" ? null
+    : g.mergeable === "CONFLICTING" ? `Conflicts with ${g.base}`
+      : g.mergeable === "MERGEABLE" ? "No conflicts"
+        : "GitHub has not worked out conflicts yet";
 
 const lateCommits = (pull: Pull, g: GitHub) =>
   pull.stage === "Merge ready" ? g.commits.filter((at) => at > (pull.stage_at ?? 0)).length : 0;
@@ -41,7 +42,7 @@ function secondLook(pull: Pull, g: GitHub): string[] {
   return [
     ...openBoxes(g.comment?.text ?? "").map((box) => `Not ticked on GitHub: ${box}`),
     ...off.map((c) => `Check ${c.result}: ${c.name}`),
-    ...(g.state === "open" && g.mergeable !== "MERGEABLE" ? [conflictsSay(g)!] : []),
+    ...(conflictsSay(g) && g.mergeable !== "MERGEABLE" ? [conflictsSay(g)!] : []),
     ...(late ? [`${plural(late, "commit")} added since it was marked Merge ready`] : []),
     ...(pull.stage !== "Merge ready" ? [`Its stage is ${pull.stage ?? "not set"}, not Merge ready`] : []),
   ];

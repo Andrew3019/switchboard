@@ -22,7 +22,7 @@ export function PullRow({ repo, p, now }: { repo: string; p: TaskPR; now: number
       ? [p.draft && "draft", p.checks || "no checks", p.no_summary && "no summary yet",
          p.stage ? setWhen(now, p.stage_at, p.stage_assumed) : "somebody else's",
          p.approved_at && `you approved it ${ago(now, p.approved_at)}`]
-      : [p.state === "closed" ? "closed, not merged" : "merged", p.ended_at && ago(now, p.ended_at)];
+      : [p.state === "closed" ? "closed, not merged" : "merged", p.state === "merged" && !p.stage && "somebody else's", p.ended_at && ago(now, p.ended_at)];
   if (p.unchecked) said.push("not checked: GitHub did not answer");
   return (
     <div className="pr">

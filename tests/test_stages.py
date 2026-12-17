@@ -114,6 +114,9 @@ class StageTest(unittest.TestCase):
         self.assertIn("Stage: **In review**", self.comments[1])
         self.assertEqual(sum("SECRET" == x["text"]
                              for x in stages.History(self.db).timeline(tid)), 2)
+        store.log_event(self.db, kind="question_answered", agent="lead", task_id=tid,
+                        question=1, text="Monday")
+        self.assertIn("Monday", [x["answer"] for x in stages.History(self.db).timeline(tid)])
 
     def test_an_edit_on_github_survives_updates_and_refuses_a_new_summary_once(self):
         self.agent("lead")
