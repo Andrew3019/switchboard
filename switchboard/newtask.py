@@ -400,8 +400,7 @@ class Request:
     def _ask(self, got: dict, body: str, options: list[dict]) -> None:
         text = read(self.db, self.id)["asked"]["text"]
         line = dispatcher.flat(body, dispatcher.QUESTION_MAX)
-        parts = {"about": "What you typed in the New task box",
-                 "context": f"You typed:\n{text}" + (f"\n\n{body}" if line != body else ""),
+        parts = {"context": f"You typed:\n{text}" + (f"\n\n{body}" if line != body else ""),
                  "options": [{"label": o["label"], "detail": None, "recommended": False}
                              for o in options],
                  "blocked": "Nothing starts until you answer."}
