@@ -129,6 +129,7 @@ class History:
         # `(task, branch)` to the agent whose branch it is, and to the entry that made it.
         self._owner: dict[tuple, tuple] = {}
         self._made: dict[tuple, dict] = {}
+        self._former: dict[tuple, set] = {}         # who owned a branch before handing it on
         self._trees: dict[str, list[dict]] = {}
         self._request: dict[str, dict] = {}         # what a person typed that started the task
         self._read(db)
@@ -245,6 +246,7 @@ class History:
                         "text": "Took over from " + p["after"] if p.get("after")
                         else "Started"}
                 if p.get("after"):
+                    self._former.setdefault(on, set()).add(self._owner.get(on))
                     self._owner[on] = life
                 self._owner.setdefault(on, life)
                 if on[1] == p["name"] and not p.get("after"):
@@ -500,11 +502,12 @@ class History:
         `now` is true where the stage changed, and `helper` where the agent worked on a branch
         that another agent owns. A helper that finishes changes no stage here.
         """
-        owner = self._owner.get(key)
+        owner, former = self._owner.get(key), self._former.get(key, ())
         at, out = None, []
         for x in sorted(lines, key=lambda x: (x["at"], x["id"])):
             life = x.get("life")
-            helper = bool(owner and life and life != owner and self.branch(*x["place"]) == key)
+            helper = bool(owner and life and life != owner and life not in former
+                          and self.branch(*x["place"]) == key)
             stage, opens = x.get("stage"), x.get("opens")
             if helper and x.get("finish"):
                 if not x["text"]:

@@ -229,6 +229,19 @@ class StageTest(unittest.TestCase):
         self.assertRegex(pr_comment.timeline(pr_comment._entries(stages.History(self.db), url)),
                          r"Started reviewer\n  - \*\*.*\*\* reviewer: Good to go\.\n")
 
+    def test_handing_a_branch_on_does_not_make_its_first_agent_a_helper(self):
+        tid = self.agent("lead", branch="lead")
+        self.agent("next", task=tid, parent="lead", branch="lead")
+        self.branch = "lead"
+        self.update("built", "Building")
+        stages.hand_over(self.db, "lead", ["next"])
+        store.log_event(self.db, kind="done", agent="lead", task_id=tid, branch="lead",
+                        text="Handed on. The rest.")
+        box, _ = stages.History(self.db).tree(tid)
+        self.assertEqual({x["text"]: x["helper"] for x in box["rows"]
+                          if x["text"] in ("built", "Handed on.")},
+                         {"built": False, "Handed on.": False})
+
     def test_an_edit_on_github_survives_updates_and_refuses_a_new_summary_once(self):
         self.agent("lead")
         self.branch = "one"
