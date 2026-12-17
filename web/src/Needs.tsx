@@ -27,7 +27,7 @@ export function needs(state: State): Need[] {
   const all = <T,>(list: (r: RepoState) => T[]) => state.repos.flatMap((r) => list(r).map((x) => ({ x, r })));
   const inTask = (task: { id: string; title: string | null } | null, r: RepoState) => (task ? taskName(task) : `${r.name}, no task`);
   const waiting = all((r) => r.menus).map(({ x, r }): Need => ({
-    key: `terminal ${r.id} ${x.name}`, kind: "terminal", title: x.name, at: null, task: x.task && `${r.id} ${x.task.id}`,
+    key: `terminal ${r.id} ${x.name}`, kind: "terminal", title: x.name, at: x.last_activity, task: x.task && `${r.id} ${x.task.id}`,
     where: `Waiting in its terminal, ${inTask(x.task, r)}`, href: agentHref(r.id, x.name, x.created_at, "terminal", x.task?.id),
   }));
   const asked = all((r) => r.questions).sort((a, b) => b.x.created_at - a.x.created_at).map(({ x, r }): Need => ({

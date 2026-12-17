@@ -65,32 +65,35 @@ def _read_claude(env: dict, folder: str) -> list[dict]:
 
 
 def _read_codex(env: dict, folder: str) -> list[dict]:
-    with subprocess.Popen(["codex", "app-server"], cwd=folder, env=env, text=True,
-                          stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                          stderr=subprocess.DEVNULL) as p:
-        late = threading.Timer(TIMEOUT, p.kill)
-        late.start()
+    p = subprocess.Popen(["codex", "app-server"], cwd=folder, env=env, text=True,
+                         stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                         stderr=subprocess.DEVNULL)
+    late = threading.Timer(TIMEOUT, p.kill)
+    late.start()
+    try:
+        with p:
+            return _ask_codex(p)
+    finally:
+        late.cancel()
 
-        def ask(n: int, method: str, params: Optional[dict] = None) -> dict:
-            p.stdin.write(json.dumps({"id": n, "method": method, "params": params}) + "\n")
-            p.stdin.flush()
-            for line in p.stdout:
-                said = json.loads(line)
-                if said.get("id") == n:
-                    if "result" not in said:
-                        raise ValueError(f"codex refused {method}")
-                    return said["result"]
-            raise ValueError("codex stopped answering")
 
-        try:
-            ask(0, "initialize", {"clientInfo": {
-                "name": "switchboard", "title": None, "version": "1"}})
-            p.stdin.write('{"method": "initialized"}\n')
-            if ask(1, "account/read", {}).get("account") is None:
-                return []
-            return codex_limits(ask(2, "account/rateLimits/read"))
-        finally:
-            late.cancel()
+def _ask_codex(p: subprocess.Popen) -> list[dict]:
+    def ask(n: int, method: str, params: Optional[dict] = None) -> dict:
+        p.stdin.write(json.dumps({"id": n, "method": method, "params": params}) + "\n")
+        p.stdin.flush()
+        for line in p.stdout:
+            said = json.loads(line)
+            if said.get("id") == n:
+                if "result" not in said:
+                    raise ValueError(f"codex refused {method}")
+                return said["result"]
+        raise ValueError("codex stopped answering")
+
+    ask(0, "initialize", {"clientInfo": {"name": "switchboard", "title": None, "version": "1"}})
+    p.stdin.write('{"method": "initialized"}\n')
+    if ask(1, "account/read", {}).get("account") is None:
+        return []
+    return codex_limits(ask(2, "account/rateLimits/read"))
 
 
 TOOLS: tuple[tuple[str, Callable[[dict, str], list[dict]]], ...] = (

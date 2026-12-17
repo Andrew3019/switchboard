@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ago } from "./api";
 import { usePoll } from "./hooks";
 import { Popup } from "./Window";
@@ -107,8 +107,12 @@ function Details({ tools, now }: { tools: Tool[]; now: number }) {
 /** How much of the Claude and Codex plans is used. Nothing shows when neither can be read. */
 export function Limits() {
   const [open, setOpen] = useState(false);
-  const { data } = usePoll<Reading>(open ? "/api/limits?fresh=1" : "/api/limits", open ? 3000 : 30000, "limits");
-  if (!data?.tools.length) return null;
+  const [waiting, setWaiting] = useState(true);
+  const { data } = usePoll<Reading>(open ? "/api/limits?fresh=1" : "/api/limits", open || waiting ? 3000 : 30000, "limits");
+  useEffect(() => {
+    if (data && (!data.reading || data.tools.length)) setWaiting(false);
+  }, [data]);
+  if (!data?.tools.length) return waiting ? <span className="us none" /> : null;
   const { tools, now } = data;
   const say = tools.map((t) => {
     const l = tightest(t.limits, now);

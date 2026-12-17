@@ -6,7 +6,7 @@ import { questionHref } from "./Needs";
 import { Grow } from "./parts";
 import { PickTask } from "./PickTask";
 
-type Pending = { id: string; repo: string; text: string; at: number; error?: string; back?: boolean };
+type Pending = { id: string; repo: string; task: string; text: string; at: number; error?: string; back?: boolean };
 export type From = { repo: string; task: string } | null;
 
 const NOT_STARTED = 10;
@@ -142,19 +142,19 @@ export function NewTask({ state, from, focus }: { state: State; from: From; focu
   const failed = (p: Pending) => Boolean(p.error) || now > p.at + NOT_STARTED;
   useEffect(() => {
     const back = waiting.find((p) => failed(p) && !p.back);
-    if (back && !text) write(back.text);
+    if (back && !text) write(back.text, { repo: back.repo, task: back.task });
     if (back || waiting.length !== pending.length) setPending(waiting.map((p) => (p === back ? { ...p, back: true } : p)));
   }, [state]);
 
-  function write(next: string) {
-    if (!text && next) setHeld({ repo, task: hint?.id ?? "" });
+  function write(next: string, startedFrom?: From) {
+    if (!text && next) setHeld(startedFrom ?? { repo, task: hint?.id ?? "" });
     setText(next);
   }
 
   async function start() {
     if (!repo || Date.now() - last.current < 1000) return;
     last.current = Date.now();
-    const p: Pending = { id: crypto.randomUUID(), repo, text, at: Math.floor(Date.now() / 1000) };
+    const p: Pending = { id: crypto.randomUUID(), repo, task: hint?.id ?? "", text, at: Math.floor(Date.now() / 1000) };
     setPending((all) => [p, ...all]);
     setText("");
     setHeld(null);
@@ -192,7 +192,7 @@ export function NewTask({ state, from, focus }: { state: State; from: From; focu
               repo={repo}
               now={now}
               draft={text}
-              giveBack={(t) => !localStorage.getItem("sb:new") && write(t)}
+              giveBack={(t) => !localStorage.getItem("sb:new") && write(t, { repo: repo.id, task: "" })}
               onDismiss={() => setDismissed((all) => [x.id, ...all].slice(0, 200))}
             />
           ))}

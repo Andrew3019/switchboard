@@ -136,7 +136,6 @@ function TaskView({ state, where, rows, panel, setPanel, up, repo, id, url, pull
     setView(v);
     setStored(v);
   };
-  const [typed, setTyped] = useState("");
   const [changes, setChanges] = useState<Changes | null>(null);
   const [said, setSaid] = useState<{ scope: string; text: string } | null>(null);
   const [gone, setGone] = useState<number[]>([]);
@@ -146,7 +145,6 @@ function TaskView({ state, where, rows, panel, setPanel, up, repo, id, url, pull
     : "terminal" in s ? terminalHref({ id: s.terminal, repo: repo.id }, id, url) : agentHref(repo.id, s.agent, s.at, undefined, id, url);
   const onSel = (next: Sel) => {
     setChanges(null);
-    setTyped("");
     setSels((was) => ({ ...was, [scope]: next }));
     if (tab === "agent") go(selHref(next));
   };
@@ -190,13 +188,13 @@ function TaskView({ state, where, rows, panel, setPanel, up, repo, id, url, pull
     const to = held && choices.includes(held.to) ? held.to : pull.to ?? "";
     if (to) setSels((was) => ({ ...was, [scope]: { agent: to, at: null } }));
     setView("conversation");
-    setChanges({ url, title: pullTitle, to, choices, takesBack: Boolean(pull.approval) });
+    setChanges({ url, title: pullTitle, to, choices, takesBack: Boolean(pull.approval), pick: !to });
     setPanel(true);
     go(phone ? (to ? agentHref(repo.id, to, null, undefined, id, url) : here("agent")) : here());
   };
   const body: Omit<Parameters<typeof AgentBody>[0], "repo" | "name" | "at" | "full" | "asksHere"> = {
-    view, setView: pickView, typed, setTyped,
-    changes, endChanges: () => setChanges(null),
+    view, setView: pickView,
+    changes: changes?.url === url ? changes : null, endChanges: () => setChanges(null),
     pickTo: (to) => setChanges((was) => was && { ...was, to }),
     sendChanges: async (text, to) => {
       const failed = await act("changes", { text, to });
@@ -213,8 +211,8 @@ function TaskView({ state, where, rows, panel, setPanel, up, repo, id, url, pull
   const count = url ? (pull?.stage === "Merge ready" && is === "open" && !standing(pull, g) ? 1 : 0) : open.length + merges.length;
   const tabs: [Tab | "", string, ReactNode, boolean?, string?][] = [
     ["", "Overview", null],
-    ["decision", url ? "Merge" : "Decision", count ? <span className="cnt">{count}</span> : null, !canMerge,
-      !url && !open.length && merges[0] ? pullHref(repo.id, merges[0].url, "decision") : undefined],
+    ...(!ours ? [] : [["decision", url ? "Merge" : "Decision", count ? <span className="cnt">{count}</span> : null, !canMerge,
+      !url && !open.length && merges[0] ? pullHref(repo.id, merges[0].url, "decision") : undefined] as [Tab, string, ReactNode, boolean, string?]]),
     ["pulls", url ? "Pull request" : "Pull requests", !url && task.prs.length ? <span className="n">{task.prs.length}</span> : null],
     ...(ours ? [["timeline", "Timeline", null] as [Tab, string, ReactNode]] : []),
     ["files", "Files", nFiles ? <span className="n">{nFiles}</span> : null],
@@ -327,7 +325,7 @@ function TaskView({ state, where, rows, panel, setPanel, up, repo, id, url, pull
       const landed = open.filter((q) => pull.questions.some((x) => x.id === q.id));
       if (pull.stage === "Merge ready" && !held && !g?.draft) {
         const boxes = openBoxes(g?.comment?.text ?? "").length;
-        return ask("merge", "Ready for your merge", late ? `${plural(late, "commit")} since it was marked Merge ready` : boxes ? `${plural(boxes, "box").replace("boxs", "boxes")} not ticked on GitHub` : undefined, here("decision"));
+        return ask("merge", `Ready for your merge${landed.length ? `, ${plural(landed.length, "decision")} needed` : ""}`, said?.scope === url ? said.text : late ? `${plural(late, "commit")} since it was marked Merge ready` : boxes ? `${plural(boxes, "box").replace("boxs", "boxes")} not ticked on GitHub` : undefined, here("decision"));
       }
       if (landed.length) return ask("you", `${plural(landed.length, "decision")} needed`, landed[0].body, aQuestion(landed[0].id));
       if (held) {
@@ -342,13 +340,14 @@ function TaskView({ state, where, rows, panel, setPanel, up, repo, id, url, pull
       if (said?.scope === url) return tell(said.text);
       return tell(g?.draft ? "A draft, so it cannot be merged yet." : `${pull.stage ? `At ${pull.stage}. ` : ""}Nobody has asked for this merge yet.`, !g?.draft && <a className="b" href={here("decision")}>Open merge</a>);
     }
-    if (pollMenus[0]) return ask("you", "Waiting in its terminal", pollMenus[0].name, agentHref(repo.id, pollMenus[0].name, pollMenus[0].created_at, "terminal", id));
-    const mergeSay = merges.length > 1 ? `${merges.length} ready for your merge` : "Ready for your merge";
+    const done = said?.scope === "task" ? said.text : "";
+    const mergeSay = `${done && `${done} `}${merges.length > 1 ? `${merges.length} ready for your merge` : "Ready for your merge"}`;
     if (open[0]) return ask("you", `${plural(open.length, "decision")} needed${merges.length ? `, ${merges.length} to merge` : ""}`, open[0].body, aQuestion(open[0].id));
     if (merges[0]) return ask("merge", mergeSay, pullName(merges[0]), pullHref(repo.id, merges[0].url, "decision"));
+    if (pollMenus[0]) return ask("you", "Waiting in its terminal", pollMenus[0].name, agentHref(repo.id, pollMenus[0].name, pollMenus[0].created_at, "terminal", id));
     const still = task.activity === "stuck" && task.nodes.find((n) => !n.closed && (n.gone || n.derived === "stalled"));
     if (still) return ask("stuck", "Agent is stuck", `${still.name}, ${still.gone ? "its pane is gone" : `last active ${ago(now, still.last_activity)}`}`, agentHref(repo.id, still.name, still.created_at, still.gone ? undefined : "terminal", id));
-    if (said?.scope === "task") return tell(<b className="good">{said.text}</b>);
+    if (done) return tell(<b className="good">{done}</b>);
     return tell(task.finished ? `Finished ${ago(now, task.finished_at)}.` : "No decision needed here.");
   };
 
@@ -364,6 +363,7 @@ function TaskView({ state, where, rows, panel, setPanel, up, repo, id, url, pull
       return (
         <div className="mid" style={{ gridTemplateRows: "minmax(0, 1fr) 56px" }}>
           <section className="card"><div className="scr">
+            <div className="stand"><StageBar stage={stage} assumed={url ? pull?.stage_assumed : task.stage?.assumed} />{set && <span className="q">{set}</span>}{!url && <span className="acw"><Glyph mark={ACTIVITY[task.activity].mark} />{ACTIVITY[task.activity].say}</span>}</div>
             <div className="ch">{pullsHead}</div><div className="pad">{url ? pullBody : prList(false)}</div>
             {ours && <><div className="ch ruled">Timeline</div><div className="pad">{timeline}</div></>}
           </div></section>

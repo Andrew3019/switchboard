@@ -15,6 +15,7 @@ from .herdr import HerdrError
 GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 MAX_MESSAGE = 4 * 1024 * 1024
 WATCH_SIZE_EVERY = 3
+_watched: set["subprocess.Popen[bytes]"] = set()
 TEXT, BINARY, CLOSE, PING, PONG = 1, 2, 8, 9, 10
 
 
@@ -116,8 +117,7 @@ def _show(ws: Socket, herdr: "subprocess.Popen[bytes]") -> None:
 def watch(ws: Socket, herdr: "subprocess.Popen[bytes]", size: tuple[int, int],
           size_now: Callable[[], Optional[tuple[int, int]]]) -> None:
     """Show one terminal at its own `size` and pass nothing to it. Ends when that size changes."""
-    ws.say({"type": "size", "cols": size[0], "rows": size[1]})
-    threading.Thread(target=_show, args=(ws, herdr), daemon=True).start()
+    _watched.add(herdr)
     left = threading.Event()
 
     def resized() -> None:
@@ -129,16 +129,25 @@ def watch(ws: Socket, herdr: "subprocess.Popen[bytes]", size: tuple[int, int],
             except (OSError, HerdrError):
                 return
 
-    threading.Thread(target=resized, daemon=True).start()
     try:
+        ws.say({"type": "size", "cols": size[0], "rows": size[1]})
+        threading.Thread(target=_show, args=(ws, herdr), daemon=True).start()
+        threading.Thread(target=resized, daemon=True).start()
         while ws.receive() is not None:
             pass
     except (OSError, ValueError):
         pass
     finally:
         left.set()
+        _watched.discard(herdr)
         herdr.terminate()
         herdr.wait()
+
+
+def stop_watching() -> None:
+    """End every `watch`. herdr's side outlives this process otherwise."""
+    for herdr in list(_watched):
+        herdr.terminate()
 
 
 def carry(ws: Socket, herdr: "subprocess.Popen[bytes]", wraps_paste: Callable[[], bool]) -> None:

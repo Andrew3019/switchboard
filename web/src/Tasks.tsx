@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { PR, RepoState, State, Task, plural, pullHref, span, taskHref, taskName } from "./api";
+import { PR, RepoState, State, Task, ago, plural, pullHref, span, taskHref, taskName } from "./api";
 import { ACTIVITY, Glyph, StageBar } from "./marks";
 import { Ordering } from "./order";
 import { entryText } from "./parts";
@@ -14,7 +14,7 @@ function TaskRow({ repo, t, now, on, tab, drag }: {
   repo: RepoState; t: Task; now: number; on: boolean; tab?: Tab; drag?: ReturnType<Ordering["row"]>;
 }) {
   return (
-    <a href={taskHref(repo.id, t.id, tab)} className={`it${on ? " on" : ""}`} title={t.newest ? entryText(t.newest) : taskName(t)} {...drag}>
+    <a href={taskHref(repo.id, t.id, tab)} className={`it${on ? " on" : ""}`} title={[t.newest ? entryText(t.newest) : taskName(t), t.stage?.stage && `${t.stage.stage}${t.stage.assumed ? ", assumed" : ""}${t.stage.at ? `, set ${ago(now, t.stage.at)}` : ""}`].filter(Boolean).join("\n")} {...drag}>
       <Glyph mark={ACTIVITY[t.activity].mark} />
       <span className={`t el${t.finished ? " over" : ""}`}>{taskName(t)}</span>
       <span className={`r${t.activity === "stuck" ? " bad" : ""}`}>{span(now - (t.finished_at ?? changedAt(t)))}</span>

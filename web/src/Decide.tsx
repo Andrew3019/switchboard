@@ -2,6 +2,7 @@ import { ReactNode, useState } from "react";
 import { GitHub, GitHubRead, Pull, Question, ago, enc, plural, post, pullHref } from "./api";
 import { answerKey, pickKey, useDraft } from "./hooks";
 import { hasBoxes, openBoxes, renderFromGitHub, section } from "./markdown";
+import { questionHref } from "./Needs";
 import { AgentLink, Grow, LinkItem, Outside, agentHref, pullName } from "./parts";
 import { Dialog } from "./Window";
 
@@ -180,9 +181,11 @@ export function MergeView({ repo, pull, read, now, act, changes, onDone, title }
   if (!looked && g) setLooked(g.head);
   const { choices = [], approval } = pull;
   const held = standing(pull, g);
-  const [picked, setPicked] = useState<string | null>(null);
-  const first = held ? (choices.includes(held.to) ? held.to : "") : pull.to ?? "";
-  const to = picked !== null && choices.includes(picked) ? picked : first;
+  const [picked, setPicked] = useState("");
+  const [opened] = useState(pull.to ?? "");
+  const still = (name: string) => (choices.includes(name) ? name : "");
+  const first = held ? still(held.to) : still(opened) || (pull.to ?? "");
+  const to = still(picked) || first;
   const [ticked, setTicked] = useState<number[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -216,6 +219,7 @@ export function MergeView({ repo, pull, read, now, act, changes, onDone, title }
   const boxes = openBoxes(g?.comment?.text ?? "");
   const review = g?.comment && section(g.comment.text, "Verified and reviewed");
   const asked = held ? [] : pull.questions.filter((q) => q.asker === to);
+  const others = pull.questions.filter((q) => !asked.includes(q));
   const moved = g && head && g.head !== head;
   const why = !read ? "Waiting for GitHub." : read.error || !g ? "You can approve when GitHub answers again." : g.draft ? "This is a draft, so it cannot be approved yet." : !to ? "Choose which agent merges it." : null;
   const open = <Outside href={pull.url} className="b">Open on GitHub </Outside>;
@@ -227,7 +231,7 @@ export function MergeView({ repo, pull, read, now, act, changes, onDone, title }
   ) : (
     <>
       {error && <p className="bad" role="alert">{error}</p>}
-      {choices.length > 1 && (held ? true : !pull.to) && <PickAgent names={choices} value={to} onChange={setPicked} />}
+      {(!first || (held && choices.length > 1)) && <PickAgent names={choices} value={to} onChange={setPicked} />}
       {held ? (
         <>
           <p><b className="good">You approved {short(held.head)}</b>, {ago(now, held.at)}. {held.to} {held.read ? "has read it." : "has not read it yet."}</p>
@@ -294,6 +298,9 @@ export function MergeView({ repo, pull, read, now, act, changes, onDone, title }
             ))}
           </span>
         </label>
+      ))}
+      {others.map((q) => (
+        <p key={q.id} className="alsoq"><span><span className="q">Also open here, from {q.asker}</span><br /><a className="lnk" href={questionHref(repo, q)}>{q.body}</a></span></p>
       ))}
     </Opened>
   );

@@ -188,7 +188,7 @@ select option { background: var(--pane); color: var(--ink); }
 .cp input[type="text"] { width: 82px; height: 32px; border: 1px solid var(--line3); border-radius: 6px; background: var(--pane); padding: 0 8px; font: 12px var(--m); }
 
 /* Right side */
-.right { display: grid; grid-template-rows: 90px minmax(0, 1fr); gap: 8px; min-height: 0; }
+.right { display: grid; grid-template-rows: 96px minmax(0, 1fr); gap: 8px; min-height: 0; }
 .right.plain, .right.alone { grid-template-rows: 46px minmax(0, 1fr); }
 .hdr { padding: 14px 8px 0 12px; }
 .hdr .l1 { display: flex; align-items: center; gap: 14px; height: 32px; white-space: nowrap; }
@@ -332,6 +332,8 @@ select option { background: var(--pane); color: var(--ink); }
 .agf .li { border-right: 1px solid var(--line); background: var(--side); padding: 10px 8px; }
 .agf .head { padding: 0 4px 12px; display: flex; min-height: 40px; align-items: center; }
 .agf .lab, .agp .lab { padding: 10px 8px 4px; }
+.lab.err { color: var(--bad); }
+p.main { flex: none; padding: 10px 14px; }
 .talking { display: flex; flex-direction: column; min-height: 0; }
 .cv { padding: 14px 14px 18px; display: grid; gap: 11px; align-content: start; flex: 1; line-height: 1.5; min-height: 0; overflow-wrap: anywhere; }
 .cv:focus-visible { outline-offset: -2px; }
@@ -411,6 +413,8 @@ a.chip:hover { border-color: var(--ink); }
 
 /* Usage limits */
 .us { gap: 10px; height: 34px; padding: 0 8px; font-size: 13px; font-variant-numeric: tabular-nums; border-radius: 9px; }
+.us.none { width: 172px; flex: none; }
+.phone .us.none { width: 156px; }
 .u1 { display: inline-flex; align-items: center; gap: 6px; }
 .u1 b { font-weight: 600; color: var(--ink); min-width: 39px; text-align: left; }
 .u1.hi b { color: var(--bad); }
@@ -454,6 +458,7 @@ a.chip:hover { border-color: var(--ink); }
 .phone .hdr h3 { font-size: 17px; }
 .phone .hdr .l1 > .q, .phone .right:not(.plain) .up { display: none; }
 .phone .hdr .st { grid-template-columns: 40px auto; }
+.phone .stand { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 14px 16px 0; }
 .phone .tabs { margin: 2px 0 0; height: 40px; overflow-x: auto; scrollbar-width: none; }
 .phone .tabs > a:not(.tb), .phone .tabs > .off { height: 40px; }
 .phone .it { min-height: 52px; }

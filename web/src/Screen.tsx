@@ -42,11 +42,13 @@ export default function Screen({
   toType.current = typed;
   const wasTyped = useRef(onTyped);
   wasTyped.current = onTyped;
+  const typeIn = useRef<() => void>(() => {});
   const leave = useRef(onLeave);
   leave.current = onLeave;
   const [held, setHeld] = useState(take || Boolean(typed));
   useEffect(() => {
     if (take || typed) setHeld(true);
+    if (typed) typeIn.current();
   }, [take, typed]);
   const [how, setHow] = useState<How>("connecting");
   const [why, setWhy] = useState("");
@@ -97,6 +99,14 @@ export default function Screen({
       setDropped(false);
     };
 
+    typeIn.current = () => {
+      const text = toType.current;
+      if (!open || !held || !text) return;
+      send(text.includes("\n") ? { type: "paste", text } : { type: "input", text });
+      wasTyped.current?.();
+      term.focus();
+    };
+
     const resize = ({ cols, rows }: { cols: number; rows: number }) =>
       ws!.send(JSON.stringify({ type: "resize", cols, rows }));
 
@@ -125,11 +135,7 @@ export default function Screen({
           if (!held) return term.write(new Uint8Array(e.data), follow);
           if (!isAgent.current) term.write("\x1b[?1h");
           if (term.cols !== cols || term.rows !== rows) resize(term);
-          if (toType.current) {
-            const text = toType.current;
-            send(text.includes("\n") ? { type: "paste", text } : { type: "input", text });
-            wasTyped.current?.();
-          }
+          typeIn.current();
           term.focus();
         }
         term.write(new Uint8Array(e.data), held ? undefined : follow);

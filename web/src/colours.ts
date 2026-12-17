@@ -66,6 +66,8 @@ export function derive(pick: Picks, mode: Mode) {
   const youBg = mix(pane, you, dark ? 0.2 : 0.075);
   const under = [...all, youBg];
   const ink = until(mix(mix(far, pick.bg, dark ? 0.06 : 0), dark ? "#dfe6f5" : "#161a24", 0.9), far, under, 10);
+  const ok = until(pick.ok, far, all, 4.6);
+  const bad = until(pick.bad, far, all, 4.6);
   const shades = {
     ...panel,
     line: mix(pane, line, dark ? 0.09 : 0.14),
@@ -79,10 +81,10 @@ export function derive(pick: Picks, mode: Mode) {
     ink,
     ink2: until(mix(ink, pane, 0.26), ink, under, 6),
     ink3: until(mix(ink, pane, 0.46), ink, under, 4.6),
-    ok: until(pick.ok, far, all, 4.6),
-    bad: until(pick.bad, far, all, 4.6),
+    ok,
+    bad,
     act: ink,
     actInk: pane,
   };
-  return { shades, moved: { bg: pane !== pick.bg, you: you !== pick.you } };
+  return { shades, moved: { bg: pane !== pick.bg, you: you !== pick.you, ok: ok !== pick.ok, bad: bad !== pick.bad } };
 }

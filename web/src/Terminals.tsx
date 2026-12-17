@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { State, Term, enc, plural, post, taskHref, taskName } from "./api";
-import { AgentBody, TerminalBody, View, ViewSwitch, nodeMark, runs, useTerminals } from "./Agent";
+import { AgentBody, ClosedTalk, StartHerdr, TerminalBody, View, ViewSwitch, nodeMark, runs, useTerminals } from "./Agent";
 import { useEscape, usePoll, useStored, useTitle } from "./hooks";
 import { Glyph, Icon } from "./marks";
 import { NotThere, agentHref, terminalHref } from "./parts";
@@ -144,9 +144,10 @@ export function FreeTerminal({ where }: { where: Where }) {
 export function FreeAgent({ where, state }: { where: Where; state: State }) {
   const repo = where.get("repo");
   const name = where.get("name");
+  const at = Number(where.get("at")) || null;
   const [stored, setStored] = useStored<View>("sb:agent-view", "conversation");
   const [view, setView] = useState<View>(where.get("show") === "terminal" ? "terminal" : stored);
-  const [typed, setTyped] = useState("");
+  const [focused, setFocused] = useState<string | null>(null);
   useTitle(name);
   useEscape(() => go("#/terminals"));
   const waiting = state.repos.find((r) => r.id === repo)?.questions.filter((q) => q.asker === name).length;
@@ -154,11 +155,26 @@ export function FreeAgent({ where, state }: { where: Where; state: State }) {
     <div className="right plain">
       <header className="hdr"><Crumb name={name} mono about={waiting ? plural(waiting, "open question") : "In no task"} /></header>
       <section className="card opened">
-        <div className="ch"><ViewSwitch view={view} setView={(v) => { setView(v); setStored(v); }} /></div>
-        <AgentBody
-          repo={repo} name={name} at={Number(where.get("at")) || null} view={view} setView={setView} typed={typed} setTyped={setTyped} full asksHere
+        <div className="ch">
+          <ViewSwitch view={view} setView={(v) => { setView(v); setStored(v); }} />
+          <span className="sp" />
+          {focused && <span className="q" role="status">{focused}</span>}
+          <button
+            className="tb"
+            disabled={!state.herdr.running}
+            title="Moves focus inside herdr. It cannot bring the herdr window to the front"
+            onClick={async () => {
+              const r = await post(`/api/agent/${enc(repo)}/${enc(name)}/focus`);
+              setFocused(r.ok ? "Focused in herdr" : r.error || "That did not work");
+            }}
+          >
+            Focus in herdr
+          </button>
+        </div>
+        {!state.herdr.running ? <><ClosedTalk repo={repo} sel={{ agent: name, at }} /><StartHerdr /></> : <AgentBody
+          repo={repo} name={name} at={at} view={view} setView={setView} full asksHere
           changes={null} endChanges={() => {}} sendChanges={async () => null} pickTo={() => {}}
-        />
+        />}
       </section>
     </div>
   );

@@ -53,14 +53,18 @@ export function useOrder(live: RepoState[]) {
     };
   });
 
-  const siblings = (r: RepoState, task?: string) => (task ? now.current.tasks[key(r)] : here);
-  function move(r: RepoState, task: string | undefined, by: number) {
+  const rowOf = (list: Element, id: string) => list.querySelector(`[data-drag="${CSS.escape(id)}"]`);
+  /** What a row can trade places with: the tasks of its repo, or the repos this list draws. */
+  const siblings = (list: Element, r: RepoState, task?: string) =>
+    (task ? now.current.tasks[key(r)] : now.current.repos).filter((x) => rowOf(list, task ? name(r, x) : `repo ${x}`));
+  function move(list: Element, r: RepoState, task: string | undefined, by: number) {
     const was = now.current;
-    const around = siblings(r, task);
+    const around = siblings(list, r, task);
     const next = shifted(around, task ?? key(r), by);
+    const placed = (all: string[]) => all.map((x) => (around.includes(x) ? next[around.indexOf(x)] : x));
     now.current = task
-      ? { ...was, tasks: { ...was.tasks, [key(r)]: next } }
-      : { ...was, repos: [...next, ...was.repos.filter((k) => !next.includes(k))] };
+      ? { ...was, tasks: { ...was.tasks, [key(r)]: placed(was.tasks[key(r)]) } }
+      : { ...was, repos: placed(was.repos) };
     setStored(now.current);
   }
 
@@ -87,11 +91,11 @@ export function useOrder(live: RepoState[]) {
       const around = list.getBoundingClientRect();
       if (m.clientY > around.bottom - EDGE) list.scrollTop += SCROLL_BY;
       else if (m.clientY < around.top + EDGE) list.scrollTop -= SCROLL_BY;
-      const ids = siblings(r, task);
-      const rows = ids.map((x) => list.querySelector(`[data-drag="${CSS.escape(task ? name(r, x) : `repo ${x}`)}"]`)!.getBoundingClientRect());
+      const ids = siblings(list, r, task);
+      const rows = ids.map((x) => rowOf(list, task ? name(r, x) : `repo ${x}`)!.getBoundingClientRect());
       const under = rows.findIndex((b) => m.clientY < b.bottom);
       const by = (under < 0 ? ids.length - 1 : under) - ids.indexOf(id);
-      if (by) move(r, task, by);
+      if (by) move(list, r, task, by);
     };
     const still = (t: TouchEvent) => on && t.preventDefault();
     const end = () => {
@@ -129,7 +133,7 @@ export function useOrder(live: RepoState[]) {
       onKeyDown: (e: KeyboardEvent<HTMLElement>) => {
         if (!e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
         e.preventDefault();
-        move(r, task, e.key === "ArrowUp" ? -1 : 1);
+        move(e.currentTarget.closest("[data-list]")!, r, task, e.key === "ArrowUp" ? -1 : 1);
       },
     }),
   };

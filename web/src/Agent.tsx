@@ -59,6 +59,7 @@ export function Picker({ repo, task, nodes, now, sel, terminals, onSel }: {
   repo: string; task: FullTask; nodes: Node[]; now: number; sel: Sel | null; terminals: Term[]; onSel: (sel: Sel) => void;
 }) {
   const [all, setAll] = useState(false);
+  const [choosing, setChoosing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const open = nodes.filter((n) => !shut(n));
   const closed = open.length ? nodes.filter(shut) : [];
@@ -76,8 +77,13 @@ export function Picker({ repo, task, nodes, now, sel, terminals, onSel }: {
       {n.finished && !shut(n) && <><span className="sp" /><span className="q">Done, still open</span></>}
     </button>
   );
-  const folder = (sel && "agent" in sel && nodes.find((n) => n.name === sel.agent && !shut(n))?.folder)
-    || [...nodes].sort((a, b) => b.created_at - a.created_at).find((n) => n.folder)?.folder;
+  const own = sel && "agent" in sel && nodes.find((n) => n.name === sel.agent && !shut(n))?.folder;
+  const folders = own ? [own] : [...new Set([...nodes].sort((a, b) => b.created_at - a.created_at).flatMap((n) => n.folder ?? []))];
+  async function add(folder: string | undefined) {
+    const r = await post(`/api/terminal/${enc(repo)}/new/open`, { folder });
+    if (!r.ok) return setError(r.error || "It did not open.");
+    onSel({ terminal: r.id! });
+  }
   return (
     <>
       {(open.length ? open : nodes).map(row)}
@@ -93,15 +99,15 @@ export function Picker({ repo, task, nodes, now, sel, terminals, onSel }: {
       ))}
       <button
         className="agr"
-        onClick={async () => {
-          const r = await post(`/api/terminal/${enc(repo)}/new/open`, { folder });
-          if (r.ok) onSel({ terminal: r.id! });
-          else setError(r.error || "It did not open.");
-        }}
+        aria-expanded={folders.length > 1 ? choosing : undefined}
+        onClick={() => (folders.length > 1 ? setChoosing(!choosing) : add(folders[0]))}
       >
         <span className="lk">New terminal</span>
       </button>
-      {error && <p className="bad lab" role="alert">{error}</p>}
+      {choosing && folders.map((f) => (
+        <button key={f} className="agr" title={f} onClick={() => add(f)}><span className="gap" /><span className="el">in {f.split("/").pop()}</span></button>
+      ))}
+      {error && <p className="lab err" role="alert">{error}</p>}
       {!task.nodes.length && !nodes.length && <p className="lab">No agent has worked on this yet.</p>}
     </>
   );
@@ -159,7 +165,7 @@ function CloseAgent({ url, name, onClose }: { url: string; name: string; onClose
 const INTERRUPT = "Stops what it is doing now, like Esc in its terminal";
 
 /** Asking for changes on a pull request, written in the agent's message box. */
-export type Changes = { url: string; title: string; to: string; choices: string[]; takesBack: boolean };
+export type Changes = { url: string; title: string; to: string; choices: string[]; takesBack: boolean; pick: boolean };
 
 function MessageBox({ url, repo, agent, box, toTerminal, sent, changes, endChanges, sendChanges, pickTo }: {
   url: string; repo: string; agent: AgentFull; box: RefObject<HTMLTextAreaElement>; toTerminal: (text: string) => void; sent: () => void;
@@ -209,7 +215,7 @@ function MessageBox({ url, repo, agent, box, toTerminal, sent, changes, endChang
           <button className="ex" onClick={endChanges} aria-label="Do not ask for changes"><Icon name="close" /></button>
         </div>
       )}
-      {changes && !changes.choices.includes(agent.name) && <PickAgent names={changes.choices} value={changes.to} onChange={pickTo} />}
+      {changes?.pick && <PickAgent names={changes.choices} value={changes.to} onChange={pickTo} />}
       <Grow
         box={box}
         value={text}
@@ -242,14 +248,15 @@ function MessageBox({ url, repo, agent, box, toTerminal, sent, changes, endChang
 const Loading = () => <div className="cv q">Loading</div>;
 
 /** One agent: its conversation or its terminal, and what you can do with it. */
-export function AgentBody({ repo, name, at, view, setView, typed, setTyped, full, asksHere, changes, endChanges, sendChanges, pickTo }: {
+export function AgentBody({ repo, name, at, view, setView, full, asksHere, changes, endChanges, sendChanges, pickTo }: {
   repo: string; name: string; at: number | null; view: View; setView: (view: View) => void;
-  typed: string; setTyped: (text: string) => void; full: boolean; asksHere: boolean;
+  full: boolean; asksHere: boolean;
   changes: Changes | null; endChanges: () => void; sendChanges: (text: string, to: string) => Promise<string | null>; pickTo: (name: string) => void;
 }) {
   const url = `/api/agent/${enc(repo)}/${enc(name)}`;
   const { data, error, missing, load } = usePoll<Page>(`${url}${at ? `?at=${at}` : ""}`, 2000);
   const box = useRef<HTMLTextAreaElement>(null);
+  const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   if (missing) return <div className="cv q">There is no such agent.</div>;
@@ -309,6 +316,7 @@ export function AgentBody({ repo, name, at, view, setView, typed, setTyped, full
                   {busy ? "Bringing it back" : "Bring back"}
                 </button>
               )}
+              <button className="b intr" disabled><Icon name="stop" />Interrupt</button>
             </div>
           </>
         )}
@@ -318,7 +326,7 @@ export function AgentBody({ repo, name, at, view, setView, typed, setTyped, full
 }
 
 /** A plain terminal and its buttons. */
-export function TerminalBody({ t, full, after, onClosed }: { t: Term; full: boolean; after: () => void; onClosed: () => void }) {
+export function TerminalBody({ t, full, inTask, after, onClosed }: { t: Term; full: boolean; inTask?: boolean; after: () => void; onClosed: () => void }) {
   const url = `/api/terminal/-/${enc(t.id)}`;
   const [naming, setNaming] = useState(false);
   const [running, setRunning] = useState<string | null>(null);
@@ -346,6 +354,7 @@ export function TerminalBody({ t, full, after, onClosed }: { t: Term; full: bool
   }
   return (
     <>
+      {inTask && t.main && <p className="q main">This is in the main checkout, so it is listed under Terminals and not in the task.</p>}
       <Suspense fallback={<Loading />}>
         <Screen key={t.id} kind="terminal" repo={t.repo || ""} id={t.id} agent={!!t.agent} take={full} onLeave={() => first.current?.focus()} />
       </Suspense>
@@ -397,7 +406,7 @@ export const ViewSwitch = ({ view, setView }: { view: View; setView: (view: View
   </span>
 );
 
-function StartHerdr() {
+export function StartHerdr() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   return (
@@ -438,7 +447,9 @@ export function AgentPanel({ repo, task, now, sel, onSel, running, body, full, e
     onSel(next);
     terms.load();
   };
-  const list = <Picker repo={repo} task={task} nodes={task.nodes} now={now} sel={sel} terminals={terminals} onSel={pick} />;
+  const list = (close?: () => void) => (
+    <Picker repo={repo} task={task} nodes={task.nodes} now={now} sel={sel} terminals={terminals} onSel={(next) => { pick(next); close?.(); }} />
+  );
   const isTerm = Boolean(sel && "terminal" in sel);
   const content = !running ? (
     <>
@@ -446,7 +457,7 @@ export function AgentPanel({ repo, task, now, sel, onSel, running, body, full, e
       <StartHerdr />
     </>
   ) : isTerm ? (
-    term ? <TerminalBody t={term} full={full} after={terms.load} onClosed={() => task.nodes[0] && pick({ agent: (task.nodes.find((n) => !shut(n)) ?? task.nodes[0]).name, at: null })} />
+    term ? <TerminalBody t={term} full={full} inTask after={terms.load} onClosed={() => task.nodes[0] && pick({ agent: (task.nodes.find((n) => !shut(n)) ?? task.nodes[0]).name, at: null })} />
       : <div className="cv q">{terms.data ? "That terminal is closed." : terms.error ? terms.error.message : "Loading"}</div>
   ) : sel && "agent" in sel ? (
     <AgentBody key={`${sel.agent} ${sel.at}`} {...body} repo={repo} name={sel.agent} at={sel.at} full={full} asksHere={full} />
@@ -455,7 +466,7 @@ export function AgentPanel({ repo, task, now, sel, onSel, running, body, full, e
   if (full && !phone) {
     return (
       <section className="card opened agf" aria-label="Agent">
-        <div className="li scr"><div className="head">{isTerm ? <b className="el">{term?.name}</b> : <ViewSwitch view={body.view} setView={body.setView} />}</div>{list}</div>
+        <div className="li scr"><div className="head">{isTerm ? <b className="el">{term?.name}</b> : <ViewSwitch view={body.view} setView={body.setView} />}</div>{list()}</div>
         <div className="talking">{content}</div>
       </section>
     );
@@ -480,7 +491,7 @@ export function AgentPanel({ repo, task, now, sel, onSel, running, body, full, e
           </>
         }
       >
-        {(close) => <div onClick={(e) => (e.target as HTMLElement).closest(".agr:not([aria-expanded])") && close()}>{list}</div>}
+        {list}
       </Popup>
       {content}
       {!phone && <Edge of="agent" side="left" label="Width of the agent" />}
@@ -489,7 +500,7 @@ export function AgentPanel({ repo, task, now, sel, onSel, running, body, full, e
 }
 
 /** The saved conversation while herdr is down, when nothing can be sent. */
-function ClosedTalk({ repo, sel }: { repo: string; sel: { agent: string; at: number | null } }) {
+export function ClosedTalk({ repo, sel }: { repo: string; sel: { agent: string; at: number | null } }) {
   const { data } = usePoll<Page>(`/api/agent/${enc(repo)}/${enc(sel.agent)}${sel.at ? `?at=${sel.at}` : ""}`, 5000);
   return data ? <Conversation key={data.agent.created_at} repo={repo} agent={data.agent} task={data.task?.id} terminal={null} /> : <Loading />;
 }

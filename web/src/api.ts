@@ -272,7 +272,7 @@ export type RepoState = {
   requests: Request[];
   between: Question[];
   stuck: Stuck[];
-  menus: { name: string; created_at: number; task: { id: string; title: string | null } | null }[];
+  menus: { name: string; created_at: number; last_activity: number | null; task: { id: string; title: string | null } | null }[];
   dispatchers: Node[];
 };
 

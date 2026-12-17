@@ -481,7 +481,8 @@ def _read_repo(repo: Repo, cache: Cache, pull: Optional[str] = None) -> dict:
                           "created_at": a["created_at"], "task": task_of(a)})
     tops = [node(n, 0) for n, a in agents.items()
             if a["task_id"] is None and not tasks.pane_closed(a)]
-    menus = [{"name": n, "created_at": a["created_at"], "task": task_of(a)}
+    menus = [{"name": n, "created_at": a["created_at"], "task": task_of(a),
+              "last_activity": a["status"].get("last_activity")}
              for n, a in agents.items() if (a["status"] or {}).get("at_prompt")]
 
     return {
@@ -1222,6 +1223,7 @@ def _watch_source(start: Optional[str]) -> None:
         if now and start and now != start:
             print("sb web: code changed on disk, restarting", flush=True)
             os.environ[RESTARTED_ENV] = "1"
+            websocket.stop_watching()
             os.execv(sys.executable, sys.orig_argv)
 
 
@@ -1264,5 +1266,6 @@ def run(port: int, extra_repos: list[str]) -> int:
     except KeyboardInterrupt:
         pass
     finally:
+        websocket.stop_watching()
         server.server_close()
     return 0
