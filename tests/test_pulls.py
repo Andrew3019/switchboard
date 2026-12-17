@@ -117,6 +117,13 @@ class ApproveTest(unittest.TestCase):
         pulls.approve(self.b, URL, head=OLD)
         self.assertIn("Merge approved", self.mail("lead")[-1])
 
+    def test_asking_for_changes_takes_the_approval_back(self):
+        pulls.approve(self.b, URL, head=OLD)
+        got = pulls.ask_changes(self.b, URL, "Use fewer words")
+        self.assertEqual((got["to"], got["took_back"]), ("lead", OLD))
+        self.assertIn("Approval taken back", self.mail("lead")[-1])
+        self.assertIn("Use fewer words", self.mail("lead")[-1])
+
     def test_a_word_reaches_the_main_agent_behind_the_link_or_a_person_picks(self):
         def to():
             past = stages.History(self.db)

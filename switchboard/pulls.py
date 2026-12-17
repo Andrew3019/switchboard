@@ -273,7 +273,7 @@ def ask_changes(b, url: str, text: str, *, to: Optional[str] = None) -> dict:
         if row["state"] != "open":
             raise Refused(f"nothing was sent: that pull request is already {row['state']}")
         said = past.approvals.get(row["url"].lower())
-        who = _pick(db, past, row, checked_out, to, before=said["to"] if said else None)
+        who = _pick(b.db, past, row, checked_out, to, before=said["to"] if said else None)
         out = _Letters(b, row)
         body = f"Changes asked for on \"{row['title'] or row['url']}\" {row['url']}:\n\n{text}"
         if said and (said["to"], said["spawn"]) == (who["name"], who["spawn"]):
