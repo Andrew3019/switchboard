@@ -337,7 +337,7 @@ class OneNamespaceTest(Harness, unittest.TestCase):
         with self.assertRaises(ValueError) as e:
             self.b.start(name="api")
         self.assertIn("checkout of its own", str(e.exception))   # which kind holds it
-        self.assertIn("--workspace api", str(e.exception))       # and the way to it
+        self.assertIn("--worktree api", str(e.exception))       # and the way to it
 
     def test_a_fork_refuses_a_name_a_bare_one_holds(self):
         """The other direction, and the guard `sb workspace new` used to hold: with the

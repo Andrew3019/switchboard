@@ -329,10 +329,10 @@ class CliBoundaryTest(unittest.TestCase):
             self.assertEqual(args.who, [who])
 
     def test_workspace_names_are_branch_names(self):
-        """`sb workspace close` and `--workspace` are what name one now: `sb workspace
+        """`sb workspace close` and `--worktree` are what name one now: `sb workspace
         new` is deleted, and the rule it was held to travels to the verbs that stayed."""
         self.bad(["workspace", "close", "My Feature"])
-        self.bad(["delegate", "t", "--workspace", "no space"])
+        self.bad(["delegate", "t", "--worktree", "no space"])
         args = parse(["workspace", "close", "feature/api-v2"])
         _validate(args)
         self.assertEqual(args.name, "feature/api-v2")

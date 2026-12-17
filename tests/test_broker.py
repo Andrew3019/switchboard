@@ -31,7 +31,7 @@ from switchboard import store  # noqa: E402
 from switchboard import tasks  # noqa: E402
 from switchboard import broker as broker_mod  # noqa: E402
 from switchboard.broker import (  # noqa: E402
-    HUMAN, INTERRUPT, MAIN, MAIN_NAME, NEXT_TURN, WHEN_IDLE, Broker, PaneNotReady,
+    HUMAN, INTERRUPT, MAIN, MAIN_NAME, NEXT_TURN, Broker, PaneNotReady,
     SbUnpinned, TaskUndelivered, Undeliverable,
 )
 from switchboard.herdr import Agent, HerdrError, section_body  # noqa: E402
@@ -1361,13 +1361,6 @@ class BrokerTest(unittest.TestCase):
         self.b.tell(["b"], "plain note", me="a")
         self.assertEqual(len(store.history(self.db, kinds=["handoff"])), 1)
 
-    def test_legacy_when_idle_mode_is_normal_at_a_busy_target(self):
-        store.create_agent(self.db, name="w", role="worker", pane_id="w1:p1")
-        self.h.states_by_name = {"w": "working"}
-        self.b.tell(["w"], "compatibility delivery", me=HUMAN, mode="when-idle")
-        self.assertEqual([n for n, _ in self.h.prompts], ["w"])
-        self.assertEqual(store.undelivered(self.db), [])
-
     def test_waiting_parses_plain_any_and_all_without_an_extra_mode(self):
         from switchboard.cli import build_parser
         parser = build_parser()
@@ -1648,11 +1641,11 @@ class BrokerTest(unittest.TestCase):
         self.assertIsNone(store.wait_for(self.db, "lead"))
         self.assertIn("change course", self.h.prompts[-1][1])
 
-    def test_legacy_when_idle_instruction_wakes_a_waiting_target_as_normal(self):
+    def test_an_instruction_wakes_a_target_waiting_on_background_work(self):
         store.create_agent(self.db, name="lead", role="lead", session_id="s1")
         store.set_wait(self.db, "lead", "background")
         self.h.states_by_name = {"lead": "working"}
-        self.b.tell(["lead"], "next task", me=HUMAN, mode=WHEN_IDLE)
+        self.b.tell(["lead"], "next task", me=HUMAN)
         self.assertIsNone(store.wait_for(self.db, "lead"))
         self.assertEqual([n for n, _ in self.h.prompts], ["lead"])
 
@@ -2230,14 +2223,6 @@ class BrokerTest(unittest.TestCase):
         self.assertIn("task      do the thing", full)
         self.assertEqual(len(calls), 2)
 
-    def test_the_legacy_when_idle_alias_rings_a_target_mid_turn(self):
-        """The removed hold-until-idle mode remains accepted as NORMAL."""
-        store.create_agent(self.db, name="w", role="worker", pane_id="w1:p1")
-        self.h.states_by_name = {"w": "working"}
-        self.b.tell(["w"], "not urgent", me=HUMAN, mode=WHEN_IDLE)
-        self.assertEqual([n for n, _ in self.h.prompts], ["w"])
-        self.assertEqual(store.undelivered(self.db), [])
-
     def test_the_default_mode_rings_a_busy_agent_and_cancels_nothing(self):
         """Item 3.1's pass line. `agent prompt` queues — the text lands at the target's
         next tool-call boundary and the call in flight finishes (measured live), so the
@@ -2256,7 +2241,7 @@ class BrokerTest(unittest.TestCase):
         store.create_agent(self.db, name="w", role="worker", pane_id="w1:p1")
         self.h.states_by_name = {"w": "idle"}              # herdr's broken reading
         store.set_turn(self.db, "w", store.TURN_WORKING)   # what the hooks recorded
-        self.b.tell(["w"], "not urgent", me=HUMAN, mode=WHEN_IDLE)
+        self.b.tell(["w"], "not urgent", me=HUMAN)
         self.assertEqual([n for n, _ in self.h.prompts], ["w"])
         self.assertEqual(store.undelivered(self.db), [])
 
@@ -2266,7 +2251,7 @@ class BrokerTest(unittest.TestCase):
         An agent whose session predates the activity signal has neither hook, so nothing
         can ever write its turn-END edge. `_revive` used to stamp `working` on it anyway
         for running an `sb` command — true about the moment, unclosable forever after —
-        and `_busy` then deferred every `--when-idle` message to it for good. The column
+        and `_busy` then deferred every held message to it for good. The column
         must stay NULL for that row: no signal, ask herdr, exactly as before the signal
         existed.
         """
@@ -2280,15 +2265,8 @@ class BrokerTest(unittest.TestCase):
 
         self.h.states_by_name = {"top": "idle"}
         self.restart_sb()
-        self.b.tell(["top"], "your child reported", me=HUMAN, mode=WHEN_IDLE)
+        self.b.tell(["top"], "your child reported", me=HUMAN)
         self.assertEqual([n for n, _ in self.h.prompts], ["top"])
-        self.assertEqual(store.undelivered(self.db), [])
-
-    def test_legacy_when_idle_mail_is_not_left_pending_until_idle(self):
-        store.create_agent(self.db, name="w", role="worker", pane_id="w1:p1")
-        self.h.states_by_name = {"w": "working"}
-        self.b.tell(["w"], "later", me=HUMAN, mode=WHEN_IDLE)
-        self.assertEqual([n for n, _ in self.h.prompts], ["w"])
         self.assertEqual(store.undelivered(self.db), [])
 
     def test_a_parent_that_was_mid_turn_is_woken_at_the_next_boundary(self):
@@ -2411,7 +2389,7 @@ class BrokerTest(unittest.TestCase):
         """
         store.create_agent(self.db, name="w", role="worker", pane_id="w1:p1")
         self.h.states_by_name = {"w": "working"}
-        self.b.tell(["w"], "review the PR", me=HUMAN, mode=WHEN_IDLE)
+        self.b.tell(["w"], "review the PR", me=HUMAN)
         self.assertEqual([n for n, _ in self.h.prompts], ["w"])
         self.assertEqual([m["body"] for m in self.b.inbox(me="w")], ["review the PR"])
         self.h.states_by_name = {"w": "idle"}

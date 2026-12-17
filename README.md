@@ -49,7 +49,7 @@ is no exception: it records the wait, returns, and the agent is woken when the w
 `sb tell` writes a message and rings a doorbell, in one of two delivery modes:
 
 - *NORMAL* (the default) — queued by the agent's own system and picked up at its next
-  step. Cancels nothing. The old `--when-idle` spelling remains accepted as an alias.
+  step. Cancels nothing.
 - *interrupt* — cancels the turn in progress and delivers the instruction instead. For
   changing course, and nothing else.
 

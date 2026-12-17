@@ -145,9 +145,9 @@ class CommandRuleTest(unittest.TestCase):
         store.grant_capability(self.db, "lead-x", "fork", delegable=False,
                                granted_by="human")
         out = self.out("delegate", "delegate")
-        self.assertIn("--isolation own", out)
+        self.assertIn("--worktree new", out)
         self.assertIn(guidance.MARK, out)
-        self.assertNotIn("--isolation own", self.out("delegate", "delegate"))
+        self.assertNotIn("--worktree new", self.out("delegate", "delegate"))
 
     def test_the_cursor_is_shared_with_the_turn_start_channel(self):
         """Obj. 2 — a complement, not a second mechanism. Both call `guidance.deliver`, so
@@ -229,9 +229,9 @@ class QuietTest(unittest.TestCase):
         """The footer is prose for a reader; stdout in `--json` mode is parsed by a
         program, and a line appended to it would break the one machine-readable surface sb
         has."""
-        code, out, _ = self.run_sb("--json", "who-holds", "spawn")
+        code, out, _ = self.run_sb("--json", "capabilities")
         self.assertEqual(code, 0)
-        self.assertIn("holders", json.loads(out))
+        self.assertIn("capabilities", json.loads(out))
         _, out, _ = self.run_sb("--json", "grant", "nobody", "fork")
         self.assertNotIn(guidance.STATE_MARK, out)
 

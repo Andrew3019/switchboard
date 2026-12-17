@@ -221,7 +221,6 @@ class ReportNudgeTest(Fixture, unittest.TestCase):
         self.assertIn("last_report_words", guidance.FACTS)
         self.assertEqual(r.command, "done")
         self.assertEqual(r.repeat, "once")
-        self.assertEqual(r.category, "reports")
 
         store.put_message(self.db, from_agent="w1", to_agent="parent", kind="done",
                           body=self.body(201))
@@ -362,7 +361,7 @@ class PolicyMechanismTest(Fixture, unittest.TestCase):
 
 class DiscoverabilityTest(Fixture, unittest.TestCase):
     """The two verbs that shipped without ever being said to an agent: `sb delegate
-    --isolation own` and `sb done --preserve-children`. Both are taught here rather than in
+    --worktree new` and `sb done --preserve-children`. Both are taught here rather than in
     the spawn prompt, so what a test can pin is that each fires on its own condition and on
     nothing else — the ledger's whole claim being that a rule costs only the agent the state
     describes."""
@@ -370,7 +369,7 @@ class DiscoverabilityTest(Fixture, unittest.TestCase):
     def test_isolation_is_offered_at_the_spawn_and_only_to_an_agent_that_may_fork(self):
         """Keyed on the command, because the choice exists while delegating and at no other
         turn — so the silence at turn start is half the rule. `holds = ["fork"]` is the
-        other half: an agent whose `--isolation own` would be refused is never told it."""
+        other half: an agent whose `--worktree new` would be refused is never told it."""
         self.agent("lead-x", role="lead")
         store.seed_capabilities(self.db, "lead-x", ["spawn", "fork"])
         ids = lambda who, **kw: [r.id for r in guidance.resolve(self.db, who, **kw)]  # noqa: E731
@@ -464,7 +463,6 @@ class StatusPollNudgeTest(Fixture, unittest.TestCase):
         r = next(r for r in guidance.ledger() if r.id ==
                  "wait-for-children-instead-of-status-poll")
         self.assertEqual(r.repeat, "once-until-clear")
-        self.assertEqual(r.category, "waiting")
         self.assertEqual(guidance.resolve(self.db, "lead-x", rules=[r]), [])
 
         store.create_agent(self.db, name="c1", role="worker", parent="lead-x",

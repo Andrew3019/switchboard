@@ -634,10 +634,9 @@ def shipped_models() -> dict:
 # path uses, so a readout that disagreed with a spawn would be a bug here rather than a
 # second opinion. `sb configure --layers` renders it; the browser (wave 12) will edit it.
 #
-# THREE things are deliberately not here. Writing an override is not — resetting a key means
+# TWO things are deliberately not here. Writing an override is not — resetting a key means
 # editing the repo's TOML, comments and all, and the file is the editing surface today.
-# Per-agent `sb configure` state is not — that is an agent tuning ITSELF inside its role's
-# ceiling (`roles.effective_config`), a different subject with a different store. And no
+# And no
 # value is REFUSED here: see `_family` for how far validation goes and why.
 
 
@@ -679,7 +678,7 @@ class Layered:
 
     @property
     def ships_default(self) -> bool:
-        """False for a key only the repo defines — its own `[config.settings.<name>]`, or a
+        """False for a key only the repo defines — a setting it added, or a
         table switchboard does not ship. There is nothing to reset such a key TO."""
         return not isinstance(self.default, _Unset)
 
@@ -717,8 +716,7 @@ class Layered:
                "joined": self.joined, "reset": self.reset(), "note": self.note}
         if self.ships_default:
             # `shipped` and not `default`: `test_config` forbids these modules a literal
-            # that collides with a TIER name, and `default` is one. Same reason
-            # `[config.settings]` spells its own starting value `initial` (`roles.INITIAL`).
+            # that collides with a TIER name, and `default` is one.
             out["shipped"] = self.default
         if self.overridden:
             out["override"] = self.override

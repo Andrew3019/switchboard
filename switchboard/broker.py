@@ -15,8 +15,8 @@ load-bearing, so they are written down where the code is rather than argued abou
   the agent's own system delivers it at the next point the model can act, so nothing is
   cancelled and nothing waits. *interrupt* cancels the turn with `esc` and puts the
   instruction itself on the wire. Deferring an interrupt would defeat it; interrupting on
-  every `tell` is what NORMAL exists to stop. Legacy *next-turn* and *when-idle* spellings
-  are accepted as NORMAL. See `TELL_MODES`.
+  every `tell` is what NORMAL exists to stop. The older *next-turn* spelling is accepted
+  as NORMAL. See `TELL_MODES`.
 - **asking somebody vs telling them.** The human has NO mailbox, so needing a person is
   always a Question: `sb ask human "<q>"` records a durable row, the agent ends its turn,
   and `sb answer <id>` rings the doorbell — which for an answer that may take hours is the
@@ -355,8 +355,8 @@ INLINE_MAIL_MAX = config.setting("limits.inline_mail")
 #               tool call returns. Nothing is cancelled and nothing waits. The default.
 #   interrupt   cancel the turn with `esc` and put the instruction itself on the wire.
 #
-# `next-turn` and `when-idle` remain accepted as compatibility spellings by the Python
-# API, but both now mean NORMAL. Keeping their names here avoids breaking older callers
+# `next-turn` remains accepted as a compatibility spelling by the Python API, and means
+# NORMAL. Keeping their names here avoids breaking older callers
 # while making the externally visible mode set the two values specified by §7.
 #
 # That next-turn is reachable at all is a measured fact, not an assumption: `agent prompt`
@@ -365,14 +365,13 @@ INLINE_MAIL_MAX = config.setting("limits.inline_mail")
 # prompt` INTERLEAVES" — was wrong; see `Herdr.prompt`.
 NORMAL = "normal"
 NEXT_TURN = "next-turn"       # legacy spelling; normalized to NORMAL
-WHEN_IDLE = "when-idle"       # legacy spelling; normalized to NORMAL
 INTERRUPT = "interrupt"
 TELL_MODES = (NORMAL, INTERRUPT)
 
 
 def normalize_tell_mode(mode: str) -> str:
     """Map pre-v2 tell modes onto the two §7 delivery modes."""
-    if mode in (NORMAL, NEXT_TURN, WHEN_IDLE):
+    if mode in (NORMAL, NEXT_TURN):
         return NORMAL
     if mode == INTERRUPT:
         return INTERRUPT
@@ -534,7 +533,7 @@ class BranchTaken(ValueError):
             f"the branch {name!r} already exists, so {name!r} cannot be forked a worktree "
             f"of its own — that branch is somebody else's work, and switchboard will not "
             f"reuse it. Either spawn under a different name (--name <other>), or join the "
-            f"workspace that branch already has (--workspace {name})"
+            f"workspace that branch already has (--worktree {name})"
         )
 
 
@@ -561,7 +560,7 @@ class ForkFailed(HerdrError):
             f"{name} could not be given a worktree of its own, so it was not spawned — "
             f"{cause.message}. It is not being put in {where} instead: that checkout is "
             f"somebody else's working copy. Fix the fork, or place the child deliberately "
-            f"with `sb delegate --workspace <name>`",
+            f"with `sb delegate --worktree <name>`",
             [name],
         )
 
@@ -1111,7 +1110,7 @@ class Broker:
             # old comment named as the one it was covering — "a session that started before
             # this settings file carried the hook" — is precisely the session that has no
             # `Stop` hook either. So the write manufactured an edge that nothing in the
-            # fleet could ever close: `_busy` reads `working` forever, every `--when-idle`
+            # fleet could ever close: `_busy` reads `working` forever, every held
             # message to that agent is deferred forever, and the row cannot be pinged,
             # swept or doubted out of it. That is what wedged this repo's own top
             # orchestrator for a day.
@@ -1549,7 +1548,7 @@ class Broker:
             # same question as a predicate and never refuses. So this says what was asked
             # for and what happens without it, rather than only naming the missing string.
             return (
-                f"a {role} may not fork: `--isolation own` gives a child a worktree and "
+                f"a {role} may not fork: `--worktree new` gives a child a worktree and "
                 f"branch of its own, and that is the `fork` capability, which this agent "
                 f"does not hold. Spawn it shared (the default, in your own checkout), or "
                 f"ask the agent above you for `fork` with `sb grant`."
@@ -1671,7 +1670,7 @@ class Broker:
            invariant:** a later promote (F2) may lift a granted agent under a lead that
            never authorized it and NOTHING RE-CHECKS. That residual is carried by what
            travels with the agent — the divergence marker in `sb status`'s ROLE column, the
-           promote signal, and `sb who-holds` (all C3/F2).
+           promote signal (both C3/F2).
         7. **THE GRANTER MUST ALREADY HOLD IT** — held or delegable, i.e. its PASSABLE set.
            No escalation past your own ceiling on the GRANT path (the spawn is the other
            story — §2.1 — and seeds a child its full role template regardless). A
@@ -1779,131 +1778,6 @@ class Broker:
         self._ring_mutation_signals(told, frm=me)
         return {"agent": target, "cap": cap, "delegable": delegable,
                 "granted_by": me, "reason": reason}
-
-    def who_holds(self, cap: str) -> list[dict]:
-        """Who holds `cap`, project-wide. `sb who-holds`.
-
-        THE REVERSE QUERY, and it ships with the grant model rather than as later polish:
-        per-row rendering answers "what may this agent do?" and can never answer "who can
-        `fork` project-wide?" — the question somebody asks after a divergence marker
-        (§2.5) has told them a grant happened somewhere. One indexed scan over the
-        capability rows plus one over `agents`, and no tree walk at all: the audit does not
-        depend on tree shape, so a promote (F2) cannot invalidate it — which is what makes
-        it the residual audit the grant model's grant-TIME subtree check leans on.
-
-        HELD and DELEGABLE-ONLY come back apart, for the reason `--delegable` exists: a
-        pass-through holder is not somebody who can do the thing, and an audit that mixed
-        them would read as a list of writers when half of them cannot write.
-
-        A row whose `seed_capabilities` is NULL predates the substrate and has no
-        capability rows at all; its set is DERIVED at the gate (`_held_of`), so it is
-        derived here too and marked as such. Leaving it out would make the audit quietly
-        wrong on exactly the old rows nobody has looked at.
-
-        Unknown capability strings are refused rather than answered "nobody", for
-        `grant`'s reason: a typo that returns an empty list reads as an all-clear.
-        """
-        if cap not in self.known_capabilities():
-            raise ValueError(
-                f"'{cap}' is not a capability. The ones that exist: "
-                f"{', '.join(sorted(self.known_capabilities()))}.")
-        rows = {a["name"]: a for a in
-                self.db.execute("SELECT * FROM agents ORDER BY name")}
-        out = []
-        for r in store.capability_holders(self.db, cap):
-            a = rows.get(r["agent"])
-            if a is None:
-                continue                    # a capability row outliving its agent
-            out.append({
-                "agent": r["agent"],
-                "role": a["role"],
-                "state": a["state"],
-                # `held` is the bit `require_capability` reads; `delegable` is the bit the
-                # grant path reads (`passable`). Both, because they are independent (§2.1 obj 20).
-                "held": bool(r["held"]),
-                "delegable": bool(r["delegable"]),
-                "granted_by": _column(r, "granted_by") or None,
-                "reason": _column(r, "reason") or None,
-                "derived": False,
-            })
-        for name, a in rows.items():
-            # NOT `_column`, which collapses NULL to "": "" is a row seeded with NOTHING
-            # and NULL is a row nobody seeded, and only the second derives (`_held_of`).
-            try:
-                seeded = a["seed_capabilities"] is not None
-            except (IndexError, KeyError, TypeError):
-                seeded = False
-            if seeded or name in {o["agent"] for o in out}:
-                continue
-            if cap in self._held_of(a):
-                out.append({"agent": name, "role": a["role"], "state": a["state"],
-                            "held": True, "delegable": False, "granted_by": None,
-                            "reason": None, "derived": True})
-        return sorted(out, key=lambda o: o["agent"])
-
-    # -- self-configuration (E3, spec §2.4) -------------------------------
-
-    def configure(self, setting: Optional[str] = None, value: Optional[str] = None, *,
-                  me: str) -> dict:
-        """Tune the CALLER'S OWN reminder settings, within its role template's ceiling.
-
-        SELF-DIRECTED, AND THERE IS NO TARGET PARAMETER. That is the whole shape of the
-        verb: `sb grant` acts on somebody else and is therefore bounded by a subtree check
-        and a granter's own set, and this acts on nobody but the caller, so the only bound
-        it needs is the ceiling. One agent cannot configure another by any path, because
-        there is no path — not a flag, not a broker argument, not a store column
-        (`store.config`'s schema note says why it has no `set_by`).
-
-        THE CEILING IS THE ROLE TEMPLATE'S (obj. 2). It is read through
-        `roles.template_ceiling` off `agents.role`, which §6.10 pins as fixed at spawn, so
-        a `sb promote` that re-homes this agent under a more permissive parent moves
-        nothing: there is no parent in this function to read.
-
-        IT TUNES CONFIG AND NEVER RIGHTS (obj. 5). The setting vocabulary is a closed table
-        in settings.toml that shares no string with the capability vocabulary, so
-        `sb configure spawn true` is refused by `roles.check_setting` as a name that is not
-        a setting — the same refusal a typo gets, and no special case that has to remember
-        to enumerate the capabilities.
-
-        With no `setting`, this is the READ: what the caller is tuned to and how far it may
-        go. A verb whose refusal names a ceiling has to have a way to ask what that ceiling
-        is, or the only route to it is trial and error against an error message.
-        """
-        if me == HUMAN or store.get_agent(self.db, me) is None:
-            raise ValueError(
-                "`sb configure` tunes the settings of the agent that runs it, and you are "
-                "not one of them. To change what every agent of a role may do, edit that "
-                "role's template.")
-        row = store.get_agent(self.db, me)
-        ceiling = roles_mod.template_ceiling(self.roles, row["role"], self.repo)
-        if setting is None:
-            return {"agent": me, "role": row["role"], "setting": None,
-                    "config": guidance.configuration(self.db, me, repo=self.repo,
-                                                     roles=self.roles),
-                    "ceiling": ceiling}
-        if value is None:
-            raise ValueError(
-                f"`sb configure {setting}` needs a value — `sb configure` with no "
-                f"arguments prints what the settings are and what your role allows.")
-        base, category = roles_mod.check_setting(setting, self.repo)
-        if category in guidance.SAFETY_CATEGORIES:
-            # Obj. 3, said at the moment it is asked for rather than only enforced at
-            # delivery. Both halves exist on purpose: this one tells an agent that the
-            # thing it is trying to do is not a thing, and `guidance.audible` makes the
-            # answer the same for a row that reached the table some other way.
-            raise ValueError(
-                f"`{category}` is a safety-critical reminder category: it cannot be "
-                f"quietened or silenced, by you or by anything above you. The other "
-                f"categories are tunable — `sb configure {base} <value>` sets them all, "
-                f"`sb configure {base}.<category> <value>` sets one.")
-        checked = roles_mod.check_value(setting, value, role=row["role"],
-                                        ceiling=ceiling.get(base), repo=self.repo)
-        before = guidance.configuration(self.db, me, repo=self.repo, roles=self.roles)
-        store.set_config(self.db, me, setting, checked)
-        return {"agent": me, "role": row["role"], "setting": setting, "value": checked,
-                "was": before.get(setting), "ceiling": ceiling.get(base),
-                "config": guidance.configuration(self.db, me, repo=self.repo,
-                                                 roles=self.roles)}
 
     def _template_caps(self) -> set:
         """Every capability named by any role template — what the top may endow.
@@ -2267,7 +2141,7 @@ class Broker:
             raise ValueError(
                 f"the name {name!r} already belongs to a workspace with a checkout of its "
                 f"own, and a dispatcher's space has none — one name is one "
-                f"workspace. Work in that one with `sb delegate --workspace {name}`, or "
+                f"workspace. Work in that one with `sb delegate --worktree {name}`, or "
                 f"start this dispatcher under another name."
             )
         # A bare space is closeable too, and `sb start --name X` is a door into one:
@@ -2662,13 +2536,13 @@ class Broker:
     def join_workspace(self, name: str) -> dict:
         """Where a child has to be placed to JOIN the existing workspace `name`.
 
-        What `sb delegate --workspace <name>` resolves: the answer is the placement
+        What `sb delegate --worktree <name>` resolves: the answer is the placement
         keywords `delegate` already takes, so the CLI is `delegate(..., **join)` and no
         second spawn path exists to drift from the first.
 
         Shared by name — one name is one branch, one worktree, one herdr workspace,
         however many agents work in it. The one difference from a fork is that this never
-        CREATES. `--workspace` is what somebody types *because* a fork was refused (the
+        CREATES. `--worktree <name>` is what somebody types *because* a fork was refused (the
         branch is already checked out); quietly forking them another one is the single
         outcome they did not ask for. So a name nobody has opened is an error naming the
         one path that opens one, not a new worktree.
@@ -2681,16 +2555,16 @@ class Broker:
             # this name would fork the branch that `create=False` exists to prevent.
             raise ValueError(
                 f"workspace {name!r} is a bare space with no checkout of its own, so "
-                f"there is no worktree to join — leave --workspace off to work where "
+                f"there is no worktree to join — leave --worktree off to work where "
                 f"you are"
             )
         try:
             ws = self._attach_workspace(name, create=False)
         except HerdrError as e:
             raise ValueError(
-                f"no workspace called {name!r} to join: --workspace joins one that "
+                f"no workspace called {name!r} to join: --worktree <name> joins one that "
                 f"already exists and never forks — a workspace is opened by a "
-                f"dispatcher or lead delegating into a fork of that name. Leave --workspace "
+                f"dispatcher or lead delegating into a fork of that name. Leave --worktree "
                 f"off to work where you are ({e.message})"
             ) from e
         store.log_event(self.db, kind="workspace_join", workspace=name,
@@ -3102,7 +2976,7 @@ class Broker:
         Only rows that are their own space's NAMESAKE are returned, and that is the whole
         difference between "the spaces this subtree forked" and "every space anybody in
         this subtree is filed under". A row's `workspace` is not proof its subtree minted
-        that space: `sb delegate --workspace <name>` files a child into an EXISTING space
+        that space: `sb delegate --worktree <name>` files a child into an EXISTING space
         somebody else opened (`join_workspace`), which is what people type precisely when
         a fork was refused. Keyed on the row's own workspace value, one such join is
         enough for `sb workspace close main-2` to delete a worktree `main-3`'s child
@@ -3664,7 +3538,7 @@ class Broker:
         human holds no `agents` row, so `_owner_gone` can only ever answer None for one —
         and a human is the likeliest caller of a destructive command. Under
         "unknown reads as live" a mark a human left behind was reachable by no flag, no
-        caller and no amount of waiting, with `start --name` and `--workspace` both
+        caller and no amount of waiting, with `start --name` and `--worktree <name>` both
         refusing the name as well: a review reproduced that permanent
         brick. What must never happen is a live mark being taken AUTOMATICALLY, and
         `--resume` is the opposite of automatic — it is a person who can see the machine
@@ -4379,7 +4253,7 @@ class Broker:
                 f"{target} is a top dispatcher: its workspace is fixed and is never "
                 f"re-attached. A top's bare space sits ABOVE the worktrees — attaching it "
                 f"would put the whole fleet's forks inside one — so place the work "
-                f"instead, with `sb delegate --workspace {workspace}`.")
+                f"instead, with `sb delegate --worktree {workspace}`.")
         if row["state"] in store.LIVE_STATES and row["ended_at"] is None:
             raise ValueError(
                 f"{target} is already running, and an attach moves the POINTER, not the "
@@ -4457,7 +4331,7 @@ class Broker:
         spelled differently. D2 gives `fork` a second, weaker meaning — *may this caller
         ask for an isolated child* (rule 3's gate) — and a `fork` granted to a lead is a
         grant of exactly that. Read through the cap, this rule would swallow the new one:
-        the only callers permitted to type `--isolation own` would be the callers whose
+        the only callers permitted to type `--worktree new` would be the callers whose
         every spawn already forks, rule 3 would be unreachable, and "default `shared`"
         would be true of nobody who could act on it. So the two questions separate here,
         each asked where it belongs: the STRUCTURAL one (no space to lend ⇒ fork anyway)
@@ -4479,7 +4353,7 @@ class Broker:
         """Does this spawn get a worktree of its own? THE FORK RULE, as one ordered
         decision (spec §2.2, three rules in this exact order).
 
-        1. **A NAMED WORKSPACE WINS.** `--workspace <name>`, `sb start`, a workspace
+        1. **A NAMED WORKSPACE WINS.** `--worktree <name>`, `sb start`, a workspace
            lead's placement — `inherited` is False, so nothing below is asked, WHOEVER
            the caller is. The caller has already said where this agent goes, and forking
            over that would ignore the instruction.
@@ -5117,7 +4991,6 @@ class Broker:
                 "resolution": resolution,
                 "channel": ("command output" if rule.command
                             else "turn-start hook (UserPromptSubmit)"),
-                "category": rule.category,
                 "repeat": rule.repeat,
                 "text": f"{guidance.MARK} {rule.text}",
             })
@@ -5702,7 +5575,7 @@ class Broker:
         # whatever directory `sb` was run in.
         #
         # Only on the INHERITED path. A caller that named a workspace — `sb start`, a
-        # workspace lead, `sb delegate --workspace <name>` — has already said where this
+        # workspace lead, `sb delegate --worktree <name>` — has already said where this
         # agent goes, and forking over that would ignore the instruction.
         #
         # A fork that fails RAISES (`ForkFailed`) rather than returning nothing, so there
@@ -5717,7 +5590,7 @@ class Broker:
             # Rule 1 already decided, and it decided the other way. Said out loud on the
             # channel the fork notes use, because a request that was silently outranked is
             # how a caller comes to believe a child is isolated when it is sharing.
-            print(f"sb: --isolation own ignored for {name}: it was placed in workspace "
+            print(f"sb: --worktree new ignored for {name}: it was placed in workspace "
                   f"{ws!r} by name, and a named workspace wins", file=sys.stderr)
         if self.isolates(me, inherited=inherited, isolation=isolation, role=role):
             forked = self._fork_for(name, parent=me, base=base)
@@ -5827,7 +5700,7 @@ class Broker:
         # before the provider is started, so the existing ledger fact can see the candidate
         # alongside any earlier shared writers. Ask through guidance.deliver rather than
         # inventing a warning path; the command footer below shares its cursor, so a rule
-        # said here is not repeated after the spawn. `--isolation own` is an explicit choice
+        # said here is not repeated after the spawn. `--worktree new` is an explicit choice
         # that must suppress this nudge even when older shared writers remain live.
         if emit_guidance and isolation != ISOLATION_OWN:
             try:
@@ -6066,8 +5939,8 @@ class Broker:
             # the answer most children have, and it is not a mistake to have asked.
             raise ValueError(
                 f"{child} has no branch of its own — it worked in your checkout "
-                f"(isolation `shared`), so its tracked work is already on your branch and "
-                f"there is nothing to merge. Only an `--isolation own` child has a branch "
+                f"(shared, the default), so its tracked work is already on your branch and "
+                f"there is nothing to merge. Only a `--worktree new` child has a branch "
                 f"to fold back.")
         # THE CHILD'S CAPABILITIES, not the caller's. Re-worded, because
         # `_capability_refusal` speaks about the agent it was asked about and the agent
@@ -6472,7 +6345,7 @@ class Broker:
         `mode` chooses WHEN the doorbell rings — see `TELL_MODES`. The sender returns
         immediately in both: even *interrupt*, which is the only one that changes what
         the recipient is doing, is over the moment the keypress and the text are on the
-        wire. NORMAL is the next-turn mode; old *next-turn* and *when-idle* spellings are
+        wire. NORMAL is the next-turn mode; the old *next-turn* spelling is
         normalized to it for compatibility:
         the message a busy agent is sent now reaches it at its next tool-call boundary
         instead of sitting until its entire turn has ended, which measured five and a half
@@ -7075,12 +6948,6 @@ class Broker:
             # The parent's turn ended while this ran; the poke is what restarts it, so a
             # lazy parent never has to poll (C4, C10).
             #
-            # WHEN IDLE, explicitly and not by default —
-            # DESIGN-TRUTH: "It always uses the **when idle** delivery mode" for `done`.
-            # A parent that is mid-turn is already working; a child finishing is not news
-            # worth reaching it before its own next boundary, and a fan-out of five would
-            # otherwise poke it five times in one turn.
-            #
             # HELD WHEN A BURST IS POSSIBLE, and this is the ring the holdback exists
             # for. Five children finishing inside a second used to ring an idle parent
             # five times; held, the ring is owed to `flush_pending`, which sends one
@@ -7088,7 +6955,7 @@ class Broker:
             # untouched either way — they are in the mailbox above, and `sb inbox` reads
             # them whatever the doorbell did.
             self._ring(parent, f"{self.tag_for(me, parent)} {self._say('notify.child_done')}",
-                       mode=WHEN_IDLE, hold=self._burst_possible(parent))
+                       mode=NORMAL, hold=self._burst_possible(parent))
         else:
             # No parent to poke, and the human has no mailbox — so the notification IS the
             # delivery, not a copy of one. A root reporting done is the end of the run, and
@@ -7381,7 +7248,7 @@ class Broker:
                 if parent:
                     self._ring(parent, f"{self.tag_for(me, parent)} "
                                        f"{self._say('notify.child_done')}",
-                               mode=WHEN_IDLE, hold=self._burst_possible(parent))
+                               mode=NORMAL, hold=self._burst_possible(parent))
                     reported = True
                 else:
                     # A root self-closing with a summary is the end of its run, and the human
@@ -10534,7 +10401,7 @@ class Broker:
         """
         for target in who:
             self._ring(target, f"{self.tag_for(frm, target)} {self._say('notify.mail')}",
-                       mode=WHEN_IDLE, hold=True)
+                       mode=NORMAL, hold=True)
 
     def _ring(self, who: str, text: str, *, mode: str = NORMAL,
               answer: bool = False, only: Optional[int] = None, hold: bool = False) -> bool:

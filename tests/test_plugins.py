@@ -1073,13 +1073,10 @@ class IsolationTest(Sandbox):
         # A capability handed to an agent below the caller: one store write, no spawn and
         # no plugin code — the same level as the rest of the fleet's own bookkeeping.
         "grant": ["w1", "spawn"],
-        # The reverse query: two store reads and no spawn, so it must not be able to reach
-        # plugin code either.
+        # Retired: one line saying so.
         "who-holds": ["spawn"],
-        # Self-tuning: one store write against the caller's own row, bounded by a role
-        # template read. Nothing spawns and nothing is handed to anybody, so it sits at the
-        # same level as the rest of an agent's own bookkeeping.
-        "configure": [],
+        # Reads the repo's configuration and writes nothing.
+        "configure": ["--layers"],
         # The collector's doorbell trigger: a flush with nothing after it.
         "flush": [],
         # Its reaping trigger, and level 0 for the same reason: it runs unattended on a

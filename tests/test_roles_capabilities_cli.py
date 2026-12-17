@@ -69,8 +69,8 @@ class RolesListingTest(ListingSandbox):
         self.assertEqual(self.data("roles")["roles"],
                          sorted(roles_mod.load(self.repo)))
 
-    def test_a_named_role_exposes_tier_template_ceiling_and_prompt(self):
-        """The seven fields, and only those: this is the readout an agent reads a role
+    def test_a_named_role_exposes_tier_capabilities_and_prompt(self):
+        """The six fields, and only those: this is the readout an agent reads a role
         off, so the shape is the contract.
 
         Two of them split the capability line into its two halves. Since #326 the effective
@@ -82,8 +82,8 @@ class RolesListingTest(ListingSandbox):
         name = sorted(defined)[0]
         got = self.data("roles", name)
         self.assertEqual(sorted(got), ["capabilities", "capabilities_added",
-                                       "capabilities_default", "config_ceiling", "model",
-                                       "name", "prompt"])
+                                       "capabilities_default", "model", "name",
+                                       "prompt"])
         self.assertEqual(got["name"], name)
         self.assertEqual(got["model"], defined[name].model)
         self.assertEqual(got["capabilities"], sorted(roles_mod.template_capabilities(
@@ -93,8 +93,6 @@ class RolesListingTest(ListingSandbox):
         self.assertEqual(got["capabilities_added"],
                          [c for c in got["capabilities"]
                           if c not in roles_mod.ROLE_CAPABILITIES])
-        self.assertEqual(got["config_ceiling"],
-                         roles_mod.template_ceiling(defined, name, repo=self.repo))
         self.assertEqual(got["prompt"], defined[name].prompt)
 
     def test_an_unknown_role_is_refused_and_names_the_alternatives(self):
