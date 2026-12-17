@@ -2171,31 +2171,28 @@ class BrokerTest(unittest.TestCase):
         self.assertIn("[sb: from orch]", doorbell)
         self.assertIn("[sb: from orch]", buf.getvalue())
 
-    def test_cli_inbox_compacts_long_bodies_but_full_keeps_multiline_no_reply_mail(self):
-        """The presentation-level split, including the #340 courtesy line."""
+    def test_cli_inbox_prints_the_whole_message(self):
+        """Reading marks mail read, so whatever the inbox leaves out is lost."""
         import argparse
         from switchboard import cli
         store.create_agent(self.db, name="orch", role="lead")
         store.create_agent(self.db, name="w", role="worker", parent="orch")
-        body = "first line\nsecond line\n" + ("x" * 500)
-        store.put_message(self.db, from_agent="orch", to_agent="w", kind="tell",
-                          body=body, no_reply=True)
+        body = "first line\nsecond line\n" + ("x" * 500) + " the end"
 
-        def run(full):
-            args = argparse.Namespace(cmd="inbox", json=False, peek=True, full=full)
+        def run(as_json):
+            store.put_message(self.db, from_agent="orch", to_agent="w", kind="tell",
+                              body=body, no_reply=True)
+            args = argparse.Namespace(cmd="inbox", json=as_json, peek=False, full=False)
             buf = io.StringIO()
             with mock.patch.object(self.b, "whoami", return_value="w"), \
                     contextlib.redirect_stdout(buf):
                 self.assertEqual(cli._dispatch(args, self.b, self.db, self.h), 0)
             return buf.getvalue()
 
-        compact = run(False)
-        full = run(True)
-        self.assertIn("[no reply expected]", compact)
-        self.assertIn("[no reply expected]", full)
-        self.assertNotIn(body, compact)
-        self.assertIn(body, full)
-        self.assertIn("…", compact)
+        text = run(False)
+        self.assertIn(body, text)
+        self.assertIn("[no reply expected]", text)
+        self.assertEqual(json.loads(run(True))["messages"][0]["body"], body)
 
     def test_cli_delegate_full_adds_agent_details_to_the_compact_receipt(self):
         """The default is a one-line receipt; --full exposes the spawned row."""
