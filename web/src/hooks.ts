@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { HttpError, RepoState, getJSON } from "./api";
+import { Look, Mode, ORIGINAL, TERMINAL, derive } from "./colours";
 
 export function useTitle(title: string) {
   useEffect(() => {
@@ -88,4 +89,45 @@ export function dropClosedAnswers(repos: RepoState[]) {
       if (key.startsWith(`${ANSWER}${r.id}:`) && !open.has(key.split("/")[0])) localStorage.removeItem(key);
     }
   }
+}
+
+/** Close something small that lies over the page on Esc, or on a press outside it. */
+export function useDismiss(box: RefObject<HTMLElement>, close: () => void) {
+  const latest = useRef(close);
+  latest.current = close;
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      latest.current();
+    };
+    const press = (e: PointerEvent) => !box.current?.contains(e.target as Node) && latest.current();
+    document.addEventListener("keydown", key, true);
+    document.addEventListener("pointerdown", press, true);
+    return () => {
+      document.removeEventListener("keydown", key, true);
+      document.removeEventListener("pointerdown", press, true);
+    };
+  }, [box]);
+}
+
+const DARK = window.matchMedia("(prefers-color-scheme: dark)");
+
+/** The theme and the picked colours, kept in this browser and painted on the page. */
+export function useLook() {
+  const [look, setLook] = useStored<Look>("sb:look", { theme: "auto", picks: ORIGINAL });
+  const [dark, setDark] = useState(DARK.matches);
+  useEffect(() => {
+    const change = () => setDark(DARK.matches);
+    DARK.addEventListener("change", change);
+    return () => DARK.removeEventListener("change", change);
+  }, []);
+  const mode: Mode = look.theme === "auto" ? (dark ? "dark" : "light") : look.theme;
+  useLayoutEffect(() => {
+    const { style } = document.documentElement;
+    const shades = { ...derive(look.picks[mode], mode).shades, ...TERMINAL[mode] };
+    for (const [name, colour] of Object.entries(shades)) style.setProperty(`--${name}`, colour);
+    style.colorScheme = mode;
+  }, [look, mode]);
+  return { look, setLook, mode };
 }

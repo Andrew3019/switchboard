@@ -4,9 +4,10 @@ import { NeedsYou } from "./NeedsYou";
 import { Activity } from "./Activity";
 import { AgentPage } from "./Agent";
 import { HerdrBanner } from "./Herdr";
-import { dropClosedAnswers } from "./hooks";
+import { dropClosedAnswers, useLook } from "./hooks";
 import { PullPage } from "./Pull";
 import { Reader } from "./Reader";
+import { Settings } from "./Settings";
 import { TaskPage } from "./Task";
 import { TerminalPage, TerminalsPage } from "./Terminals";
 
@@ -26,6 +27,8 @@ export function App() {
   const [tick, setTick] = useState(Date.now());
   const [where, setWhere] = useState(route());
   const [repo, setRepo] = useState<string | null>(null);
+  const look = useLook();
+  const [settings, setSettings] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -105,6 +108,10 @@ export function App() {
           <div className="mono stamp">
             {window.location.host}
             {updated !== null && ` · updated ${updated}s ago`}
+          </div>
+          <div className="settings">
+            <button className="btn small-btn" aria-expanded={settings} onClick={() => setSettings(true)}>Settings</button>
+            {settings && <Settings {...look} onClose={() => setSettings(false)} />}
           </div>
         </div>
       </header>

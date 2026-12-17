@@ -1028,8 +1028,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(500, b"web_dist is missing: build web/ first", "text/plain")
         ctype = mimetypes.guess_type(f.name)[0] or "application/octet-stream"
         self._send(200, f.read_bytes(), ctype, {
-            "Content-Security-Policy": "default-src 'self'; style-src 'self' 'unsafe-inline' "
-            "https://fonts.googleapis.com; font-src https://fonts.gstatic.com; "
+            "Content-Security-Policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; "
             "img-src 'self' data:; connect-src 'self' "
             + " ".join(f"ws://{h}" for h in sorted(self.server.hosts)) + "; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"})
 
