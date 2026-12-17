@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Question, RepoState, State, ago, enc, post, span } from "./api";
 import { useTitle } from "./hooks";
-import { PullLink, TaskLink } from "./parts";
+import { AgentLink, PullLink, TaskLink, agentHref } from "./parts";
 import { QuestionCard } from "./Question";
 
 function Between({ q, repo, now }: { q: Question; repo: RepoState; now: number }) {
@@ -10,7 +10,7 @@ function Between({ q, repo, now }: { q: Question; repo: RepoState; now: number }
     <div className="side-item">
       <span className="prose small-prose">{q.body}</span>
       <span className="small muted">
-        <span className="mono">{q.asker}</span> to <span className="mono">{q.target}</span> · {repo.name} · open {span(now - q.created_at)}
+        <AgentLink repo={repo.id} name={q.asker} at={q.created_at} /> to <AgentLink repo={repo.id} name={q.target} at={q.created_at} /> · {repo.name} · open {span(now - q.created_at)}
       </span>
       <div>
         <button
@@ -41,11 +41,22 @@ export function NeedsYou({ state, repos }: { state: State; repos: RepoState[] })
   );
   useTitle("Needs you");
   const stuck = repos.flatMap((r) => r.stuck.map((s) => ({ s, r })));
+  const menus = repos.flatMap((r) => r.menus.map((m) => ({ m, r })));
   const between = repos.flatMap((r) => r.between.map((q) => ({ q, r })));
   return (
     <main className="needs">
       <section className="qcol" aria-label="Questions for you">
-        {asking.length === 0 && (
+        {menus.map(({ m, r }) => (
+          <article key={`${r.id}-${m.name}`} className="card side-card">
+            <div className="row baseline">
+              <AgentLink repo={r.id} name={m.name} at={m.created_at} />
+              <span className="pill amber">Waiting in its terminal</span>
+              <span className="small muted">{r.name}{m.task && <> · <TaskLink repo={r.id} task={m.task} /></>}</span>
+              <a href={agentHref(r.id, m.name, m.created_at, "terminal")} className="btn small-btn push">Open the terminal</a>
+            </div>
+          </article>
+        ))}
+        {asking.length === 0 && menus.length === 0 && (
           <div className="empty">
             <h2>Nothing is waiting on you.</h2>
             <p className="muted">Questions agents ask you appear here within a couple of seconds.</p>
@@ -109,7 +120,7 @@ export function NeedsYou({ state, repos }: { state: State; repos: RepoState[] })
             <div key={`${r.id}-${s.name}`} className="stuck">
               <span className="dot" style={{ background: s.gone ? "var(--red)" : "var(--orange)", marginTop: 6 }} />
               <div className="side-item">
-                <span className="mono">{s.name}</span>
+                <AgentLink repo={r.id} name={s.name} at={s.created_at} />
                 <span className="small muted">
                   {r.name} · {s.gone ? "pane gone" : `stalled, idle ${span(s.idle || 0)}`}
                   {s.unread ? ` · ${s.unread} unread` : ""}

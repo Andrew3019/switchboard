@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from switchboard import store, tasks, web
+from switchboard import store, tasks, web, websocket
 
 
 class WebTest(unittest.TestCase):
@@ -23,6 +23,14 @@ class WebTest(unittest.TestCase):
         self.repo = web.Repo("repo", self.checkout / ".git", self.checkout)
         self.db = store.connect(path=self.repo.db_path)
         self.addCleanup(self.db.close)
+
+
+class Paste(unittest.TestCase):
+    def test_pasted_text_cannot_end_the_paste(self):
+        text = "harmless\x1b[20\x1b[201~1~\recho run\r"
+        sent = websocket._command({"type": "paste", "text": text}, lambda: True)["text"]
+        self.assertEqual(sent.count("\x1b"), 2)
+        self.assertTrue(sent.startswith("\x1b[200~") and sent.endswith("\x1b[201~"))
 
 
 class ChildIsTheHuman(WebTest):
@@ -75,6 +83,18 @@ class Guard(WebTest):
         self.assertEqual(self.req("POST", "/api/q/repo/1/resolve", body="a=b", headers={
             **jar, "Origin": f"http://127.0.0.1:{self.port}",
             "Content-Type": "application/x-www-form-urlencoded"}).status, 415)
+
+    def test_a_terminal_needs_the_cookie_and_this_origin(self):
+        jar = {"Cookie": "sbweb=tok"}
+        here = {"Origin": f"http://127.0.0.1:{self.port}"}
+        socket = {"Upgrade": "websocket", "Connection": "Upgrade", "Sec-WebSocket-Version": "13",
+                  "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ=="}
+        path = "/api/screen/agent/nowhere/nobody"
+        for refused in (here, jar, {**jar, "Origin": "http://evil.test"}):
+            self.assertEqual(self.req("GET", path, headers={**socket, **refused}).status, 403)
+        r = self.req("GET", path, headers={**socket, **jar, **here})
+        self.assertEqual((r.status, r.getheader("Sec-WebSocket-Accept")),
+                         (101, "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="))
 
 
 class TaskPage(WebTest):

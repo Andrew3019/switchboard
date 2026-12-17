@@ -58,6 +58,7 @@ from . import stages
 from . import store
 from . import sweep as sweep_mod
 from . import tasks
+from . import terminals
 from . import validate
 from . import herdr as herdr_mod
 from .herdr import WORKING, Agent, Herdr, HerdrError
@@ -782,6 +783,9 @@ class CleanupResult(list):
     names in `closed` because closing an agent costs a pane and closing a space deletes a
     directory — a caller reading "closed: three names" must not have to wonder which of
     the two happened.
+
+    `terminals` is the panes of idle shells, no agent's, that go with those spaces. Only a
+    dry run fills it.
     """
 
     def __init__(self, closed: Sequence[str] = (),
@@ -789,7 +793,8 @@ class CleanupResult(list):
                  expected: Optional[set[str]] = None,
                  spaces: Optional[list[str]] = None,
                  spaces_refused: Optional[list[tuple[str, str]]] = None,
-                 panes: Optional[list[str]] = None):
+                 panes: Optional[list[str]] = None,
+                 terminals: Optional[list[str]] = None):
         super().__init__(closed)
         self.refused: list[tuple[str, str]] = [] if refused is None else refused
         self.expected: set[str] = set() if expected is None else expected
@@ -797,6 +802,7 @@ class CleanupResult(list):
         self.spaces_refused: list[tuple[str, str]] = (
             [] if spaces_refused is None else spaces_refused)
         self.panes: list[str] = [] if panes is None else panes
+        self.terminals: list[str] = [] if terminals is None else terminals
 
     @property
     def notable(self) -> list[tuple[str, str]]:
@@ -3307,7 +3313,7 @@ class Broker:
     # -- the gate ---------------------------------------------------------------------
 
     def _gate(self, name: str, checkout: str, *, me: str, settle: float = 0.0,
-              ignore: Collection[int] = ()) -> None:
+              ignore: Collection[int] = (), gone: Collection[str] = ()) -> None:
         """Is anything still in that directory, or still filed under that name? Asked of
         our records AND of the machine.
 
@@ -3354,8 +3360,8 @@ class Broker:
         deleted; this only stops the cheap answer being "no" on the strength of something
         the expensive one is about to remove.
         """
-        self._records_gate(name, checkout, me=me)
-        self._filed_gate(name, me=me)
+        self._records_gate(name, checkout, me=me, gone=gone)
+        self._filed_gate(name, me=me, gone=gone)
         found = self._live_under(checkout, ignore=ignore)
         if found and settle:
             deadline = time.monotonic() + settle
@@ -3376,8 +3382,10 @@ class Broker:
                 f"here has to be an agent of ours to count"
             )
 
-    def _records_gate(self, name: str, checkout: str, *, me: str) -> None:
-        busy = [r["name"] for r in self._unfinished_under(checkout, exclude=me)]
+    def _records_gate(self, name: str, checkout: str, *, me: str,
+                      gone: Collection[str] = ()) -> None:
+        busy = [r["name"] for r in self._unfinished_under(checkout, exclude=me)
+                if r["name"] not in gone]
         if busy:
             raise ValueError(
                 f"cannot close {name!r}: {_names(busy)} still recorded as working under "
@@ -3385,7 +3393,7 @@ class Broker:
                 f"(`sb cleanup <name>`)"
             )
 
-    def _filed_gate(self, name: str, *, me: str) -> None:
+    def _filed_gate(self, name: str, *, me: str, gone: Collection[str] = ()) -> None:
         """The rows the STOP step will act on: this workspace's own, by name.
 
         `_records_gate` is scoped to the checkout because the deletion is, and that is
@@ -3405,7 +3413,8 @@ class Broker:
         cover MORE than the record's own rows, never less. `_close_bare`, which closes the
         same panes and deletes nothing, has gated on exactly this set all along.
         """
-        busy = [r["name"] for r in self._unfinished_in(name, exclude=me)]
+        busy = [r["name"] for r in self._unfinished_in(name, exclude=me)
+                if r["name"] not in gone]
         if busy:
             raise ValueError(
                 f"cannot close {name!r}: {_names(busy)} still recorded as working in "
@@ -6707,24 +6716,19 @@ class Broker:
         return tag(", ".join(n + tasks.elsewhere(self.db, n, to) for n in names))
 
     def _inline_mail(self, mine: Sequence[sqlite3.Row]) -> Optional[str]:
-        """The whole of `mine` as one prompt line, or None if it needs an inbox notice.
-
-        herdr refuses a newline in a prompt, so line breaks become spaces here. The stored
-        message keeps them.
-        """
+        """The whole of `mine` as one prompt, or None if it needs an inbox notice."""
         if any(m["kind"] not in ("ask", "tell", "done", "failed") for m in mine):
             return None
         lines = []
         for m in mine:
-            body = " ".join(part.strip() for part in m["body"].splitlines() if part.strip())
-            line = f"{self.tag_for(m['from_agent'], m['to_agent'])} {body}"
+            line = f"{self.tag_for(m['from_agent'], m['to_agent'])} {m['body']}"
             if _column(m, "needs_reply"):
                 line += " " + self._say("notify.needs_reply", who=m["from_agent"])
             if _column(m, "no_reply"):
                 line += " " + self._say("notify.no_reply")
             lines.append(line)
         try:
-            return validate.line(" ".join(lines), "inline mail", max_len=INLINE_MAIL_MAX)
+            return validate.text("\n".join(lines), "inline mail", max_len=INLINE_MAIL_MAX)
         except validate.Invalid:
             return None
 
@@ -6770,9 +6774,7 @@ class Broker:
                 "`--apply` pastes a preset into an AGENT's own session; you have none. "
                 f"`sb presets {name}` prints it."
             )
-        # `flatten`, not the prose `text()` returned: this is going out as an agent
-        # argument, and herdr refuses a newline in one. Same rule, same function, as the
-        # copy a spawn is born with.
+        # `flatten`, not the prose `text()` returned: the same copy a spawn is born with.
         line = validate.line(presets_mod.flatten(path.read_text()), f"preset '{name}'",
                              max_len=validate.MAX_PROMPT)
         body = f"{tag(me)} {self._say('notify.preset', name=name, text=line)}"
@@ -7541,12 +7543,11 @@ class Broker:
         return {"id": qid, "asker": me, "target": who}
 
     def _question_line(self, qid: int, body: str) -> str:
-        """The question as the TARGET AGENT reads it — one line, with the id on it.
+        """The question as the TARGET AGENT reads it, with the id on it.
 
         The id is here and not left to a readout because the verb that answers takes one
         (`sb answer <id>`), and a recipient handed only the text would have to go looking
-        for the row that carries it. One line, because a delivered body may travel inline
-        in a herdr prompt, which refuses newlines.
+        for the row that carries it.
         """
         return f'{body}  [question {qid} — answer with: sb answer {qid} "<text>"]'
 
@@ -7756,8 +7757,13 @@ class Broker:
 
     def cleanup(self, names: Sequence[str] = (), *,
                 force: bool = False, dry_run: bool = False,
-                me: Optional[str] = None) -> "CleanupResult":
+                me: Optional[str] = None,
+                without: Collection[str] = (),
+                keep: Collection[str] = ()) -> "CleanupResult":
         """Close agents. With no names, every finished one in the caller's scope.
+
+        `without` is for a dry run: panes the caller will have closed by then. A workspace
+        with a pane of `keep` in it stays.
 
         Safe to be aggressive: closing costs only the pane. Session, summary, messages
         and the on-disk transcript all survive, and `sb restore` brings the agent back.
@@ -7861,7 +7867,7 @@ class Broker:
                   "--force, which does that same walk for you."
             )
 
-        closed = CleanupResult()
+        closed = CleanupResult(terminals=list(without))
 
         def refuse(a, reason: str, *, log: bool = True, expected: bool = False) -> None:
             """Say why this candidate stays. The one exit every gate now takes.
@@ -8244,7 +8250,7 @@ class Broker:
             if not dry_run and (taken := [k for k in kids if k in done_now]):
                 store.log_event(self.db, kind="cleanup_forced_subtree", agent=named,
                                 descendants=",".join(taken))
-        self._close_empty_spaces(candidates, closed, me=me, dry_run=dry_run)
+        self._close_empty_spaces(candidates, closed, me=me, dry_run=dry_run, keep=keep)
         return closed
 
     def _leaves_up(self, named: list) -> tuple[list, dict[str, list[str]]]:
@@ -8292,7 +8298,8 @@ class Broker:
     # -- the space, once the agents in it are gone --------------------------------------
 
     def _close_empty_spaces(self, candidates: Sequence, closed: "CleanupResult", *,
-                            me: str, dry_run: bool, named: bool = False) -> None:
+                            me: str, dry_run: bool, named: bool = False,
+                            keep: Collection[str] = ()) -> None:
         """The second half of cleanup: close the space too, once nothing is left in it.
 
         > **Cleanup closes the agents, closes the tab, and closes the entire space and
@@ -8365,7 +8372,8 @@ class Broker:
                         (name, f"you are standing in {row['checkout']}, and a close never "
                                f"deletes the directory it is being run from"))
                 continue
-            why = self._space_ready(name, row, me=me)
+            why = self._space_ready(name, row, me=me, closing=closed if dry_run else None,
+                                    keep=keep)
             if why is None and not dry_run:
                 try:
                     # The nested close's own panes are this command's too: it closed them,
@@ -8405,7 +8413,9 @@ class Broker:
                 dirs.add(row["cwd"])
         return names, dirs
 
-    def _space_ready(self, name: str, row, *, me: str) -> Optional[str]:
+    def _space_ready(self, name: str, row, *, me: str,
+                     closing: Optional["CleanupResult"] = None,
+                     keep: Collection[str] = ()) -> Optional[str]:
         """None if this space would close unattended, else the gate's own reason it stays.
 
         `workspace_close`'s own checks, run read-only and in the cheap-first order a sweep
@@ -8423,14 +8433,18 @@ class Broker:
         is hold it — DESIGN-TRUTH is explicit that aggressive cleanup destroys `sb
         restore` and that this is accepted, and `_finish` deletes the branch with `-d`,
         so an unmerged branch simply stays behind with every commit on it.
+
+        `closing` is a dry run's result so far. The agents in it, and whatever runs in their
+        panes, count as already gone, and the idle terminals that would go are added to it.
         """
         checkout = row["checkout"]
+        gone = set(closing or ())
         verdict = store.checkout_verdict(checkout, cwd=self.repo)
         if verdict == store.CHECKOUT_ABSENT:
             # Nothing is there, so nothing there can be lost: the records are the only
             # thing that can hold it back.
             try:
-                self._records_gate(name, checkout, me=me)
+                self._records_gate(name, checkout, me=me, gone=gone)
             except ValueError as e:
                 return str(e)
             return None
@@ -8443,18 +8457,42 @@ class Broker:
         if _same_dir(checkout, primary):
             return "its checkout IS this repository's primary working tree"
         try:
-            self._records_gate(name, checkout, me=me)
-            self._filed_gate(name, me=me)
+            self._records_gate(name, checkout, me=me, gone=gone)
+            self._filed_gate(name, me=me, gone=gone)
             self._inventory_gate(name, checkout, confirm=False)
             # The close this is deciding whether to spend WILL take these panes, so a
             # sweep that counted their idle shells would hold every space back on the
             # strength of the one thing the close removes — which is exactly how
             # `sb cleanup` came to close the agents and leave the spaces (#134).
-            spare = self._spare_panes(name, checkout)
-            self._gate(name, checkout, me=me, ignore={p for _, p in spare if p})
+            taken = {p for n in gone for p in self._restore_pane_targets(
+                store.get_agent(self.db, n))} | set(
+                    () if closing is None else closing.terminals)
+            spare = [(pane, pid) for pane, pid in self._spare_panes(name, checkout)
+                     if pane not in taken]
+            for pane, pid in spare:
+                if pane in keep:
+                    return "a terminal there stays, because another open task uses it"
+                running = None if pid else terminals.running_in(self.h, pane)
+                if running and terminals.BOARD not in running:
+                    return f"{running} is still running in a terminal there"
+            self._gate(name, checkout, me=me, gone=gone,
+                       ignore={p for _, p in spare if p} | self._running_in(taken))
         except ValueError as e:
             return str(e)
+        if closing is not None:
+            closing.terminals.extend(pane for pane, _ in spare)
         return None
+
+    def _running_in(self, panes: Collection[str]) -> set[int]:
+        """Every process in these panes: each one's shell and everything below it."""
+        shells = set()
+        for pane in panes:
+            try:
+                shells.add(self.h.pane_process(pane).get("shell_pid"))
+            except HerdrError:
+                continue
+        parents = self._parents() or {} if shells else {}
+        return {pid for pid in parents if _ancestry(pid, parents) & shells}
 
     # -- the automatic sweep -------------------------------------------------------------
 
@@ -8996,9 +9034,24 @@ class Broker:
         # it is acting for and is not crossing anything.
         if me is not None:
             self.require_same_tree(me, name)
-        a = store.get_agent(self.db, name)
-        if not a:
+        if store.get_agent(self.db, name) is None:
             raise KeyError(f"no such agent: {name}")
+        with self._restore_lock(name):
+            self._forget_agent_caches()
+            return self._restore(name, workspace=workspace)
+
+    @contextlib.contextmanager
+    def _restore_lock(self, name: str):
+        """One restore of an agent at a time, across every `sb` using this store. The kernel
+        lets go if the holder dies."""
+        d = Path(self.db.execute("PRAGMA database_list").fetchone()["file"]).parent / "restoring"
+        d.mkdir(exist_ok=True)
+        with (d / f"{name}.lock").open("w") as f:
+            fcntl.flock(f, fcntl.LOCK_EX)
+            yield
+
+    def _restore(self, name: str, *, workspace: Optional[dict]) -> str:
+        a = store.get_agent(self.db, name)
         if not a["session_id"]:
             raise ValueError(f"{name} has no session id; nothing to restore")
         if self._alive(name):
@@ -9115,10 +9168,9 @@ class Broker:
         # The pane herdr actually put the agent in, not the one we asked for — the same
         # value the row above was updated with, and the same choice `delegate` makes.
         self._open_board(name, agent.pane_id or pane, cwd=where)
-        # Bring it back to life, not just back on screen. whoami() matches on
-        # `pane_id AND ended_at IS NULL`, so leaving ended_at set makes a restored agent
-        # resolve to HUMAN — everything it sends is then attributed to the human, and it
-        # cannot report done. Verified end to end by QA.
+        # An agent whose last word was a report comes back as it left, finished, and is
+        # working again from its next `sb` command like any other (`_revive`). Set to
+        # working, it would be drawn as stuck. Every other one is brought back to life.
         # `turn` is CLEARED rather than set, and it is the one place that clears it. A
         # resumed session is a new session in a new pane that has been given nothing yet,
         # so whatever edge the old one last recorded says nothing about this one — and if
@@ -9132,9 +9184,9 @@ class Broker:
         # Left behind, the next sweep would still read it as a recorded crash and report
         # `already running` about a row it should not have considered at all.
         self.db.execute(
-            "UPDATE agents SET ended_at=NULL, state='working', turn=NULL, "
-            "absent_since=NULL WHERE name=?",
-            (name,))
+            "UPDATE agents SET turn=NULL, absent_since=NULL" + (
+                "" if self._left_finished(a) else ", ended_at=NULL, state='working'")
+            + " WHERE name=?", (name,))
         self.db.commit()
         # WHAT IT WAS HOLDING IS NEWS AGAIN (§9: "Messages and answers held for a
         # non-live agent are delivered on restore"). Its unread mail never went anywhere —
@@ -9152,6 +9204,13 @@ class Broker:
             tasks.reopen(self.db, tid)
         self._reseed_on_restore(a)
         return name
+
+    def _left_finished(self, a) -> bool:
+        """Did this agent report done, rather than have its row ended by a close?"""
+        last = self.db.execute(
+            "SELECT kind FROM events WHERE agent=? AND kind IN ('done','revived','delegate') "
+            "ORDER BY id DESC LIMIT 1", (a["name"],)).fetchone()
+        return a["state"] == "done" and last is not None and last["kind"] == "done"
 
     def _reseed_on_restore(self, a) -> None:
         """A restored agent comes back on its STORED SEED, with its grants dropped.
@@ -9206,7 +9265,8 @@ class Broker:
                                f"sb tell parent \"...\".")
 
     def restore_sweep(self, *, dry_run: bool = False, me: Optional[str] = None,
-                      auto: bool = False) -> "RestoreSweepResult":
+                      auto: bool = False,
+                      after_restart: bool = False) -> "RestoreSweepResult":
         """Bring back everything a herdr restart just took out, in one call.
 
         The whole command is a scope, a selection and an order; every agent it restores
@@ -9251,6 +9311,9 @@ class Broker:
         on its own from one somebody asked for, the first question about a restore nobody
         remembers ordering.
 
+        **`after_restart` picks the agents herdr's last stop took out**, the ones that had
+        reported done included (`_restart_cohort`).
+
         **One herdr check, at the top, and never read as an empty cohort.** A herdr that
         cannot be asked fails identically for every candidate, so it refuses the whole
         sweep once instead of N identical per-row errors. `_agent_states()` returning None
@@ -9277,7 +9340,8 @@ class Broker:
         # two cohorts: `auto` acts only on a crash the COLLECTOR recorded, a typed sweep
         # also on one herdr's list shows directly — the whole-machine crash case, where the
         # collector died before it could mark anything.
-        cohort = self._crash_cohort(scope, live_now, debounced=auto)
+        cohort = self._restart_cohort(scope, live_now) if after_restart \
+            else self._crash_cohort(scope, live_now, debounced=auto)
         if auto and not self._looks_like_restart(cohort):
             # The automatic half declines a cohort that is not restart-shaped and restores
             # NOTHING — see `_looks_like_restart` and `[restore] auto`. Logged so a fleet
@@ -9328,6 +9392,8 @@ class Broker:
                                 error=str(e))
                 continue
             out.append(name)
+        if after_restart and dry_run:
+            return out                     # `sb web` asks this every few seconds
         store.log_event(self.db, kind="restore_sweep", dry_run=dry_run, by=me,
                         auto=auto,
                         restored=list(out), skipped=[n for n, _ in out.skipped],
@@ -9392,6 +9458,36 @@ class Broker:
             if a["name"] in live_now and not recorded:
                 continue
             picked.append(a)
+        return self._parents_first(picked)
+
+    def _restart_cohort(self, scope, live_now) -> list:
+        """Every agent whose pane was open when herdr last stopped, parents first.
+
+        Its pane came back as a new, empty shell, or it did not come back at all and nobody had
+        seen the agent missing before. A finished agent has only the first as evidence,
+        because nothing records when its pane was closed by hand.
+        """
+        boot = self.h.started_at()
+        if boot is None:
+            return []
+        panes = {p["pane_id"]: p for p in self.h.pane_list()}
+        since = {r["agent"] for r in self.db.execute(
+            "SELECT DISTINCT agent FROM events WHERE kind IN ('delegate','restore','start','fork') "
+            "AND created_at>?", (int(boot),))}
+        picked = []
+        for a in scope:
+            if not a["pane_id"] or a["name"] in live_now or a["name"] in since \
+                    or (a["state"] == "failed" and (a["ended_at"] or 0) < int(boot)):
+                continue
+            pane = panes.get(a["pane_id"])
+            if pane is None:
+                absent = _column(a, "absent_since")
+                if not is_closed(a) and (not absent or absent >= int(boot)):
+                    picked.append(a)
+            elif pane["terminal_id"] != a["terminal_id"] \
+                    and _same_dir(pane.get("cwd") or "", a["cwd"] or str(self.repo)) \
+                    and self.h.pane_shell(a["pane_id"]) is not None:
+                picked.append(a)
         return self._parents_first(picked)
 
     def _crash_time(self, a) -> Optional[float]:

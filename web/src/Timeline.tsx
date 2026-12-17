@@ -1,6 +1,6 @@
 import { ReactNode } from "react";
 import { Entry, plural } from "./api";
-import { PullLink, StageTag, entryText } from "./parts";
+import { AgentLink, PullLink, StageTag, entryText } from "./parts";
 
 const clock = (at: number) =>
   new Date(at * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
@@ -17,7 +17,7 @@ function EntryLine({ x, repo }: { x: Entry; repo: string }) {
     <div className="entry">
       <span className="small muted" title={new Date(x.at * 1000).toLocaleString()}>{clock(x.at)}</span>
       <div className="wrap">
-        {x.named && <span className="mono">{x.agent}: </span>}
+        {x.named && x.agent && <><AgentLink repo={repo} name={x.agent} at={x.at} />: </>}
         {x.kind === "asked" ? <span className="said">{entryText(x)}</span> : entryText(x)} <StageTag stage={x.stage} />
         {x.pr && <span className="small"> <PullLink repo={repo} pr={x.pr} /></span>}
         {x.answer && <div className="muted">You answered: {x.answer}</div>}

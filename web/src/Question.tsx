@@ -1,8 +1,7 @@
 import { useState } from "react";
 import { Question, ago, enc, post, span } from "./api";
-import { AgentActions } from "./Agent";
 import { answerKey, useDraft } from "./hooks";
-import { LinkItem, PullLink } from "./parts";
+import { AgentLink, LinkItem, PullLink, agentHref } from "./parts";
 import { Legend, TreeList } from "./Tree";
 
 export function QuestionCard({
@@ -32,7 +31,7 @@ export function QuestionCard({
     <article className="card qcard" id={at}>
       <div className="qmain">
         <div className="meta">
-          {q.request ? <span>about what you typed in New task</span> : <span>asked by <span className="mono strong">{q.asker}</span></span>}
+          {q.request ? <span>about what you typed in New task</span> : <span>asked by <AgentLink repo={repo} name={q.asker} at={q.created_at} /></span>}
           <span>·</span>
           <span>open {span(now - q.created_at)}</span>
           {q.escalated_at && (
@@ -68,7 +67,7 @@ export function QuestionCard({
         )}
         {!q.parts && (
           <p className="muted small">
-            This question has no structured parts. The agent's own chat has the full message: use Focus in herdr or Transcript.
+            This question has no structured parts. The agent's own chat has the full message: <a href={agentHref(repo, q.asker, q.created_at)}>open it</a>.
           </p>
         )}
 
@@ -129,7 +128,6 @@ export function QuestionCard({
             <button className="btn" disabled={busy} onClick={() => act("resolve")}>
               {q.request ? "Never mind" : "Mark resolved, no answer"}
             </button>
-            {!q.request && <AgentActions repo={repo} name={q.asker} />}
           </div>
           {msg && <div className={msg.ok ? "ok-msg" : "err-msg"}>{msg.text}</div>}
         </div>
@@ -137,7 +135,7 @@ export function QuestionCard({
       {!q.request && (
         <aside className="qtree" aria-label="Agent tree">
           <div className="lbl">Who is asking</div>
-          <TreeList nodes={q.tree} highlight={q.asker} now={now} detail={false} />
+          <TreeList nodes={q.tree} highlight={q.asker} now={now} detail={false} repo={repo} />
           <Legend />
         </aside>
       )}

@@ -6,9 +6,7 @@
 # is the heading each assembled fragment is delivered under, whatever it is.
 #
 # All of it is flattened to one line before it is sent, so write these wrapped and
-# readable. For `[notify]` that is still herdr's rule: the doorbell text is an agent
-# argument (`agent prompt`), and herdr refuses any agent argument containing a newline.
-# For `[spawn]` the prompt now travels as a FILE (`--append-system-prompt-file`), which has
+# readable. For `[spawn]` the prompt now travels as a FILE (`--append-system-prompt-file`), which has
 # no line limit — the single-line rule there is switchboard's own, enforced in
 # `Herdr.start_agent`, and it stays until somebody decides to lift it.
 #

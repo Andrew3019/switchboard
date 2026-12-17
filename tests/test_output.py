@@ -284,6 +284,13 @@ class TaskArrivedTest(OutputTestBase):
         self.write_transcript("s1", self.user_line(task, at=now))
         self.assertTrue(self.arrived(task, since=now - 1))
 
+    def test_a_task_of_several_lines_matches_as_claude_code_saves_it(self):
+        now = time.time()
+        saved = ('\n\n<pasted_content id="2d0d">\ndef f():\n    return 1\n'
+                 '</pasted_content id="2d0d">\n')
+        self.write_transcript("s1", self.user_line(saved, at=now))
+        self.assertTrue(self.arrived("def f():\n\treturn 1", since=now - 1))
+
     def test_the_same_words_in_an_older_turn_are_not_this_delivery(self):
         """A re-send must not be confirmed by a turn that happened before it."""
         now = time.time()

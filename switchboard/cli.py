@@ -791,6 +791,7 @@ def build_parser() -> argparse.ArgumentParser:
     # back on its own can be told in `sb log` from one somebody typed. Hidden because it
     # is a fact about the caller rather than an option anybody has a reason to choose.
     r.add_argument("--auto", action="store_true", help=argparse.SUPPRESS)
+    r.add_argument("--after-restart", action="store_true", help=argparse.SUPPRESS)
 
     ins = cmd(
         "inspect", help="everything about ONE agent, including its recent terminal output",
@@ -1658,14 +1659,21 @@ def _task(args, b: Broker, db, h, me: str) -> int:
     elif args.confirm:
         r = tasks.close(b, args.id, me=me)
         _emit(args, f"closed task {tasks.label({'id': r['task'], 'title': r['title']})}"
-                    + (f" and {', '.join(r['closed'])}" if r["closed"] else ""), r)
+                    + (f" and {', '.join(r['closed'])}" if r["closed"] else "")
+                    + (f", with {len(r['terminals'])} terminal(s)" if r["terminals"] else ""), r)
     else:
         r = tasks.close_preview(b, args.id, me=me)
         lines = [f"Closing task {tasks.label({'id': r['task'], 'title': r['title']})} would:",
                  f"  close these agents: {', '.join(r['closing']) or 'none'}"]
+        lines += [f"  close the terminal {x['name']} in {x['worktree']}"
+                  + (f", ending {x['running']}" if x["running"] else "") for x in r["terminals"]]
+        lines += [f"  leave the terminal {x['name']}, which another open task uses"
+                  for x in r["terminals_kept"]]
         lines += [f"  fail on {n}: {why}" for n, why in r["refused"]]
         lines += [f"  withdraw {q['asker']}'s question {q['id']}: {q['body']}"
                   for q in r["questions"]]
+        lines += [f"  remove {w['worktree']}, keeping its branch {w['branch']}"
+                  for w in r["removed"]]
         lines += [f"  leave {w['worktree']} with {w['uncommitted']} uncommitted change(s) "
                   f"and {w['unpushed']} unpushed commit(s)" for w in r["work"]]
         lines += [f"  leave this pull request open: {p['title'] or p['url']}"
@@ -2914,7 +2922,7 @@ def _dispatch(args, b: Broker, db, h: Herdr) -> int:
               {"closed": list(names),
                "refused": [{"name": n, "reason": why} for n, why in names.refused],
                "expected": sorted(names.expected),
-               "spaces": list(names.spaces),
+               "spaces": list(names.spaces), "terminals": list(names.terminals),
                "spaces_refused": [{"name": n, "reason": why}
                                   for n, why in names.spaces_refused]})
         return 0
@@ -2969,7 +2977,8 @@ def _dispatch(args, b: Broker, db, h: Herdr) -> int:
         return 0
 
     if cmd == "restore" and args.sweep:
-        r = b.restore_sweep(dry_run=args.dry_run, me=me, auto=args.auto)
+        r = b.restore_sweep(dry_run=args.dry_run, me=me, auto=args.auto,
+                            after_restart=args.after_restart)
         _emit(args, _sweep_restored(r, dry_run=args.dry_run),
               {"restored": list(r),
                "skipped": [{"name": n, "reason": why} for n, why in r.skipped],

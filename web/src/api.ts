@@ -25,6 +25,9 @@ export type Node = {
   about: string | null;
   question: { id: number; target: string; body: string; created_at: number } | null;
   done: { text: string | null; at: number } | null;
+  menu: boolean;
+  herdr: string | null;
+  folder?: string | null;
   closed?: boolean;
   deleted?: boolean;
 };
@@ -185,7 +188,68 @@ export type GitHub = {
 
 export type GitHubRead = { github: GitHub | null; at: number | null; error: string | null; missing: boolean };
 
+export type TaskName = Pick<Task, "id" | "title" | "finished" | "stage" | "activity">;
+
+export type AgentFull = {
+  name: string;
+  created_at: number;
+  role: string | null;
+  parent: string | null;
+  about: string | null;
+  branch: string | null;
+  folder: string | null;
+  closed: boolean;
+  closed_at: number | null;
+  deleted: boolean;
+  gone: boolean;
+  menu: boolean;
+  herdr: string | null;
+  derived: string | null;
+  finished: boolean;
+  waiting: { id: number; text: string; at: number }[];
+  can_return: boolean;
+  worktree_gone: boolean;
+  branch_left: boolean;
+};
+
+/** One entry of a conversation. A `result` belongs to the `step` with the same `step` id. */
+export type Talk = {
+  id: string;
+  at: number | null;
+  kind: "user" | "agent" | "step" | "result" | "note" | "unknown";
+  text?: string | null;
+  title?: string;
+  from?: string | null;
+  message?: number;
+  step?: string;
+  tool?: string;
+  input?: Record<string, string>;
+  failed?: boolean;
+};
+
+export type Term = {
+  id: string;
+  repo: string | null;
+  name: string;
+  folder: string;
+  worktree: string;
+  main: boolean;
+  tasks: string[];
+  finished: { id: string; title: string | null } | null;
+  agent: string | null;
+  state: string | null;
+  running: string | null;
+};
+
+export type Herdr = {
+  running: boolean;
+  boot: number | null;
+  inside: boolean;
+  agents: { repo: string; name: string; state: "lost" | "waiting" | "coming back" | "back" | "failed"; error: string | null }[];
+};
+
 export type Stuck = {
+  created_at: number;
   name: string;
   gone: boolean;
   idle: number | null;
@@ -207,11 +271,22 @@ export type RepoState = {
   requests: Request[];
   between: Question[];
   stuck: Stuck[];
+  menus: { name: string; created_at: number; task: { id: string; title: string | null } | null }[];
+  dispatchers: Node[];
 };
 
-export type State = { now: number; repos: RepoState[] };
+export type State = { now: number; repos: RepoState[]; herdr: Herdr };
 
-export type Result = { ok: boolean; error?: string | null; result?: unknown };
+export type Result = {
+  ok: boolean;
+  error?: string | null;
+  result?: unknown;
+  id?: string;
+  text?: string;
+  running?: string | null;
+  stopped?: boolean;
+  changed?: unknown;
+};
 
 export class HttpError extends Error {
   constructor(public status: number, message: string) {

@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sqlite3
 from collections import deque
 from dataclasses import dataclass
@@ -235,6 +236,19 @@ def _transcripts_with(cwd: Optional[str], text: str, *, since: float):
             yield f.stem
 
 
+_PASTED = re.compile(r"</?pasted_content id=\"\w+\">\n?")
+
+
+def as_sent(text: str) -> str:
+    """Submitted text without the tags Claude Code puts around one of several lines."""
+    return _PASTED.sub("", text).strip()
+
+
+def same_words(text: str) -> str:
+    """Text to compare by. An agent's input box turns a tab into spaces."""
+    return " ".join(text.split())
+
+
 def _carries(path: Path, needle: str, floor: float) -> bool:
     """Does this one transcript record `needle` being submitted, at or after `floor`?
 
@@ -249,6 +263,7 @@ def _carries(path: Path, needle: str, floor: float) -> bool:
             return False
     except OSError:
         return False
+    needle = same_words(as_sent(needle))
     for rec in _records_since(path, floor):
         content = _submitted_text(rec)
         if content is None:
@@ -256,7 +271,7 @@ def _carries(path: Path, needle: str, floor: float) -> bool:
         when = _record_time(rec)
         if when is not None and when < floor:
             continue
-        if needle in content:
+        if needle in same_words(as_sent(content)):
             return True
     return False
 

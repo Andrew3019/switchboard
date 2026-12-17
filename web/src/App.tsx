@@ -2,13 +2,16 @@ import { useEffect, useState } from "react";
 import { State, enc, getJSON } from "./api";
 import { NeedsYou } from "./NeedsYou";
 import { Activity } from "./Activity";
+import { AgentPage } from "./Agent";
+import { HerdrBanner } from "./Herdr";
 import { dropClosedAnswers } from "./hooks";
 import { PullPage } from "./Pull";
 import { Reader } from "./Reader";
 import { TaskPage } from "./Task";
+import { TerminalPage, TerminalsPage } from "./Terminals";
 
 const POLL_MS = 2000;
-const VIEWS = ["needs", "activity", "task", "pr", "read"];
+const VIEWS = ["needs", "activity", "task", "pr", "read", "agent", "terminal", "terminals"];
 
 function route(): { view: string; params: URLSearchParams } {
   const h = window.location.hash.replace(/^#\/?/, "");
@@ -60,7 +63,7 @@ export function App() {
 
   const all = state?.repos ?? [];
   const repos = repo ? all.filter((r) => r.id === repo) : all;
-  const asking = all.reduce((n, r) => n + r.questions.length, 0);
+  const asking = all.reduce((n, r) => n + r.questions.length + r.menus.length, 0);
   const about =
     where.view === "task" ? id
     : where.view === "pr" ? all.find((r) => r.id === inRepo)?.tasks.find((t) => t.prs.some((p) => p.url === url))?.id
@@ -88,13 +91,14 @@ export function App() {
               Needs you <span className="count mono">{asking}</span>
             </a>
             <a href="#/activity" className={where.view === "activity" ? "on" : ""}>Activity</a>
+            <a href="#/terminals" className={where.view.startsWith("terminal") ? "on" : ""}>Terminals</a>
             <a href={newTask}>New task</a>
           </nav>
           <div className="repos" aria-label="Repos">
             <button className={repo === null ? "on" : ""} onClick={() => setRepo(null)}>All repos</button>
             {all.map((r) => (
               <button key={r.id} className={repo === r.id ? "on" : ""} onClick={() => setRepo(r.id)}>
-                {r.name} · {r.questions.length}
+                {r.name} · {r.questions.length + r.menus.length}
               </button>
             ))}
           </div>
@@ -105,11 +109,24 @@ export function App() {
         </div>
       </header>
       {error && <div className="banner">Cannot reach sb web: {error}</div>}
+      {state && <HerdrBanner state={state} />}
       {!state && !error && <main className="empty">Loading…</main>}
       {state && where.view === "needs" && <NeedsYou state={state} repos={repos} />}
       {state && where.view === "activity" && <Activity state={state} repos={repos} filter={repo} from={inRepo ? { repo: inRepo, task: where.params.get("task") || "" } : null} focus={focus} />}
       {state && where.view === "task" && <TaskPage key={`${inRepo} ${id}`} repo={inRepo} id={id} state={state} at={at} />}
       {state && where.view === "pr" && <PullPage key={`${inRepo} ${url}`} repo={inRepo} url={url} state={state} />}
+      {state && where.view === "agent" && (
+        <AgentPage
+          key={`${inRepo} ${where.params.get("name")} ${at} ${where.params.get("show")}`}
+          repo={inRepo}
+          name={where.params.get("name") || ""}
+          at={/^\d+$/.test(at || "") ? at! : ""}
+          show={where.params.get("show") === "terminal" ? "terminal" : null}
+          state={state}
+        />
+      )}
+      {state && where.view === "terminals" && <TerminalsPage state={state} repos={repos} filter={repo} />}
+      {state && where.view === "terminal" && <TerminalPage key={id} repo={inRepo} id={id} task={where.params.get("task") || ""} state={state} />}
       {state && where.view === "read" && (
         <Reader
           repo={where.params.get("repo") || ""}

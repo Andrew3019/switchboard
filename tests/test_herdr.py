@@ -680,7 +680,7 @@ class IntegrationConflictTest(unittest.TestCase):
     STATUS_INSTALLED = "  claude: current (v7) (/Users/x/.claude/hooks/herdr-agent-state.sh)"
     STATUS_ABSENT = "  claude: not installed (/Users/x/.claude/hooks/herdr-agent-state.sh)"
 
-    def _herdr(self, status_line, version="0.8.0"):
+    def _herdr(self, status_line, version=herdr_mod.MIN_VERSION):
         def runner(argv, **_):
             if "--version" in argv:
                 return subprocess.CompletedProcess([], 0, f"herdr {version}", "")
@@ -857,6 +857,19 @@ class SubprocessTimeoutTest(unittest.TestCase):
         Herdr("herdr", runner=fake).wait("w1", timeout_ms=300000)
         self.assertGreater(fake.timeouts[0], 300)    # the blocking call
         self.assertEqual(fake.timeouts[1], 10)       # the `agent list` after it
+
+
+class StartServer(unittest.TestCase):
+    def test_a_named_sessions_socket_starts_that_session(self):
+        """With the socket alone herdr loads the default session's spaces and saves over them."""
+        env = {"HERDR_SOCKET_PATH": "/h/.config/herdr/sessions/trial/herdr.sock",
+               "HERDR_PANE_ID": "w1:p1", "HOME": "/h"}
+        with mock.patch.object(herdr_mod.subprocess, "Popen") as popen:
+            herdr_mod.Herdr().start_server(env)
+            with self.assertRaises(HerdrError):
+                herdr_mod.Herdr().start_server({**env, "HERDR_SOCKET_PATH": "/tmp/x/herdr.sock"})
+        self.assertEqual(popen.call_count, 1)
+        self.assertEqual(popen.call_args.kwargs["env"], {"HERDR_SESSION": "trial", "HOME": "/h"})
 
 
 if __name__ == "__main__":

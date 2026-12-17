@@ -18,6 +18,7 @@ import time
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from typing import Optional
 from unittest import mock
@@ -213,6 +214,21 @@ class RestoreCleanupTest(unittest.TestCase):
                             (f"board_pane:{name}", board))
             self.db.commit()
         return {"name": name, "pane_id": pane}
+
+    def test_only_agents_the_restart_took_out_are_offered(self):
+        self.h.started_at = lambda: 1_000_000.0
+        for name, pane, terminal in (("long-dead", "w1:p1", "t1"), ("exited", "w1:p2", "t2"),
+                                     ("lost", "w1:p3", "t3")):
+            store.create_agent(self.db, name=name, role="worker", session_id=name,
+                               cwd=str(self.repo), pane_id=pane, terminal_id=terminal)
+        self.db.execute("UPDATE agents SET state='failed', ended_at=500000 "
+                        "WHERE name='long-dead'")
+        self.h.restore_panes = [
+            {"pane_id": "w1:p2", "terminal_id": "t2", "cwd": str(self.repo)},
+            {"pane_id": "w1:p3", "terminal_id": "t9", "cwd": str(self.repo)}]
+        self.h.restore_shells = {"w1:p2": 1, "w1:p3": 2}
+        self.assertEqual(
+            list(self.b.restore_sweep(dry_run=True, after_restart=True)), ["lost"])
 
     def test_restore_cleanup_takes_this_agent_s_own_panes_and_no_others(self):
         """The tightening, and the whole reason it matters now: an idle shell in the same
@@ -1373,11 +1389,11 @@ class BrokerTest(unittest.TestCase):
         self.assertIn("what did you find?", self.h.prompts[0][1])
         self.assertIn("[reply needed]", self.h.prompts[0][1])
 
-    def test_multiline_mail_travels_inline_on_one_line(self):
+    def test_multiline_mail_travels_inline_with_its_lines(self):
         store.create_agent(self.db, name="a", role="lead")
         store.create_agent(self.db, name="b", role="worker", parent="a")
         (mid,) = self.b.tell(["b"], "first\nsecond", me="a")
-        self.assertEqual(self.h.prompts[0][1], "[sb: from a] first second")
+        self.assertEqual(self.h.prompts[0][1], "[sb: from a] first\nsecond")
         self.assertIsNone(store.get_message(self.db, mid)["read_at"])
 
     def test_waiting_all_wakes_once_for_the_declared_live_cohort(self):
@@ -1819,7 +1835,9 @@ class BrokerTest(unittest.TestCase):
         self.h.prompts.clear()
         hooks.mark_turn(p, self.db, store.TURN_WORKING)   # the poke: its first turn back
 
-        self.restart_sb().done("counted 144, the parser is fine", me="kid")
+        with mock.patch.dict(os.environ, {"SB_AGENT": "kid"}):
+            os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
+            self.restart_sb().done("counted 144, the parser is fine")
 
         self.assertTrue(self.b.done_replay)
         self.assertFalse(self.b.done_repeat)              # not the same agent saying it twice
@@ -2696,7 +2714,7 @@ class BrokerTest(unittest.TestCase):
         (first,) = self.b.tell(["w"], "first\ninstruction", me=HUMAN)
         (second,) = self.b.tell(["w"], "second instruction", me=HUMAN)
         sent = [t for _, t in self.h.prompts]
-        self.assertIn("first instruction", sent[0])
+        self.assertIn("first\ninstruction", sent[0])
         self.assertIn("second instruction", sent[1])
         self.assertEqual(self.message_bodies("w"),
                          ["first\ninstruction", "second instruction"])
@@ -3100,6 +3118,41 @@ class BrokerTest(unittest.TestCase):
         a = store.get_agent(self.db, "w")
         self.assertIsNone(a["ended_at"])
         self.assertEqual(a["state"], "working")
+
+    def test_an_agent_that_reported_done_comes_back_finished(self):
+        store.create_agent(self.db, name="w", role="worker", session_id="s",
+                           cwd=str(self.repo), pane_id="w1:p1")
+        self.b.done("all of it", me="w")
+        self.b.restore("w")
+        self.assertEqual(store.get_agent(self.db, "w")["state"], "done")
+
+    def test_two_restores_at_once_bring_an_agent_back_once(self):
+        store.create_agent(self.db, name="w", role="worker", session_id="s",
+                           cwd=str(self.repo), pane_id="w1:p1")
+        start = self.h.start_agent
+
+        def slow(name, *a, **kw):
+            time.sleep(0.2)
+            got = start(name, *a, **kw)
+            self.h.states_by_name[name] = "idle"
+            return got
+
+        self.h.start_agent = slow
+
+        def restore(_):
+            db = store.connect(path=self.repo / "state.db")
+            try:
+                return Broker(db, self.h, repo=self.repo).restore("w")
+            except ValueError as e:
+                return str(e)
+            finally:
+                db.close()
+
+        with ThreadPoolExecutor(2) as pool:
+            said = sorted(pool.map(restore, range(2)))
+        self.assertEqual(len(self.h.started), 1)
+        self.assertEqual(said[0], "w")
+        self.assertIn("already running", said[1])
 
     def test_interrupt_cancels_the_current_turn_first(self):
         """`agent prompt` alone only queues — the in-flight work would still finish."""

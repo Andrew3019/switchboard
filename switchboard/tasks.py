@@ -749,16 +749,24 @@ def move(db: sqlite3.Connection, what: str, to: str, *, me: str,
 
 def close_preview(b, tid: str, *, me: str) -> dict:
     """What closing this task would take with it. Changes nothing."""
+    from . import terminals
     require_choice(b.db, me, "close a task")
     t = next(x for x in load(b.db) if x["id"] == resolve(b.db, tid)["id"])
     live = [m["name"] for m in t["agents"] if not m["closed"]]
-    dry = b.cleanup(live, force=True, dry_run=True, me=me) if live else []
+    main = Path(b._primary_checkout()).resolve()
+    shells = terminals.closing(b.h, b.db, main, t["id"])
+    dry = b.cleanup(live, force=True, dry_run=True, me=me,
+                    without=[x["pane"] for x in shells["close"]],
+                    keep=[x["pane"] for x in shells["keep"]]) if live else []
+    going_too = [x for x in shells["other"] if x["pane"] in getattr(dry, "terminals", [])]
+    spaces = [store.get_workspace(b.db, n) for n in getattr(dry, "spaces", [])]
+    going = {str(Path(w["checkout"]).resolve()): w["branch"] for w in spaces}
     questions = [dict(q) for q in b.db.execute(
         "SELECT id, asker, target, body, task_id FROM questions WHERE state='open' ORDER BY id")
         if q["task_id"] == t["id"] or q["asker"] in live or q["target"] in live]
-    work, main = [], Path(b._primary_checkout()).resolve()
+    work = []
     for cwd in sorted({m["cwd"] for m in t["agents"] if m["cwd"]}):
-        if Path(cwd).resolve() == main or not Path(cwd).is_dir():
+        if Path(cwd).resolve() == main or str(Path(cwd).resolve()) in going or not Path(cwd).is_dir():
             continue
         dirty = _git(cwd, "status", "--porcelain") or ""
         ahead = _git(cwd, "rev-list", "--count", "HEAD", "--not", "--remotes") or "0"
@@ -766,14 +774,21 @@ def close_preview(b, tid: str, *, me: str) -> dict:
             work.append({"worktree": cwd, "uncommitted": len(dirty.splitlines()),
                          "unpushed": int(ahead)})
     return {"task": t["id"], "title": t["title"], "closing": list(dry),
+            "terminals": shells["close"] + going_too, "terminals_kept": shells["keep"],
             "refused": [list(x) for x in getattr(dry, "refused", [])],
             "questions": questions, "work": work,
+            "removed": [{"worktree": w, "branch": branch} for w, branch in going.items()],
             "prs": [{k: p[k] for k in ("url", "number", "title")}
                     for p in t["prs"] if p["state"] == "open"]}
 
 
 def close(b, tid: str, *, me: str) -> dict:
-    """Close a task: its agents' panes and its open questions. Nothing on GitHub changes."""
+    """Close a task: its terminals, its agents' panes and its open questions.
+
+    The terminals go first, because one with something running keeps its worktree. Nothing on
+    GitHub changes.
+    """
+    from . import terminals
     require_choice(b.db, me, "close a task")
     db, t = b.db, resolve(b.db, tid)
     seen = b.tree_of(me)
@@ -781,8 +796,12 @@ def close(b, tid: str, *, me: str) -> dict:
         "SELECT asker FROM questions WHERE task_id=? AND state='open'", (t["id"],))}
     if outside(members(db).get(t["id"], []), seen) or (seen is not None and asked - seen):
         raise ValueError(OTHER_TREE)
+    shells = terminals.closing(b.h, db, Path(b._primary_checkout()), t["id"])
+    for x in shells["close"]:
+        b.h.close_pane(x["pane"])
     live = [m["name"] for m in members(db).get(t["id"], []) if not m["closed"]]
-    closed = b.cleanup(live, force=True, me=me) if live else []
+    closed = b.cleanup(live, force=True, me=me,
+                       keep=[x["pane"] for x in shells["keep"]]) if live else []
     still = [m["name"] for m in members(db).get(t["id"], []) if not m["closed"]]
     if still:
         why = dict(getattr(closed, "refused", []))
@@ -792,9 +811,10 @@ def close(b, tid: str, *, me: str) -> dict:
     b.drop_task_questions(t, by=me)
     db.execute("UPDATE tasks SET closed_at=?, closed_by=? WHERE id=?",
                (store.now(), me, t["id"]))
+    ran = [{k: x[k] for k in ("name", "running")} for x in shells["close"]]
     store.log_event(db, kind="task_closed", agent=_by(me), task_id=t["id"],
-                    closed=list(closed))
-    return {"task": t["id"], "title": t["title"], "closed": list(closed)}
+                    closed=list(closed), terminals=ran)
+    return {"task": t["id"], "title": t["title"], "closed": list(closed), "terminals": ran}
 
 
 # ---------------------------------------------------------------------------

@@ -25,6 +25,14 @@ export const entryText = (x: Entry) =>
 
 export const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max).trimEnd()}...` : text);
 
+/** `at` is any time the agent was alive: names are used again. */
+export const agentHref = (repo: string, name: string, at?: number | null, show?: "terminal") =>
+  `#/agent?repo=${enc(repo)}&name=${enc(name)}${at ? `&at=${at}` : ""}${show ? `&show=${show}` : ""}`;
+
+export function AgentLink({ repo, name, at }: { repo: string; name: string; at?: number | null }) {
+  return <a href={agentHref(repo, name, at)} className="mono">{name}</a>;
+}
+
 export function TaskLink({ repo, task }: { repo: string; task: { id: string; title: string | null } }) {
   return <a href={taskHref(repo, task.id)} className="strong">{taskName(task)}</a>;
 }
