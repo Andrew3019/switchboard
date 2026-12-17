@@ -92,21 +92,21 @@ class TopStampTest(Fixture, unittest.TestCase):
         self.assertFalse(self.b.is_top("loner"))
 
 
-class OnlyAHumanRunsNewTest(Fixture, unittest.TestCase):
-    """`sb new` is refused for agents, whether or not this store has a row for them."""
+class AnAgentNeedsAPersonsWordsTest(Fixture, unittest.TestCase):
+    """Without a person's words `sb new` is refused for agents, with a row here or not."""
 
-    def _new(self, env: dict) -> tuple[int, str]:
+    def _new(self, env: dict, *more: str) -> tuple[int, str]:
         import contextlib, io, os  # noqa: E401
         from unittest import mock
         from switchboard import cli
         out = io.StringIO()
         with mock.patch.dict(os.environ, env, clear=True), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
-            code = cli._dispatch(cli.build_parser().parse_args(["new", "fix it"]),
+            code = cli._dispatch(cli.build_parser().parse_args(["new", "fix it", *more]),
                                  self.b, self.db, self.h)
         return code, out.getvalue()
 
-    def test_an_agent_is_refused_and_told_to_delegate(self):
+    def test_an_agent_is_refused_and_told_what_to_do_instead(self):
         self._top("top-a")
         store.create_agent(self.db, name="w1", role="worker", parent="top-a",
                            workspace="top-a", branch="top-a", pane_id="w1:p9")
@@ -114,8 +114,8 @@ class OnlyAHumanRunsNewTest(Fixture, unittest.TestCase):
             with self.subTest(env=env):
                 code, out = self._new(env)
                 self.assertEqual(code, 1)
-                self.assertIn("for a person", out)
-                self.assertIn("sb delegate", out)
+                for instead in ("--asked", "sb ask human", "sb delegate"):
+                    self.assertIn(instead, out)
         self.assertEqual(self.h.started, [])
 
 

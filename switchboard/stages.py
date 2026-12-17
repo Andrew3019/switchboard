@@ -168,7 +168,10 @@ class History:
                     **row, "text": "Task closed" if kind == "task_closed" else "Task reopened"})
                 continue
             if kind == YOU_ASKED:
-                self._add(self._where(e["task_id"]), None, {**row, "kind": "asked", "text": p["text"]})
+                line = {**row, "text": f"{p['by']} started this task because you told it: "
+                                       f"\"{' '.join(p['text'].split())}\""} if p.get("by") \
+                    else {**row, "kind": "asked", "text": p["text"]}
+                self._add(self._where(e["task_id"]), None, line)
                 continue
             if kind == STARTED:
                 life = (p["name"], p["spawn"])

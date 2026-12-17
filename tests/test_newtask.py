@@ -12,7 +12,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from switchboard import newtask, store, web  # noqa: E402
+from switchboard import newtask, stages, store, tasks, web  # noqa: E402
 from switchboard.broker import Broker  # noqa: E402
 
 from test_broker import FakeHerdrAPI  # noqa: E402
@@ -70,6 +70,25 @@ class NewTaskTest(unittest.TestCase):
         brief = self.repo / ".switchboard" / "briefs" / agent["name"] / "brief.md"
         self.assertEqual(brief.read_bytes(), TEXT.encode())
         self.assertIn(str(brief), self.h.prompts[0][1])
+
+    def test_a_task_an_agent_starts_is_separate_and_shows_the_words_it_was_told(self):
+        mine = tasks.create(self.db, title="Export", by="human")
+        store.create_agent(self.db, name="worker-a", role="worker", task_id=mine)
+        with mock.patch("switchboard.dispatcher.decide") as decide:
+            self.request().start("Fix the footer links", by="worker-a", title="Broken footer",
+                                 said="yes,\nstart a new task for the footer")
+        decide.assert_not_called()
+        [agent] = [a for a in self.agents() if a["name"] != "worker-a"]
+        self.assertIsNone(agent["parent"])
+        self.assertNotEqual(agent["task_id"], mine)
+        self.assertEqual(tasks.resolve(self.db, agent["task_id"])["title"], "Broken footer")
+        brief = self.repo / ".switchboard" / "briefs" / agent["name"] / "brief.md"
+        self.assertIn("Fix the footer links", brief.read_text())
+        self.assertIn("start a new task for the footer", brief.read_text())
+        self.assertIn("not to worker-a", self.h.prompts[0][1])
+        said = [x["text"] for x in stages.History(self.db).timeline(agent["task_id"])]
+        self.assertIn('worker-a started this task because you told it: '
+                      '"yes, start a new task for the footer"', said)
 
     def test_a_request_starts_its_work_once_whoever_repeats_it(self):
         """Pressing again, trying again after a failure, and a run that died after the agent

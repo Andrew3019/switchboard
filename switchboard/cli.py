@@ -158,11 +158,18 @@ def build_parser() -> argparse.ArgumentParser:
                         help="the pull request the stage is for (repeatable). sb picks the one "
                              "for the branch you are on")
 
-    nw = cmd("new", help="start or continue work from your own words (for a person)",
-             description="Reads your text once, then starts a new task or continues the one it "
-                         "belongs to. With no text it starts an empty agent.")
+    nw = cmd("new", help="start or continue work from a person's own words",
+             description="For a person: reads your text once, then starts a new task or "
+                         "continues the one it belongs to. With no text it starts an empty "
+                         "agent. For an agent: starts a separate task when a person told you "
+                         "to, and needs --asked.")
     nw.add_argument("text", nargs="?", help="what you want done, in your own words")
     nw.add_argument("--file", metavar="PATH", help="read the text from a file")
+    nw.add_argument("--asked", metavar="WORDS",
+                    help="for an agent: the exact words in which the person told you to start "
+                         "this task. They go on its timeline")
+    nw.add_argument("--title", metavar="TITLE",
+                    help="for an agent, with --asked: the new task's title")
     nw.add_argument("--request", metavar="ID", help="an earlier request, to see or act on")
     nw.add_argument("--go-on", action="store_true",
                     help="with --request: do what is still missing, starting nothing twice")
@@ -845,6 +852,9 @@ def _validate(args) -> None:
         if sum(acts) > 1 or (any(acts) and (args.text or args.file or not args.request)):
             raise validate.Invalid("--go-on, --worker, --to and --undo each go alone, with "
                                    "--request")
+        if args.title is not None:
+            args.title = validate.line(args.title, "--title")
+        args.asked = validate.text(args.asked, "--asked") if (args.asked or "").strip() else None
 
     elif cmd == "delegate":
         # `--assignment` IS the positional, so exactly one of them may be there. Refused
@@ -2173,12 +2183,22 @@ def _no_reply(m) -> bool:
 
 
 def _new(args, b: Broker, me: str) -> int:
-    if (who := _agent_caller(me)) is not None:
-        print(f"sb: `sb new` is for a person; {who}.\n"
-              f"    An agent that needs another agent delegates one:\n"
+    who = _agent_caller(me)
+    retry = args.go_on and who and newtask.started_by(b.db, args.request) == me
+    if who and not args.asked and not retry:
+        print(f"sb: nothing was started; {who}, and an agent starts a task only when a person "
+              f"tells it to.\n"
+              f"    If they did, pass the words they used:\n"
+              f"      sb new \"<the job>\" --title \"<title>\" --asked \"<their exact words>\"\n"
+              f"    If they did not, suggest the task with `sb ask human`.\n"
+              f"    For help with your own task:\n"
               f"      sb delegate \"<task>\" --role worker --name \"<topic>\" "
               f"--about \"<the job>\"", file=sys.stderr)
         return 1
+    if (args.asked or args.title) and not who:
+        raise ValueError("--asked and --title are for an agent. Type what you want instead")
+    if args.asked and (args.request or args.worker or args.to):
+        raise ValueError("--asked starts a new task, so it goes with the job and nothing else")
     text = args.text
     if args.file is not None:
         try:
@@ -2187,6 +2207,8 @@ def _new(args, b: Broker, me: str) -> int:
             raise ValueError(f"--file {args.file}: {e}") from None
     if text and text.strip():
         validate.text(text, "the text")
+    elif args.asked:
+        raise ValueError("say what the job is: sb new \"<the job>\" --asked \"<their words>\"")
     request = newtask.Request(b, args.request or newtask.new_id())
     if args.undo is not None:
         request.undo(args.undo - 1)
@@ -2197,11 +2219,13 @@ def _new(args, b: Broker, me: str) -> int:
             raise ValueError(f"no such request: {args.request}")
     else:
         request.start(text or "", before=args.before, hint=args.hint, origin=args.origin,
-                      only=args.only, answered=args.answered)
+                      only=args.only, answered=args.answered, by=args.asked and (
+                          me if me != HUMAN else "an agent"),
+                      said=args.asked, title=args.title)
     x = request.readout()
     if x is None:
         raise ValueError("nothing was started: the request came too late")
-    _emit(args, newtask.say(x), x)
+    _emit(args, newtask.say(x, person=who is None), x)
     return 1 if x["state"] == "failed" or any(
         j["state"] in ("failed", "unfinished", "undelivered") for j in x["jobs"]) else 0
 

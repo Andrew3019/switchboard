@@ -46,8 +46,8 @@ task, or sends my text to the agent already on that work and brings it back if i
 closed. If that agent cannot come back, or I ask for another one, a new agent joins the same
 task. The agent gets my exact words. If the text is unclear I get a question, and nothing
 starts until I answer it. With no text, an empty agent starts and waits for my first
-message. Each job has its own Undo for 10 minutes. `sb start` starts nothing now and points
-to `sb new`. — confirmed 2026-08-09, replaced by the New task box and `sb new` 2026-12-17
+message. I can also tell any agent to start a new task for me. Each job has its own Undo for
+10 minutes. `sb start` starts nothing now and points to `sb new`. — confirmed 2026-08-09, replaced by the New task box and `sb new` 2026-12-17
 
 **A dispatcher opened with `sb start` keeps working until I close it.** It sits in a bare
 space over the repo's main checkout, bare meaning no worktree of its own. Where this file
@@ -97,13 +97,16 @@ mechanism. The two halves are separate and both true — top-ness was stamped by
 and nothing gives it now, and the role that goes with it is only asked for. — confirmed
 2026-08-14, the role list and the end of new tops 2026-12-17
 
-**Only a human may run `sb new`; agents are refused.** The refusal is on that one command,
-and an agent that needs another agent uses `sb delegate`. Asking for the dispatcher role
-there is a different act and is not refused, per the entry above. The refusal is hardcoded
-and there is no capability string standing for it, so no grant can reach it — see Explicitly
-rejected. — confirmed 2026-08-11 for `sb start`, narrowed to what the refusal actually covers
-2026-08-14, the non-grantability said out loud 2026-08-23, carried over to `sb new`
-2026-12-17
+**An agent starts a task only when Andrew tells it to.** His word in its chat or in an answer
+is enough, and it then runs `sb new "<the job>" --asked "<his exact words>"`. The result is the
+same as from the New task box: a separate task with an agent of its own, which answers to him
+and not to the agent that started it. The new task's timeline shows his words and which agent
+started it. Without his words the command is refused, and the agent may suggest the task with
+`sb ask human`. `sb` cannot check that he really said it, so this is a rule agents are told,
+with a record he can see. An agent that needs help with its own task uses `sb delegate`. Asking
+for the dispatcher role there is a different act and is not refused, per the entry above. No
+capability string stands for any of this — see Explicitly rejected. — confirmed 2026-12-17, in
+place of the 2026-08-11 rule that only a human may start one
 
 **A fork that fails refuses the spawn and tells the parent.** It never falls back to
 Andrew's own checkout. If I started the agent myself, the New task line or `sb new` tells me.
@@ -1056,9 +1059,10 @@ lifetime: `cleanup` ends the lifetime and `restore` starts a fresh one from the 
 seed. That bound is what makes a grant cheap to give and impossible to forget about. —
 confirmed 2026-08-23
 
-**A grantable `start` or `new`.** `sb new` is a hardcoded, fail-closed, human-only gate, as
-`sb start` was, and neither is a capability string at all. A repo naming `start` in a role
-template does not reopen it. — confirmed 2026-08-23, carried over to `sb new` 2026-12-17
+**A grantable `start` or `new`.** Starting a task takes Andrew's word each time, and neither
+`start` nor `new` is a capability string at all. A repo naming `start` in a role template
+changes nothing. — confirmed 2026-08-23, worded for agents that start a task on his word
+2026-12-17
 
 **A capability for topology.** Promote is self-service and there is no topology capability
 string: re-homing your own children onto your own parent takes a right over nobody, and the

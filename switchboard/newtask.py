@@ -214,7 +214,8 @@ def describe(db: sqlite3.Connection, rid: str, here: str) -> Optional[dict]:
         return None
     d, q = now["decided"] or {"jobs": [], "not_work": ""}, now["question"]
     asking = q is not None and q["state"] == store.Q_OPEN
-    out = {"id": rid, "at": now["asked"]["at"], "text": now["asked"]["text"], "state": "done",
+    out = {"id": rid, "at": now["asked"]["at"], "text": now["asked"].get("said")
+           or now["asked"]["text"], "state": "done",
            "note": None, "can": [], "jobs": [],
            "question": {"id": q["id"], "body": q["body"]} if asking else None}
     if asking:
@@ -252,15 +253,20 @@ def recent(db: sqlite3.Connection, here: str) -> list[dict]:
     return sorted((x for x in out if x), key=lambda x: (x["at"], x["id"]), reverse=True)
 
 
-def say(x: dict) -> str:
-    """A readout as the terminal prints it."""
+def started_by(db: sqlite3.Connection, rid: str) -> Optional[str]:
+    """The agent that made this request, or None when a person did or there is none."""
+    return (read(db, check_id(rid))["asked"] or {}).get("by")
+
+
+def say(x: dict, *, person: bool = True) -> str:
+    """A readout as the terminal prints it. Only a `person` is offered Undo."""
     lines = [x["note"]] if x["note"] else []
     for j in x["jobs"]:
         name = j["task"] and (j["task"]["title"] or f"Untitled task {j['task']['id']}")
         lines.append(f"{j['lead']}{name or ''}{j['tail']}"
                      + (f". {j['detail']}" if j["detail"] else "")
                      + "".join(f"\n  Still on GitHub: {url}" for url in j["links"]))
-        if "undo" in j["can"] and store.now() < j["undo_until"]:
+        if person and "undo" in j["can"] and store.now() < j["undo_until"]:
             lines.append(f"  Undo: sb new --request {x['id']} --undo {j['n'] + 1}")
         if "send" in j["can"]:
             lines.append(f"  Send again: sb new --request {x['id']} --go-on")
@@ -311,13 +317,18 @@ class Request:
 
     def start(self, text: str, *, before: Optional[float] = None, hint: Optional[str] = None,
               origin: Optional[str] = None, only: Iterable[str] = (),
-              answered: Iterable[list[str]] = ()) -> bool:
-        """Save the text and act on it. False when this id was already taken, or too late."""
+              answered: Iterable[list[str]] = (), by: Optional[str] = None,
+              said: Optional[str] = None, title: Optional[str] = None) -> bool:
+        """Save the text and act on it. False when this id was already taken, or too late.
+
+        `by` is the agent that wrote the text because a person told it to start a task, and
+        `said` is what the person told it. That always starts a new task.
+        """
         with store.mutation(self.db):
             if read(self.db, self.id)["asked"] or (before and time.time() > before):
                 return False
             self.log(ASKED, commit=False, text=text, hint=hint, origin=origin, only=list(only),
-                     answered=list(answered))
+                     answered=list(answered), by=by, said=said, title=title)
             self.log(RUN, commit=False, pid=os.getpid())
         self._run()
         return True
@@ -398,6 +409,9 @@ class Request:
         asked = now["asked"]
         if not asked["text"].strip():
             return self.log(DECIDED, jobs=[self._job("", blank=True)], not_work="", question=None)
+        if asked.get("by"):
+            title = dispatcher.flat(asked["title"] or asked["text"], dispatcher.TITLE_MAX)
+            return self.log(DECIDED, jobs=[self._job(title)], not_work="", question=None)
         got = dispatcher.decide(
             self.db, self.b.repo, asked["text"], here=self.here,
             others={} if asked["origin"] else self.others, running=self._alive(),
@@ -452,6 +466,9 @@ class Request:
 
     def _act(self, n: int, job: dict, now: dict) -> None:
         seen, text = now["jobs"][n], now["asked"]["text"]
+        if by := now["asked"].get("by"):
+            text = (f"What the person told {by}:\n\n{now['asked']['said']}\n\n"
+                    f"The job, as {by} wrote it:\n\n{text}")
         try:
             if seen["state"] == "undelivered" or seen["half"]:
                 self._send_again(n, job, seen, text)
@@ -487,8 +504,11 @@ class Request:
         return path
 
     def _words(self, key: str, job: dict, path: Path) -> str:
-        said = [self.b._say(f"request.{key}", path=path)]
-        if answered := read(self.db, self.id)["answered"]:
+        now = read(self.db, self.id)
+        by = now["asked"].get("by")
+        said = [self.b._say("request.brief_by_agent", agent=by, path=path)
+                if by and key == "brief" else self.b._say(f"request.{key}", path=path)]
+        if answered := now["answered"]:
             told = "\n\n".join(f"Asked: {q}\n\nThey answered:\n{a}" for q, a in answered)
             said.append(self.b._say("request.answered", path=self._save(
                 path.parent.name, f"{path.stem}-answers.md", told)))
@@ -513,12 +533,14 @@ class Request:
             if after:
                 line += " " + self._pick_up(task, after)
         arrived: Optional[bool] = True
+        asked = read(self.db, self.id)["asked"]
+        typed = {"text": asked["said"], "by": asked["by"]} if asked.get("by") else {"text": text}
         try:
             self.b.delegate(
                 line, role=job["role"] or WORKER, name=name, model=job["model"] or None, me=HUMAN,
                 about=None if job["blank"] else job["title"], join_task=task,
                 emit_guidance=False, base=self._base(),
-                request=(self.key, n, None if job["blank"] else text))
+                request=(self.key, n, None if job["blank"] else typed))
             if self.b.delivery_note:
                 arrived = None
         except TaskUndelivered:
