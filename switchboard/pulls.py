@@ -69,8 +69,9 @@ def known(db: sqlite3.Connection, url: str, past: stages.History, repo) -> dict:
     said = past.approvals.get(url.lower())
     message = said and store.get_message(db, said["message"])
     return {**out, **stages.shown(row), "timeline": past.pr_entries(url),
-            "linked_by": row["linked_by"], "to": receiver(past, row, tasks._checked_out(repo)),
-            "choices": [m["name"] for m in _open_mains(past, row)],
+            "linked_by": row["linked_by"],
+            "to": _asker(db, past, row) or receiver(past, row, tasks._checked_out(repo)),
+            "choices": list(_can(db, past, row)),
             "questions": [{k: q[k] for k in ("id", "asker", "body")}
                           for q in _landed(db, past, row["url"])],
             "approval": said and {**{k: said[k] for k in ("at", "head", "to")},
@@ -85,6 +86,26 @@ def _landed(db: sqlite3.Connection, past: stages.History, url: str) -> list[sqli
 
 def _open_mains(past: stages.History, row: sqlite3.Row) -> list[dict]:
     return tasks.open_mains(past.agents.get(row["task_id"], []))
+
+
+def _merge_questions(db: sqlite3.Connection, past: stages.History,
+                     row: sqlite3.Row) -> list[sqlite3.Row]:
+    """The open questions that ask whether to merge this pull request."""
+    return [q for q in _landed(db, past, row["url"]) if q["id"] in past.merges]
+
+
+def _asker(db: sqlite3.Connection, past: stages.History, row: sqlite3.Row) -> Optional[str]:
+    """The one agent of its task that asked to merge this pull request, if there is just one."""
+    by = {q["asker"] for q in _merge_questions(db, past, row)} & {
+        m["name"] for m in past.agents.get(row["task_id"], []) if not m["closed"]}
+    return by.pop() if len(by) == 1 else None
+
+
+def _can(db: sqlite3.Connection, past: stages.History, row: sqlite3.Row) -> dict[str, dict]:
+    """The agents an approval can go to: the task's main ones, and the one that asked."""
+    lead, asker = _open_mains(past, row), _asker(db, past, row)
+    return {m["name"]: m for m in past.agents.get(row["task_id"], [])
+            if m in lead or (m["name"] == asker and not m["closed"])}
 
 
 def receiver(past: stages.History, row: sqlite3.Row,
@@ -119,14 +140,16 @@ def _row(past: stages.History, url: str) -> sqlite3.Row:
     return row
 
 
-def _pick(past: stages.History, row: sqlite3.Row, checked_out: dict[Path, str],
+def _pick(db: sqlite3.Connection, past: stages.History, row: sqlite3.Row, checked_out: dict[Path, str],
           to: Optional[str], before: Optional[str] = None) -> dict:
-    """The main agent to tell: the one named, the one told `before`, or the receiver."""
-    can = {m["name"]: m for m in _open_mains(past, row)}
+    """The agent to tell: the one named, the one told `before`, the one that asked to merge it,
+    or the receiver."""
+    can = _can(db, past, row)
     if to is not None and to not in can:
         raise Refused(f"{to} is not an open main agent of that pull request's task, so nothing "
                       f"was sent" + (f". Pick one of: {', '.join(can)}" if can else ""))
-    name = to or (before if before in can else receiver(past, row, checked_out))
+    name = to or (before if before in can else None) or _asker(db, past, row) \
+        or receiver(past, row, checked_out)
     if name is not None:
         return can[name]
     raise Refused("nothing was sent: " + (
@@ -170,7 +193,9 @@ def approve(b, url: str, *, head: str, to: Optional[str] = None, answers: Sequen
             again: bool = False) -> dict:
     """Tell the pull request's agent to merge exactly `head`, if GitHub still has it newest.
 
-    `answers` are open questions of that agent's about this pull request that it also closes.
+    It answers a question that asks to merge this pull request, once every other one that
+    question links is approved or no longer open. `answers` are other open questions of that
+    agent's about this pull request that it also closes.
     """
     db = b.db
     row = _row(stages.History(db), url)
@@ -197,20 +222,27 @@ def approve(b, url: str, *, head: str, to: Optional[str] = None, answers: Sequen
         if again and not same:
             raise Refused(f"nothing was sent: there is no approval of {short(head)} to send "
                           f"again")
-        who = _pick(past, row, checked_out, to, before=said["to"] if same else None)
+        who = _pick(db, past, row, checked_out, to, before=said["to"] if same else None)
         questions = [q for q in _landed(db, past, row["url"])
                      if q["id"] in answers and q["asker"] == who["name"]]
         if len(questions) != len(set(answers)):
             raise Refused(f"nothing was sent: not every question you named is an open one that "
                           f"{who['name']} asked you about this pull request")
+        settled = [q for q in _merge_questions(db, past, row) if q not in questions and all(
+            u == row["url"].lower() or u in past.approvals or past.prs[u]["state"] != "open"
+            for u in past.merges[q["id"]])]
+        questions += [q for q in settled if q["asker"] == who["name"]]
         out = _Letters(b, row)
         if said and (said["to"], said["spawn"]) != (who["name"], who["spawn"]):
             out.withdraw(past, said)
         body = out.say("approved", head)
         if questions:
             body = f"answer to {' and '.join(b.asked(q) for q in questions)}: {body}"
-        for q in questions:
+        for q in {q["id"]: q for q in questions + settled}.values():
             b.record_answer(q, f"Merge approved, for commit {head}", by=HUMAN, commit=False)
+            if q["asker"] != who["name"]:
+                out.write(q["asker"], f"answer to {b.asked(q)}: " + b._say(
+                    "notify.approved_elsewhere", who=who["name"], short=short(head)))
         mid = out.write(who["name"], body)
         out.log(stages.APPROVED, head=head, to=who["name"], spawn=who["spawn"], message=mid,
                 again=again, answers=list(answers))
@@ -241,7 +273,7 @@ def ask_changes(b, url: str, text: str, *, to: Optional[str] = None) -> dict:
         if row["state"] != "open":
             raise Refused(f"nothing was sent: that pull request is already {row['state']}")
         said = past.approvals.get(row["url"].lower())
-        who = _pick(past, row, checked_out, to, before=said["to"] if said else None)
+        who = _pick(db, past, row, checked_out, to, before=said["to"] if said else None)
         out = _Letters(b, row)
         body = f"Changes asked for on \"{row['title'] or row['url']}\" {row['url']}:\n\n{text}"
         if said and (said["to"], said["spawn"]) == (who["name"], who["spawn"]):

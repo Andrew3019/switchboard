@@ -24,7 +24,7 @@ class StageTest(unittest.TestCase):
         self.repo = Path(tmp.name).resolve()
         self.db = store.connect(path=self.repo / "state.db")
         self.addCleanup(self.db.close)
-        self.prs, self.comments, self.branch = {}, {}, "main"
+        self.prs, self.comments, self.branch, self.reflog = {}, {}, "main", ""
         for p in (mock.patch.object(tasks, "_gh", self.gh),
                   mock.patch.object(tasks, "_git", self.git),
                   mock.patch.object(store, "main_checkout", lambda repo: self.repo)):
@@ -34,6 +34,8 @@ class StageTest(unittest.TestCase):
     def git(self, cwd, *args):
         if args[0] == "branch":
             return self.branch + "\n"
+        if args[0] == "log":
+            return self.reflog
         return "" if args[0] == "show-ref" else None
 
     def gh(self, args, cwd, send=None):
@@ -51,10 +53,10 @@ class StageTest(unittest.TestCase):
             self.comments[n] = send["body"]
         return {"id": n, "body": self.comments[n]}, None
 
-    def agent(self, name, task=None, parent=None):
+    def agent(self, name, task=None, parent=None, branch=None):
         task = task or tasks.create(self.db, title=name, by="human")
         store.create_agent(self.db, name=name, role="worker", task_id=task, pane_id="p1",
-                           parent=parent, cwd=str(self.repo))
+                           parent=parent, cwd=str(self.repo), branch=branch)
         store.log_event(self.db, kind="delegate", agent=name, task_id=task, stages=True)
         tasks.joined(self.db, name)
         return task
@@ -70,21 +72,62 @@ class StageTest(unittest.TestCase):
         self.assertEqual(pr_comment.push(self.db, landing.prs, self.repo), [])
         return landing
 
-    def test_only_a_main_agent_or_one_with_an_open_pull_request_must_name_a_stage(self):
-        tid = self.agent("lead")
-        self.agent("helper", task=tid, parent="lead")
+    def test_only_the_agent_its_branch_was_made_for_must_name_a_stage(self):
+        tid = self.agent("lead", branch="lead")
+        self.agent("reviewer", task=tid, parent="lead", branch="lead")
+        self.agent("helper", task=tid, parent="lead", branch="helper")
 
-        def must(me, what="report"):
-            return stages.plan(self.db, me, stage=None, cwd=self.repo, must=what)
+        def must(me):
+            return stages.plan(self.db, me, stage=None, cwd=self.repo, must=True)
 
-        for what in ("report", "spawn"):
+        for me in ("lead", "helper"):
             with self.assertRaisesRegex(stages.Refused, "Merge ready"):
-                must("lead", what)
-        must("helper")
-        self.link(1, "one", me="helper")
-        must("helper", "spawn")
+                must(me)
+        must("reviewer")
+        self.assertEqual(stages.hand_over(self.db, "lead", ["helper", "reviewer"]), "reviewer")
         with self.assertRaises(stages.Refused):
-            must("helper")
+            must("reviewer")
+
+    def test_a_branch_keeps_its_stage_when_its_pull_request_opens(self):
+        tid = self.agent("lead", branch="lead")
+        self.branch = "helper"
+        self.agent("helper", task=tid, parent="lead", branch="helper")
+        self.agent("reviewer", task=tid, parent="helper", branch="helper")
+
+        def now():
+            return {x["stage"]: x["n"] for x in stages.History(self.db).stage(tid)["counts"]}
+
+        for me, stage in (("helper", "Building"), ("reviewer", "In review"),
+                          ("helper", "Building"), ("reviewer", "In review")):
+            self.update("news", stage, me=me)
+            self.assertEqual(now(), {stage: 1, "Clarifying": 1})
+        url = self.link(1, "helper", me="helper")
+        self.assertEqual(now(), {"In review": 1, "Clarifying": 1})
+        row = self.db.execute("SELECT * FROM task_prs WHERE url=?", (url,)).fetchone()
+        self.assertEqual(row["stage_assumed"], 0)
+        self.assertEqual(self.update("passed", "Merge ready", me="reviewer").prs, [url])
+        self.assertEqual(now(), {"Merge ready": 1, "Clarifying": 1})
+
+    def test_naming_the_same_stage_again_keeps_its_age(self):
+        tid = self.agent("lead")
+        self.branch = "one"
+        for opened in (False, True):
+            if opened:
+                self.link(1, "one")
+            with mock.patch.object(store, "now", lambda: 2 ** 31 + opened):
+                self.update("news", "Building")
+            self.assertEqual(stages.History(self.db).stage(tid)["at"], 2 ** 31)
+
+    def test_a_renamed_branch_is_the_same_branch(self):
+        tid = self.agent("lead")
+        self.branch = "old"
+        self.update("news", "In review")
+        self.branch, self.reflog = "new", "Branch: renamed refs/heads/old to refs/heads/new"
+        self.update("renamed it")
+        self.assertEqual(stages.History(self.db).stage(tid)["stage"], "In review")
+        url = self.link(1, "new")
+        self.assertEqual(self.update("passed", "Merge ready").prs, [url])
+        self.assertEqual(stages.say(stages.History(self.db).stage(tid)), "Merge ready")
 
     def test_a_task_shows_whichever_open_work_is_furthest_behind(self):
         tid = self.agent("lead")
@@ -159,15 +202,6 @@ class StageTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, r"- \[x\] Try it"):
             pr_comment.write(self.db, url, BODY, me="lead", cwd=self.repo)
 
-    def test_a_helper_cannot_set_the_stage_of_another_agents_pull_request(self):
-        tid = self.agent("lead")
-        self.agent("helper", task=tid, parent="lead")
-        url = self.link(1, "one")
-        with self.assertRaisesRegex(ValueError, "only the agent that linked"):
-            tasks.link(self.db, url, me="helper", cwd=self.repo, stage="Merge ready")
-        tasks.link(self.db, url, me="lead", cwd=self.repo, stage="Merge ready")
-        self.assertIn("Merge ready", [x["stage"] for x in stages.History(self.db).pr_timeline(url)])
-
     def test_a_pull_request_merged_before_it_was_linked_is_left_alone(self):
         self.agent("lead")
         old = self.link(1, "old", state="MERGED", mergedAt="2020-01-02T00:00:00Z")
@@ -179,10 +213,10 @@ class StageTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "already merged"):
             tasks.link(self.db, old, me="lead", cwd=self.repo, stage="Merge ready")
 
-    def test_a_pull_request_takes_over_its_agents_stage_unless_that_is_done(self):
+    def test_a_pull_request_has_its_branchs_stage_unless_that_is_done(self):
         for n, own, begins in ((1, "In review", ("In review", 0)), (2, "Done", ("Building", 1))):
             with self.subTest(own=own):
-                tid = self.agent(f"lead{n}")
+                tid, self.branch = self.agent(f"lead{n}"), f"b{n}"
                 self.update("where I am", own, me=f"lead{n}")
                 url = self.link(n, f"b{n}", me=f"lead{n}")
                 row = self.db.execute("SELECT * FROM task_prs WHERE url=?", (url,)).fetchone()

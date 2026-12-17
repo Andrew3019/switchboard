@@ -751,14 +751,19 @@ confirmed 2026-12-16
 - **Merge ready.** The review passed, and only Andrew's checks and his yes are left.
 - **Done.** Merged, or the report was delivered.
 
-A stage blocks nothing, and Merge ready is not permission to merge. A task's main agent, the
-one whose parent is not in the same task, must name the stage when it asks Andrew something,
-finishes, or starts a helper, and the command is refused without one. Any other agent that
-linked a pull request must name it too when it asks Andrew or finishes, for as long as that
-pull request is open. Between those, `sb update` adds a line to the timeline and can change
-the stage. A pull request merged on GitHub becomes Done by itself. Each pull request has its
-own stage, and the task shows the one furthest behind among its open pull requests and any
-work that has no pull request yet.
+A stage blocks nothing, and Merge ready is not permission to merge. A stage belongs to a
+branch in a task. Any agent working on that branch can set it, the latest one wins, and it can
+go back and forth. The agent the branch was made for must name the stage when it asks Andrew
+something, finishes, or starts a helper, and the command is refused without one. The stage
+given with a new helper is for the branch that helper works on. Between those, `sb update` adds
+a line to the timeline and can change the stage. A pull request shows its branch's stage:
+opening one changes nothing, and merging it on GitHub sets Done. The task shows the part
+furthest behind, among its open pull requests and its branches that have none.
+
+A question asked at Merge ready that links pull requests is about those pull requests.
+Approving the merge also answers the question, once nothing else in it waits for approval. —
+confirmed 2026-12-17, in place of the stage belonging to the main agent until a pull request
+took it over
 
 The timeline is the dated record of what happened. A task's timeline holds updates, stage
 changes, questions to Andrew with his answers, finish reports, and events `sb` sees itself,

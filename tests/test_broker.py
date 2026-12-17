@@ -2026,9 +2026,11 @@ class BrokerTest(unittest.TestCase):
         self.db.execute("INSERT INTO task_prs (url, task_id, number, linked_by, linked_at, state, "
                         "ours) VALUES (?,?,1,'kid',?,'open',1)", (url, tid, store.now()))
         self.db.commit()
-        self.b.ask(HUMAN, "merge it?", parts=HUMAN_PARTS, me="kid", stage="Merge ready", prs=[url])
+        self.b.ask(HUMAN, "merge it?", me="kid", stage="Merge ready",
+                   parts={**HUMAN_PARTS, "links": [{"title": None, "target": url, "kind": "url"}]})
         [e] = self.db.execute("SELECT payload FROM events WHERE kind='question_asked'")
-        self.assertEqual(json.loads(e["payload"])["prs"], [url])
+        said = json.loads(e["payload"])
+        self.assertEqual((said["prs"], said["merge"]), ([url], True))
 
     def test_the_question_in_a_delivered_answer_is_one_clipped_line(self):
         """The body may travel inline in a herdr prompt, which refuses newlines."""
@@ -2214,7 +2216,7 @@ class BrokerTest(unittest.TestCase):
                 cmd="delegate", task="do the thing", role="worker", as_prompt=None,
                 with_=[], name="levels", workspace=None, isolation="shared", model=None,
                 handoff=None, about=None, join_task=None, json=False, full=full,
-                stage=None, prs=[])
+                stage=None)
             buf = io.StringIO()
             with mock.patch.object(self.b, "whoami", return_value="orch"), \
                     mock.patch.object(self.b, "delegate", side_effect=fake_delegate), \

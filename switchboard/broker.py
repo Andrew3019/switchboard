@@ -5200,7 +5200,8 @@ class Broker:
         model: Optional[str] = None, as_prompt: Optional[str] = None,
         with_: Sequence[str] = (), workspace: Optional[str] = None,
         path: Optional[Path] = None, task: Optional[str] = None,
-        untitled: bool = False, direct: bool = False, _report_bindings: bool = False,
+        untitled: bool = False, owns_task: bool = False, direct: bool = False,
+        _report_bindings: bool = False,
     ) -> dict:
         """Render the real spawn instruction assembly without creating an agent.
 
@@ -5267,6 +5268,13 @@ class Broker:
             "condition": "the agent's task has no title", "ownership": untitled_owner,
             "included": untitled,
             "text": self._say("spawn.untitled_task") if untitled else "",
+        })
+        owner_source, owner_owner = self._configured_prompt_source("spawn.task_title")
+        segments.append({
+            "kind": "task-title", "source": owner_source,
+            "condition": "the agent owns its task", "ownership": owner_owner,
+            "included": owns_task,
+            "text": self._say("spawn.task_title") if owns_task else "",
         })
         skills, menu = self._operator_menu() if role == MAIN else ([], "")
         segments.append({
@@ -5560,15 +5568,16 @@ class Broker:
         is_top: bool = False,           # `sb start` only — see `_top`
         about: Optional[str] = None,    # `--about`: the job in one line, for `sb web`
         join_task: Optional[str] = None,    # `--task`: the task to join, else a new one
-        stage: Optional[str] = None,        # `--stage`: where the CALLER's work is now
-        prs: Sequence[str] = (),            # `--pr`: which pull requests that stage is for
-        needs_stage: bool = False,          # refuse a main agent that gave none
+        stage: Optional[str] = None,        # `--stage`: for the branch the helper works on
+        needs_stage: bool = False,          # refuse an agent with its own branch that gave none
         base: Optional[str] = None,         # what its worktree forks from, else the caller's branch
         request: Optional[tuple] = None,    # `sb new`: (request id, job number, the person's text)
     ) -> str:
         me = me or self.whoami()
         self.require_capability(me, CAP_SPAWN)
-        self.landing = self._plan_stage(me, stage, prs, "spawn" if needs_stage else None)
+        self._plan_stage(me, stage, must=needs_stage)
+        self.landing = stages.Landing()
+        stage = stage and stages.parse(stage)
         # THE MEMORY GATE, before anything is created — a refusal here leaves no pane, no
         # worktree and no row behind (`capacity`). A top is a human's `sb start`; not gated.
         if not is_top:
@@ -5744,6 +5753,7 @@ class Broker:
             role=role, name=name, parent=me, model=model, as_prompt=as_prompt,
             with_=with_, workspace=ws, path=where, task=task,
             untitled=not (is_top or (in_task["title"] if in_task else about)),
+            owns_task=not is_top and not (in_task and tasks.of_agent(self.db, me)),
             direct=request is not None,
             _report_bindings=True)
         prompts = labelled_segments(manifest["segments"])
@@ -5960,7 +5970,7 @@ class Broker:
                     f"it did or did not: a second agent on the same work costs as much as "
                     f"none"
                 )
-                self._save_spawn_stage(me, name)
+                self._save_spawn_stage(me, name, stage, where)
                 return name
             # Nothing to show for it: not running, nothing reported. A started agent with
             # no task is not a success, so it is not recorded as one.
@@ -5973,22 +5983,26 @@ class Broker:
                             role=role, pane_id=agent.pane_id or pane, error=str(e))
             raise TaskUndelivered(name, e) from None
         self._capture_session_id(name, cwd=str(where), task=task, since=sent)
-        self._save_spawn_stage(me, name)
+        self._save_spawn_stage(me, name, stage, where)
         return name
 
     # -- stages ------------------------------------------------------------
 
-    def _plan_stage(self, me: str, stage: Optional[str], prs: Sequence[str],
-                    must: Optional[str]) -> stages.Landing:
+    def _plan_stage(self, me: str, stage: Optional[str], *, must: bool = True,
+                    links: Sequence[str] = (), tid: Optional[str] = None) -> stages.Landing:
         """What this command's `--stage` will set. Refuses before anything is written."""
-        return stages.plan(self.db, me, stage=stage, prs=prs, cwd=self.repo, must=must)
+        return stages.plan(self.db, me, stage=stage, cwd=self.repo, must=must, links=links,
+                           tid=tid)
 
-    def _save_spawn_stage(self, me: str, child: str) -> None:
-        """Save the stage named with a spawn, once the child has started."""
+    def _save_spawn_stage(self, me: str, child: str, stage: Optional[str], where) -> None:
+        """Save the stage named with a spawn on the child's branch, once it has started."""
+        if not stage:
+            return
+        self.landing = stages.plan(self.db, child, stage=stage, cwd=where)
         if self.landing.stage:
             with store.mutation(self.db):
                 store.log_event(self.db, kind=stages.SPAWNED, agent=me, commit=False,
-                                task_id=tasks.of_agent(self.db, me), spawned=child,
+                                task_id=tasks.of_agent(self.db, child), spawned=child,
                                 **stages.save(self.db, self.landing))
             self._post_comments(self.landing.prs)
 
@@ -5997,10 +6011,10 @@ class Broker:
         self.landing.notes += pr_comment.push(self.db, urls, self.repo)
 
     def update(self, text: str, *, more: Optional[str] = None, stage: Optional[str] = None,
-               prs: Sequence[str] = (), me: Optional[str] = None) -> stages.Landing:
+               me: Optional[str] = None) -> stages.Landing:
         """`sb update`: one entry on the timeline. Nobody is told and nothing waits."""
         self.landing = stages.update(self.db, me or self.whoami(), text, more=more,
-                                     stage=stage, prs=prs, cwd=self.repo)
+                                     stage=stage, cwd=self.repo)
         self._post_comments(self.landing.prs)
         return self.landing
 
@@ -6865,8 +6879,7 @@ class Broker:
         return False
 
     def done(self, summary: str, *, me: Optional[str] = None,
-             preserve_children: bool = False, stage: Optional[str] = None,
-             prs: Sequence[str] = ()) -> list[str]:
+             preserve_children: bool = False, stage: Optional[str] = None) -> list[str]:
         """Report finished. The summary goes to the parent, if there is one.
 
         A ROOT agent has no parent and the human has no mailbox, so its summary is not
@@ -7002,7 +7015,7 @@ class Broker:
         if me == HUMAN:
             raise ValueError("`sb done` is for agents")
         a = store.get_agent(self.db, me)
-        self.landing = self._plan_stage(me, stage, prs, "report")
+        self.landing = self._plan_stage(me, stage)
         self.promoted = []
         repeat = self._reported_done_and_stayed_there(me)
         # THE RESTORE REPLAY (#148), and it is a SECOND question, not a widening of the
@@ -7030,6 +7043,10 @@ class Broker:
             # message telling the agents it moved.
             with store.mutation(self.db):
                 self.promoted = self._promote(me, parent)
+                heir = stages.ready(self.db) and stages.hand_over(self.db, me, self.promoted)
+                if heir and self.landing.stage == stages.DONE:
+                    self.landing = stages.Landing(notes=[
+                        f"{heir} still works on this branch, so its stage did not change"])
                 told = self._promote_signals(
                     me, parent, self.promoted,
                     rides_on_done=bool(parent) and not repeat and not replay)
@@ -7146,8 +7163,6 @@ class Broker:
         store.promote_children(self.db, promoter=me, new_parent=parent, commit=False)
         store.log_event(self.db, kind="promote", agent=me, children=",".join(moved),
                         to=parent or "", commit=False)
-        if stages.ready(self.db):
-            stages.stepped_out(self.db, me, moved)
         return moved
 
     def _promote_signals(self, me: str, parent: Optional[str], moved: Sequence[str], *,
@@ -7276,7 +7291,7 @@ class Broker:
         return live or self._holdback_open(parent)
 
     def self_close(self, summary: Optional[str] = None, *, me: Optional[str] = None,
-                   stage: Optional[str] = None, prs: Sequence[str] = ()) -> dict:
+                   stage: Optional[str] = None) -> dict:
         """Close the caller's OWN pane, from any state. The one close an agent runs on itself.
 
         `sb cleanup` refuses `me` outright — "an agent cannot close its own pane" — because
@@ -7333,8 +7348,8 @@ class Broker:
         a = store.get_agent(self.db, me)
         if a is None:
             raise ValueError(f"no such agent: {me}")
-        self.landing = self._plan_stage(me, stage if summary is not None else None, prs,
-                                        "report" if summary is not None else None)
+        self.landing = self._plan_stage(me, stage if summary is not None else None,
+                                        must=summary is not None)
         live = self.live_descendants(me)
         if live:
             raise ValueError(
@@ -7450,7 +7465,7 @@ class Broker:
 
     def ask(self, target: str, body: str, *, parts: Optional[dict] = None,
             me: Optional[str] = None, task: Optional[str] = None,
-            stage: Optional[str] = None, prs: Sequence[str] = ()) -> dict:
+            stage: Optional[str] = None) -> dict:
         """Record a durable Question and return. -> `{"id", "asker", "target"}`.
 
         THE VERB THAT REPLACED `sb block`. The fault of block was never the stopping —
@@ -7511,12 +7526,16 @@ class Broker:
             # cap. Idempotent on the literal-`human` path (already reason-checked in the CLI).
             body = validate.reason(body, "question")
             validate.human_question(parts)
-        self.landing = self._plan_stage(me, stage, prs, "report" if who == HUMAN else None)
+        named = tasks.resolve(self.db, task)["id"] if task else None
+        self.landing = self._plan_stage(
+            me, stage, must=who == HUMAN, tid=named if tasks.chooses(self.db, me) else None,
+            links=[x["target"] for x in (parts or {}).get("links") or []]
+            if who == HUMAN else ())
         if tasks.chooses(self.db, me):
-            tid = tasks.resolve(self.db, task)["id"] if task else None
+            tid = named
         else:
             tid = tasks.ensure(self.db, me)
-            if task and tasks.resolve(self.db, task)["id"] != tid:
+            if named not in (None, tid):
                 tasks.require_choice(self.db, me, "ask about another task")
         with store.mutation(self.db):
             qid = store.create_question(self.db, asker=me, target=who, body=body, commit=False,
