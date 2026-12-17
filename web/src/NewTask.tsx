@@ -3,7 +3,7 @@ import { Job, RepoState, Request, State, ago, enc, post, safeUrl, taskHref, task
 import { useDraft, useStored } from "./hooks";
 import { Icon } from "./marks";
 import { questionHref } from "./Needs";
-import { Grow } from "./parts";
+import { Grow, typed } from "./parts";
 import { PickTask } from "./PickTask";
 
 type Pending = { id: string; repo: string; task: string; text: string; at: number; error?: string; back?: boolean };
@@ -97,7 +97,7 @@ function RequestLines({ x, repo, now, draft, giveBack, onDismiss }: {
       {ownLine && (
         <div className="job">
           {x.note && <b>{x.note}</b>}
-          {x.text && <span className="q typed">You typed: {x.text}</span>}
+          {x.text && <span className="q typed">{typed(x)}: {x.text}</span>}
           {below}
         </div>
       )}

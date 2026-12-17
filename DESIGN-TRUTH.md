@@ -756,7 +756,9 @@ unfinished. A pull request is assumed to be Building only when no agent gave its
 stage, or the last work on that branch was already Done.
 
 A question asked at Merge ready that links pull requests is about those pull requests.
-Approving the merge also answers the question, once nothing else in it waits for approval. —
+Approving the merge also answers the question, once nothing else in it waits for approval. `sb
+web` shows one item for each pull request, with the question inside it, and not the question as
+another item. A draft cannot be approved, so there the question stays an item of its own. —
 confirmed 2026-12-17, in place of the stage belonging to the main agent until a pull request
 took it over
 

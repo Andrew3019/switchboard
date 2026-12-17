@@ -173,6 +173,17 @@ class TaskPage(WebTest):
         self.assertEqual(page(1), (["look?"], 1, [qid]))
         self.assertEqual(page(50), (["look?", "Started"], 0, [qid]))
 
+    def test_the_page_is_told_which_questions_ask_for_a_merge(self):
+        tid = tasks.create(self.db, title="t", by="human")
+        store.create_agent(self.db, name="w", role="worker", task_id=tid)
+        for body, more in (("merge?", {"merge": True}), ("which wording?", {})):
+            qid = store.create_question(self.db, asker="w", target="human", body=body, task_id=tid)
+            store.log_event(self.db, kind="question_asked", agent="w", task_id=tid, text=body,
+                            question=qid, target="human", prs=[], **more)
+        asked = web._read_repo(self.repo, web.Cache(web.Discovery([])))["questions"]
+        self.assertEqual({q["body"]: q["merge"] for q in asked},
+                         {"merge?": True, "which wording?": False})
+
 
 class MarkdownReader(WebTest):
     def ask_linking(self, path: Path) -> None:

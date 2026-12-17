@@ -58,6 +58,8 @@ export type Question = {
   task_id: string | null;
   task_title: string | null;
   prs: PRName[];
+  /** It asks whether to merge `prs`, so approving them answers it. */
+  merge: boolean;
   tree: Node[];
   request?: string;
 };
@@ -78,6 +80,8 @@ export type Request = {
   id: string;
   at: number;
   text: string;
+  /** The agent that wrote the text, when a person told it to start the task. */
+  by: string | null;
   state: "starting" | "asking" | "failed" | "done";
   note: string | null;
   can: ("retry" | "worker" | "task")[];

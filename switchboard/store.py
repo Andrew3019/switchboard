@@ -154,8 +154,10 @@ def agent_roots(cwd: Optional[Path] = None) -> list[str]:
       `.git` is a FILE pointing at `<shared .git>/worktrees/<name>/`, and objects and refs
       are written under `<shared .git>` too — so with only the store writable, `git
       commit` fails with exit 128 on `index.lock`, and so do `git push` and `gh pr
-      create`. The protocol's closing instruction is *commit your work, then `sb done`*;
-      without this the one thing every worker must do is the one thing it cannot.
+      create`. Codex needs the worktree's own folder named as well, which
+      `codex._worktree_git_dir` does. The protocol's closing instruction is *commit your
+      work, then `sb done`*; without this the one thing every worker must do is the one
+      thing it cannot.
     * The herdr SOCKET's directory. Every `sb` verb that reaches another agent or the
       board goes through the herdr binary, which talks to that socket; a denied write
       there is an agent that can do its work and tell nobody. Read from the environment

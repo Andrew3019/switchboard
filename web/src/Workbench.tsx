@@ -5,8 +5,8 @@ import { MergeView, Opened, PullAct, QuestionView, lateCommits, short, standing 
 import { useEscape, usePoll, useStored, useTitle } from "./hooks";
 import { ACTIVITY, Glyph, Icon, Mark, StageBar } from "./marks";
 import { openBoxes } from "./markdown";
-import { NEXT, Need, questionHref } from "./Needs";
-import { LinkItem, NotThere, Outside, agentHref, inOrder, pullName, setWhen, terminalHref } from "./parts";
+import { NEXT, Need, asksMerge, questionHref, shownByPull } from "./Needs";
+import { LinkItem, NotThere, Outside, agentHref, inOrder, pullName, setWhen, terminalHref, typed } from "./parts";
 import { GitHubAge, LoosePull, PullRow, PullSummary } from "./Pull";
 import { Where, go } from "./route";
 import { Edge, OVERLAY, PHONE, SizesContext, useWidth } from "./sizes";
@@ -152,14 +152,15 @@ function TaskView({ state, where, rows, panel, setPanel, up, repo, id, url, pull
 
   task?.questions.forEach((q) => known.current.set(q.id, q));
   const open = (task?.questions ?? []).filter((q) => !gone.includes(q.id)).sort((a, b) => a.created_at - b.created_at || a.id - b.id);
-  const merges = (task?.prs ?? []).filter((p) => p.state === "open" && p.stage === "Merge ready" && !p.approved_at);
+  const asks = open.filter((q) => !shownByPull(q, task?.prs ?? []));
+  const merges = (task?.prs ?? []).filter(asksMerge);
   const at = old ? old.id : Number(get("q")) || null;
   const aQuestion = (q: number) => taskHref(repo.id, id, "decision", q);
 
   useEffect(() => {
     if (task && task.id !== id) return replace(taskHref(repo.id, task.id));
     if (!task || url || tab !== "decision" || at) return;
-    replace(open[0] ? aQuestion(open[0].id) : merges[0] ? pullHref(repo.id, merges[0].url, "decision") : here());
+    replace(asks[0] ? aQuestion(asks[0].id) : merges[0] ? pullHref(repo.id, merges[0].url, "decision") : here());
   }, [Boolean(task), task?.id, url, tab, at]);
 
   useEscape(() => {
@@ -208,12 +209,12 @@ function TaskView({ state, where, rows, panel, setPanel, up, repo, id, url, pull
   );
 
   const nFiles = task.issues.length + task.files.length;
-  const canMerge = url ? ours && is === "open" && !(g?.draft ?? row?.draft) : open.length + merges.length > 0;
-  const count = url ? (pull?.stage === "Merge ready" && is === "open" && !standing(pull, g) ? 1 : 0) : open.length + merges.length;
+  const canMerge = url ? ours && is === "open" && !(g?.draft ?? row?.draft) : asks.length + merges.length > 0;
+  const count = url ? (pull?.stage === "Merge ready" && is === "open" && !standing(pull, g) ? 1 : 0) : asks.length + merges.length;
   const tabs: [Tab | "", string, ReactNode, boolean?, string?][] = [
     ["", "Overview", null],
     ...(!ours ? [] : [["decision", url ? "Merge" : "Decision", count ? <span className="cnt">{count}</span> : null, !canMerge,
-      !url && !open.length && merges[0] ? pullHref(repo.id, merges[0].url, "decision") : undefined] as [Tab, string, ReactNode, boolean, string?]]),
+      !url && !asks.length && merges[0] ? pullHref(repo.id, merges[0].url, "decision") : undefined] as [Tab, string, ReactNode, boolean, string?]]),
     ["pulls", url ? "Pull request" : "Pull requests", !url && task.prs.length ? <span className="n">{task.prs.length}</span> : null],
     ...(ours ? [["timeline", "Timeline", null] as [Tab, string, ReactNode]] : []),
     ["files", "Files", nFiles ? <span className="n">{nFiles}</span> : null],
@@ -263,7 +264,7 @@ function TaskView({ state, where, rows, panel, setPanel, up, repo, id, url, pull
 
   const after = (text: string, q: number) => {
     setGone((was) => [...was, q]);
-    const next = open.find((x) => x.id !== q);
+    const next = asks.find((x) => x.id !== q);
     setSaid({ scope: "task", text });
     load();
     replace(next ? aQuestion(next.id) : taskHref(repo.id, id));
@@ -309,7 +310,7 @@ function TaskView({ state, where, rows, panel, setPanel, up, repo, id, url, pull
         now={now}
         back={back}
         closed={!open.some((x) => x.id === q.id)}
-        others={{ n: open.findIndex((x) => x.id === q.id) + 1, of: open.map((x) => ({ id: x.id, href: aQuestion(x.id) })) }}
+        others={{ n: asks.findIndex((x) => x.id === q.id) + 1, of: asks.map((x) => ({ id: x.id, href: aQuestion(x.id) })) }}
         onSent={(text) => after(text, q.id)}
       />
     );
@@ -331,7 +332,7 @@ function TaskView({ state, where, rows, panel, setPanel, up, repo, id, url, pull
       if (!pull.ours) return tell("Opened by somebody else. Nothing to decide here.");
       if (is !== "open") return tell(is === "merged" ? `Merged ${ago(now, g?.ended_at ?? pull.ended_at)}.` : "Closed without merging.");
       const held = standing(pull, g);
-      const landed = open.filter((q) => pull.questions.some((x) => x.id === q.id));
+      const landed = asks.filter((q) => pull.questions.some((x) => x.id === q.id));
       if (pull.stage === "Merge ready" && !held && !g?.draft) {
         const boxes = openBoxes(g?.comment?.text ?? "").length;
         return ask("merge", `Ready for your merge${landed.length ? `, ${plural(landed.length, "decision")} needed` : ""}`, said?.scope === url ? said.text : late ? `${plural(late, "commit")} since it was marked Merge ready` : boxes ? `${plural(boxes, "box").replace("boxs", "boxes")} not ticked on GitHub` : undefined, here("decision"));
@@ -351,7 +352,7 @@ function TaskView({ state, where, rows, panel, setPanel, up, repo, id, url, pull
     }
     const done = said?.scope === "task" ? said.text : "";
     const mergeSay = `${done && `${done} `}${merges.length > 1 ? `${merges.length} ready for your merge` : "Ready for your merge"}`;
-    if (open[0]) return ask("you", `${plural(open.length, "decision")} needed${merges.length ? `, ${merges.length} to merge` : ""}`, open[0].body, aQuestion(open[0].id));
+    if (asks[0]) return ask("you", `${plural(asks.length, "decision")} needed${merges.length ? `, ${merges.length} to merge` : ""}`, asks[0].body, aQuestion(asks[0].id));
     if (merges[0]) return ask("merge", mergeSay, pullName(merges[0]), pullHref(repo.id, merges[0].url, "decision"));
     if (pollMenus[0]) return ask("you", "Waiting in its terminal", pollMenus[0].name, agentHref(repo.id, pollMenus[0].name, pollMenus[0].created_at, "terminal", id));
     const still = task.activity === "stuck" && task.nodes.find((n) => !n.closed && (n.gone || n.derived === "stalled"));
@@ -478,7 +479,7 @@ export function LooseQuestion({ state, repo, id, rows, back }: { state: State; r
   const request = q.request && inRepo?.requests.find((x) => x.question?.id === id);
   return (
     <div className="right alone">
-      <header className="hdr"><div className="l1"><h3 className="el">{q.request ? "Your new task" : q.asker}</h3><span className="q el">{request ? `You typed: ${request.text}` : inRepo?.name}</span></div></header>
+      <header className="hdr"><div className="l1"><h3 className="el">{q.request ? "Your new task" : q.asker}</h3><span className="q el">{request ? `${typed(request)}: ${request.text}` : inRepo?.name}</span></div></header>
       <QuestionView key={id} q={q} repo={repo} now={state.now} back={`needs?at=${enc(`q-${repo}-${id}`)}`} closed={!live} onSent={setSaid} />
     </div>
   );
