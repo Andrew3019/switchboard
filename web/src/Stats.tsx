@@ -105,8 +105,10 @@ function Tiles({ x, task }: { x: ReturnType<typeof summary>; task?: boolean }) {
   const sorted = [...x.waits].sort((a, b) => a - b);
   const middle = sorted.length / 2;
   const typical = sorted.length ? (sorted[Math.floor(middle)] + sorted[Math.ceil(middle) - 1]) / 2 : null;
+  const unavailable = x.counted.filter(r => r.url && !r.lines).length;
+  const loading = useContext(WorkContext)?.loading;
   const tiles = [
-    [task ? "Lines" : "Merged lines", diff(x.counted), plural(x.counted.filter(r => r.url).length, "pull request")],
+    [task ? "Lines" : "Merged lines", diff(x.counted), loading ? "" : plural(x.counted.filter(r => r.url).length, "pull request")],
     ["Agents worked", duration(x.seconds), task ? plural(x.agents.length, "agent") : "Added up over all agents"],
     ["New tokens", compact(x.tokens), "Not counting re-reads"],
     ["API cost", price(x.cost), "At list prices, not a bill"],
@@ -114,7 +116,9 @@ function Tiles({ x, task }: { x: ReturnType<typeof summary>; task?: boolean }) {
   ];
   return <><div className="tls">{tiles.map(([label, value, sub]) => <div className="tl1" key={label} title={label === "Lines" ? reason(x.lines) : undefined}>
     <span className="q">{label}</span><b>{value}</b><span className="q">{sub}</span>
-  </div>)}</div><Missing models={x.missing} /></>;
+  </div>)}</div>
+    {!!unavailable && <p className="q">Line totals omit {plural(unavailable, "pull request")} with unavailable counts.</p>}
+    <Missing models={x.missing} /></>;
 }
 
 function Agents({ agents, days, state }: { agents: Agent[]; days: string[]; state?: State }) {
@@ -245,7 +249,7 @@ export function StatsView({ state }: { state: State }) {
           </span></h4>
             <Chart days={days} data={days.map(d => [usage(x.agents, [d])[cost ? "cost" : "tokens"]])} fmt={cost ? price : compact} /></div>
         </div>
-        <h4>Tasks</h4><TaskTable state={state} work={work} days={days} />
+        <h4>Tasks <span className="q">Lines include work in progress</span></h4><TaskTable state={state} work={work} days={days} />
         <h4>Open agents {!!machine?.agents?.length && <span className="q">{memory(sum(machine.agents.map(a => a.memory)))} of memory together</span>}</h4><Agents agents={work.agents.filter(a => !a.closed)} days={days} state={state} />
 
       </> : <Reading />}

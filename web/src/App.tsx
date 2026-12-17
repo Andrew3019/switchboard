@@ -115,7 +115,9 @@ export function App() {
   const bench = !terminals && !track && !stats;
   const [computerOpen, setComputerOpen] = useState(false);
   const details = computerOpen || stats || where.get("tab") === "stats";
-  const computer = usePoll<Computer>(details ? "/api/computer?details=1" : "/api/computer", details ? 2000 : 30000, "computer");
+  const agentLine = bench && !!at && !where.get("tab");
+  const computer = usePoll<Computer>(details ? "/api/computer?details=1" : agentLine ? "/api/computer?agents=1" : "/api/computer",
+    details ? 2000 : agentLine ? 5000 : 30000, "computer");
   const work = usePoll<Work>("/api/work", 20000);
   useEffect(() => {
     if (!work.data?.loading) return;

@@ -109,17 +109,24 @@ class Computer:
         self.cache = cache
         self.machine = Machine()
         self.wake = threading.Event()
-        self.until = 0.0
+        self.until = self.agents_until = 0.0
         self.latest = {}
         self.history = []
 
-    def get(self, detailed: bool) -> dict:
+    def get(self, detailed: bool, agents: bool = False) -> dict:
+        now = time.monotonic()
         if detailed:
-            self.until = time.monotonic() + 3
+            self.until = now + 3
+        if agents:
+            self.agents_until = now + 6
+        if detailed or agents:
             self.wake.set()
         current = self.latest
         if not detailed:
-            current = {k: current.get(k) for k in ("name", "at", "pressure", "memory_used")}
+            keys = ["name", "at", "pressure", "memory_used"]
+            if agents:
+                keys.append("agents")
+            current = {k: current.get(k) for k in keys}
         return {**current, "history": self.history if detailed else []}
 
     def loop(self) -> None:
@@ -127,10 +134,12 @@ class Computer:
         while True:
             self.wake.clear()
             now = time.monotonic()
-            active = now < self.until
+            detailed = now < self.until
+            active = detailed or now < self.agents_until
             if now >= (next_detail if active else next_line):
                 first = "agents" not in self.latest
-                reading = self.machine.read(list(self.cache.discovery.repos.values()), detailed=active)
+                reading = self.machine.read(list(self.cache.discovery.repos.values()),
+                                            detailed=active, system=detailed)
                 if active:
                     for a in reading["agents"]:
                         s = self.cache.status.get(a["repo"], {}).get(a["name"], {})

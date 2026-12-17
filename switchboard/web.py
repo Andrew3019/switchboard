@@ -931,7 +931,7 @@ class Handler(BaseHTTPRequestHandler):
             except HerdrError as e:
                 return self._json(503, {"error": e.message})
         if url.path == "/api/computer":
-            return self._json(200, self.server.cache.computer.get("details" in q))
+            return self._json(200, self.server.cache.computer.get("details" in q, "agents" in q))
         if url.path == "/api/work":
             cache = self.server.cache
             return self._json(200, cache.work.get(list(cache.discovery.repos.values()),
