@@ -1,4 +1,4 @@
-import{r as Ee,s as Gr,j as Te,e as as}from"./index-uBQUVQPG.js";/**
+import{r as Ee,s as Gr,j as Te,e as as}from"./index-UuIaSB51.js";/**
  * Copyright (c) 2014-2024 The xterm.js authors. All rights reserved.
  * @license MIT
  *

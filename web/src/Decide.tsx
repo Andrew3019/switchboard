@@ -229,13 +229,15 @@ export function MergeView({ repo, pull, read, now, act, changes, onDone, title }
       {error && <p className="bad" role="alert">{error}</p>}
       {choices.length > 1 && (held ? true : !pull.to) && <PickAgent names={choices} value={to} onChange={setPicked} />}
       {held ? (
-        <div className="bs">
-          <span className="wait"><b className="good">You approved {short(held.head)}</b>, {ago(now, held.at)}. {held.to} {held.read ? "has read it." : "has not read it yet."}</span>
-          <span className="sp" />
-          <button className="b" disabled={!!busy || !!why} title={why ?? undefined} onClick={() => press("approve", { head: held.head, to, answers: [], again: true })}>Send again</button>
-          <button className="b" disabled={!!busy} onClick={() => press("take-back", { head: held.head })}>Take back</button>
-          <button className="b g" disabled={!!busy} onClick={changes}>Ask for changes</button>
-        </div>
+        <>
+          <p><b className="good">You approved {short(held.head)}</b>, {ago(now, held.at)}. {held.to} {held.read ? "has read it." : "has not read it yet."}</p>
+          <div className="bs">
+            <button className="b" disabled={!!busy || !!why} title={why ?? undefined} onClick={() => press("approve", { head: held.head, to, answers: [], again: true })}>Send again</button>
+            <button className="b" disabled={!!busy} onClick={() => press("take-back", { head: held.head })}>Take back</button>
+            <span className="sp" />
+            <button className="b g" disabled={!!busy} onClick={changes}>Ask for changes</button>
+          </div>
+        </>
       ) : (
         <div className="bs">
           {moved ? (
