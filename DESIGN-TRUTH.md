@@ -660,7 +660,8 @@ belong to no open task, by repo. I can stop, close and bring back an agent from 
 closing first says what goes with it. A repo `sb` does not know yet is opened from the page too. —
 confirmed 2026-12-17
 
-**Needs you, Tasks and New task stay on the left in every view.** The views are the Workbench,
+**Needs you, Tasks and New task stay on the left in every view.** Only the button in the top bar
+hides them. The views are the Workbench,
 Track, Terminals and Stats. Any panel can fill everything except the left side, and Esc goes back,
 except in a terminal, where every key goes to the terminal. Track shows progress only: no
 questions and no agent. "Needs you" is the one strong colour. I order the tasks and repos, size
@@ -681,8 +682,9 @@ enough. On the question card, the choice I pick and the note I type are separate
 sent. — confirmed 2026-12-17
 
 **Every single view I see in herdr that is made by sb — `sb new`, dispatchers, agents, etc. —
-needs to be a split pane with `sb board`.** — confirmed 2026-08-09, `sb new` in place of `sb
-start` 2026-12-17
+needs to be a split pane with `sb board`.** A terminal opened from `sb web` is a plain shell
+without one. — confirmed 2026-08-09, `sb new` in place of `sb start` and terminals opened from the
+page 2026-12-17
 
 **`sb board` stays as it is right now.** It shows the full tree with its nest structure;
 an archived agent shows collapsed, which it already does. Clicking an agent's name in
@@ -701,8 +703,10 @@ focus. — confirmed 2026-08-09, the exception gone 2026-12-17
 
 **When something needs me, Needs you in `sb web` shows it, and so does the board.** What puts it
 there is `sb ask human`, a pull request at Merge ready, an agent waiting at a menu, or an agent
-that is stuck. There are no alerts, in the browser or from herdr. — confirmed 2026-08-09, Needs
-you in `sb web` 2026-12-17
+that is stuck. There should be no alerts, in the browser or from herdr. The page has none, but
+main does not meet the herdr half yet: `sb` still raises a herdr notification when an agent asks
+me something, or reports done with no parent. — confirmed 2026-08-09, Needs you in `sb web` and no
+alerts 2026-12-17, the gap found in the code 2026-12-18
 
 ### Commands
 
@@ -713,14 +717,16 @@ overrides it.** The rules are under **Where each spawn lands** in the CUJs above
 **The agent that spawned a child cleans it up, and it should do this aggressively** — probably
 literally every agent that is done, with the exceptions under **Cleanup follows a merge's
 authority, not who is above it** and **A throwaway delegatee is the delegator's to close on done,
-without asking** in the CUJs above. Cleaning up an agent always cleans its children. An agent
-started with `sb new` has nobody above it: Andrew closes it himself, or closes its task. A
+without asking** in the CUJs above. Cleaning up an agent should always clean its children. Main
+does that when Andrew closes an agent or a task on `sb web`, and with `--force`. Plain `sb cleanup
+<name>` does not yet: it refuses while a child is still working, and leaves finished children open.
+An agent started with `sb new` has nobody above it: Andrew closes it himself, or closes its task. A
 dispatcher still open never sweeps on its own judgement. It closes children when Andrew tells it
 to, and when a child reports its task fully done it may ask him to approve closing it. Work he
 merged himself needs no second ask. The automatic worktree sweep below is not an exception: it
 closes whole workspaces rather than agents, and only where every agent has already finished. —
 confirmed 2026-08-09, the dispatcher half 2026-08-15, the sweep's place in it 2026-08-16, agents
-with no dispatcher above them 2026-12-17
+with no dispatcher above them 2026-12-17, the gap in plain `sb cleanup` found in the code 2026-12-18
 
 **`sb done` keeps the agent open.** It is just a status update and a message for the
 parent, which then decides whether to close it. It uses the default
@@ -831,7 +837,10 @@ the agent rows 2026-08-25
 **`sb inbox --peek` stays, and it must be clear that once a message is read it will not
 be brought up again.** — confirmed 2026-08-09
 
-**A workspace forks from `origin/main` by default.** — confirmed 2026-08-09
+**A workspace forks from `origin/main` by default.** That is what `sb new` does. A child given a
+worktree of its own forks from the branch its parent is on, so it starts with its parent's
+commits, and from `origin/main` when that branch is `main`. — confirmed 2026-08-09, the parent's
+branch corrected against the code 2026-12-18
 
 **The task owner pushes and opens the PR, and only the merge is gated.** The task owner may push and
 open the PR after implementation, applicable verification and fresh review are complete. The
@@ -889,7 +898,7 @@ waiting mechanism. — confirmed 2026-08-27
 2026-08-09
 
 **`--keep`, `--ephemeral`, `--include-kept`, `--leave-children`.** Cleanup is the parent's,
-and it always takes the children. — confirmed 2026-08-09, worded as the parent's rather
+and it should always take the children. — confirmed 2026-08-09, worded as the parent's rather
 than the lead's 2026-08-15, since a dispatcher now closes on Andrew's say-so
 
 **Hard tool-layer enforcement of what a dispatcher may do.** No gate, no blocked verbs: a
