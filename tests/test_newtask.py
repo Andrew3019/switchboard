@@ -103,12 +103,13 @@ class NewTaskTest(unittest.TestCase):
             self.assertEqual(self.agents(), [])
             [q] = store.open_questions(self.db)
             store.end_question(self.db, q["id"], state=store.Q_RESOLVED, by="human",
-                               answer="Start in blog")
+                               answer="Start in blog\n\nonly the footer")
             self.request().go_on()
         self.assertEqual(len(self.agents()), 1)
         [(checkout, argv)] = [c.args for c in launch.call_args_list]
         self.assertEqual(checkout, self.repos["blog"].checkout)
         self.assertEqual(argv[-1], TEXT)
+        self.assertTrue([x for x in argv if x.startswith("--answered=") and "only the footer" in x])
 
     def test_a_failed_job_never_takes_another_agent_for_its_own(self):
         with self.decided(job("shop", "Slow export")):

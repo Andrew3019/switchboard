@@ -372,7 +372,7 @@ class Request:
         if q is not None and not q["answer"]:
             return self.log(OFF)
         if q is not None and d["jobs"]:
-            said = q["answer"].strip().lower().rstrip(".")
+            said = q["answer"].strip().split("\n\n")[0].strip().lower().rstrip(".")
             if said in ("cancel", "never mind", "nevermind"):
                 return self.log(OFF)
             go = {o["label"].lower(): o["go"] for o in d["options"]}.get(said)

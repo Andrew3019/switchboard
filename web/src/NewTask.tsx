@@ -62,7 +62,7 @@ function RequestCard({ x, repo, now, draft, giveBack, onDismiss }: {
     if ((await call(CALLS[verb], { job: job?.n }, job?.n)) && verb === "undo") giveBack(x.text);
   };
   const q = x.question && repo.questions.find((q) => q.id === x.question!.id);
-  if (q) return <QuestionCard q={q} repo={repo.id} now={now} page="activity" />;
+  if (q) return <QuestionCard key={q.id} q={q} repo={repo.id} now={now} page="activity" />;
   const stopped = x.state === "failed" || x.jobs.some((j) => ["failed", "undone"].includes(j.state));
   const copy = stopped && draft !== x.text && x.text && <CopyText text={x.text} />;
   const dismiss = x.state !== "starting" && <button className="btn small-btn" onClick={onDismiss}>Dismiss</button>;
