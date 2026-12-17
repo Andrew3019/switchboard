@@ -159,6 +159,8 @@ def _codex(rec: dict, mail: Mail, exec_mode: bool) -> Iterator[dict]:
     kind = p.get("type")
     if kind == "error":
         yield {"kind": "note", "title": "Error", "text": str(p.get("message") or "")}
+    elif kind == "task_complete" and p.get("error"):
+        yield {"kind": "note", "title": "Error", "text": p["error"]["message"]}
     elif kind == "turn_aborted":
         yield {"kind": "note", "title": "Stopped", "text": None}
     elif exec_mode and kind in ("user_message", "agent_message") and p.get("message"):
