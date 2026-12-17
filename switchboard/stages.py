@@ -568,7 +568,8 @@ def take_over(db: sqlite3.Connection, tid: str, name: Optional[str], *, stage: O
               worktree: Optional[str]) -> dict:
     """What a pull request being linked takes from the agent `name` that worked on it.
 
-    `stage` is one given with the link. A helper's pull request takes no stage over.
+    `stage` is one given with the link. A helper's pull request takes no stage over, and work
+    that was Done gives an assumed Building.
     """
     out = {"stage": stage or ASSUMED, "assumed": stage is None, "took": None, "joined": []}
     row = name and store.get_agent(db, name)
@@ -579,7 +580,7 @@ def take_over(db: sqlite3.Connection, tid: str, name: Optional[str], *, stage: O
     if life in past.mains:
         own = past.own.get(life)
         out["took"] = name
-        if own and stage is None:
+        if own and stage is None and own["stage"] != DONE:
             out.update(stage=own["stage"], assumed=own["assumed"])
     joined = {i for r in db.execute(
         "SELECT payload FROM events WHERE kind IN ('pr_linked', 'pr_claimed')")

@@ -176,6 +176,16 @@ class StageTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "already merged"):
             tasks.link(self.db, old, me="lead", cwd=self.repo, stage="Merge ready")
 
+    def test_a_pull_request_takes_over_its_agents_stage_unless_that_is_done(self):
+        for n, own, begins in ((1, "In review", ("In review", 0)), (2, "Done", ("Building", 1))):
+            with self.subTest(own=own):
+                tid = self.agent(f"lead{n}")
+                self.update("where I am", own, me=f"lead{n}")
+                url = self.link(n, f"b{n}", me=f"lead{n}")
+                row = self.db.execute("SELECT * FROM task_prs WHERE url=?", (url,)).fetchone()
+                self.assertEqual((row["stage"], row["stage_assumed"]), begins)
+                self.assertEqual(stages.History(self.db).stage(tid)["stage"], begins[0])
+
 
 if __name__ == "__main__":
     unittest.main()
