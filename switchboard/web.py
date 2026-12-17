@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from . import (agentpage, codex, collector, config, limits, newtask, pulls, stages, store, tasks,
-               terminals, usage, validate, websocket)
+               terminals, usage, validate, web_stats, websocket)
 from .herdr import EVERY_LINE, PANE_ENV, Herdr, HerdrError
 
 HOST = "127.0.0.1"
@@ -214,6 +214,8 @@ class Cache:
         self.terminal_lock = threading.Lock()
         self.terminals: tuple[float, list[dict]] = (0.0, [])
         self.limits = limits.Limits(_own_env)
+        self.computer = web_stats.Computer(self)
+        self.work = web_stats.Work()
 
     def tick(self) -> None:
         self._boot()
@@ -928,6 +930,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, {"terminals": self.server.cache.list_terminals()})
             except HerdrError as e:
                 return self._json(503, {"error": e.message})
+        if url.path == "/api/computer":
+            return self._json(200, self.server.cache.computer.get("details" in q))
+        if url.path == "/api/work":
+            cache = self.server.cache
+            return self._json(200, cache.work.get(list(cache.discovery.repos.values()),
+                                                  cache.status, cache.synced))
         if url.path == "/api/limits":
             return self._json(200, self.server.cache.limits.get("fresh" in q))
         if url.path == "/api/find":
@@ -1156,6 +1164,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(404, {"error": "no such call"})
         _, kind, rid, key, verb = parts
         cache = self.server.cache
+        if parts == ["api", "computer", "local", "process", "stop"]:
+            pid, start = body.get("pid"), body.get("start")
+            if type(pid) is not int or not 1 < pid < 2**31 or type(start) is not int or start <= 0:
+                return self._json(400, {"error": "Invalid process identity"})
+            repos = list(cache.discovery.repos.values())
+            return self._json(200, cache.computer.machine.stop(repos, pid, start))
         if kind == "herdr" and verb == "start":
             try:
                 cache.herdr.start_server(child_env())
@@ -1254,6 +1268,7 @@ def run(port: int, extra_repos: list[str]) -> int:
         except (HerdrError, OSError) as e:
             print(f"sb web: {getattr(e, 'message', e)}", file=sys.stderr, flush=True)
     cache.tick()
+    threading.Thread(target=cache.computer.loop, daemon=True).start()
     threading.Thread(target=cache.loop, daemon=True).start()
     threading.Thread(target=_watch_source, args=(collector.source_signature(),),
                      daemon=True).start()
