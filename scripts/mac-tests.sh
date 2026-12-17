@@ -6,13 +6,19 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
 sha=$(git rev-parse HEAD)
-is_exact() { [[ $(git rev-parse HEAD) == "$sha" && -z $(git status --porcelain) ]]; }
+is_exact() {
+    local changes
+    changes=$(git status --porcelain --untracked-files=normal) &&
+        [[ -z $changes && $(git rev-parse HEAD) == "$sha" ]]
+}
 
 is_exact || { echo "commit or remove your changes first: the result is posted on a commit" >&2; exit 2; }
 gh api "repos/{owner}/{repo}/commits/$sha" --silent || { echo "push $sha first" >&2; exit 2; }
 
 log=$(mktemp)
 trap 'rm -f "$log"' EXIT
+trap 'exit 130' INT
+unset PYTEST_ADDOPTS
 code=0
 "${PYTHON:-/Users/andrew/anaconda3/bin/python}" -m pytest tests -q 2>&1 | tee "$log" || code=$?
 

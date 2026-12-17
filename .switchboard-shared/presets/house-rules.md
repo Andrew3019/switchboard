@@ -92,7 +92,7 @@ fix.
   tests/test_board.py` with `-x` to stop at the first failure. On Andrew's machine use
   `/Users/andrew/anaconda3/bin/python` — the pythons on PATH there look broken when they
   are not. It runs `-n auto` (all cores) by default; `-n0` puts it back to one process.
-- A whole run is minutes, so it is worth ONE, once the change is coherent, and only where
+- Apart from the run before a merge, below: a whole run is minutes, so it is worth ONE, once the change is coherent, and only where
   what changed could reach across the tree; a change that could not is proven when its own
   files are green. Nothing here asks for a suite between edits — agents were running it
   bare far more often than anything had changed.
