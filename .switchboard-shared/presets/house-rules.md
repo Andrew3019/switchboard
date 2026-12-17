@@ -107,5 +107,8 @@ code.
 **Landing work.** Commit on your own branch. Only the MERGE is gated: every merge needs
 Andrew's approval unless your parent agent says otherwise.
 
+- Before you ask for a merge, run `scripts/mac-tests.sh` on the pull request's pushed head,
+  and again if the head changes. It runs the full suite on Andrew's Mac and posts the result
+  on the commit. GitHub runs only Linux, and nothing blocks a merge where this is missing.
 - Anything you left unproven belongs in your summary. Unproven and stated is fine; unproven
   and silent is not.
