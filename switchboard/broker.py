@@ -7662,6 +7662,9 @@ class Broker:
         Safe to be aggressive: closing costs only the pane. Session, summary, messages
         and the on-disk transcript all survive, and `sb restore` brings the agent back.
 
+        Naming an agent closes the subtree under it too, leaves first, with every row held
+        to the gates below. An agent stays open when one under it does.
+
         Four gates, and which of them a caller may lift is the whole design:
 
         - **finished, and no unread mail it could still read.** A sweep never lifts these.
@@ -7721,7 +7724,7 @@ class Broker:
         For every agent spawned since, it is `close` and the gate never fires.
         """
         me = me or self.whoami()
-        under: dict[str, list[str]] = {}      # named row → the subtree --force takes with it
+        under: dict[str, list[str]] = {}      # named row → the subtree closed with it
         if me == HUMAN:
             scope = self.db.execute("SELECT * FROM agents").fetchall()
         else:
@@ -7734,23 +7737,22 @@ class Broker:
             if missing:
                 raise KeyError("not yours to clean up, or no such agent: "
                                + ", ".join(missing))
-            candidates = [by_name[n] for n in names]
-            if force:
-                candidates, under = self._leaves_up(candidates)
+            asked = [by_name[n] for n in names]
+            candidates, under = self._leaves_up(asked)
         else:
             if force:
                 raise ValueError("--force needs the name of the agent to close: "
                                  "it lifts every safety gate, so it is never a sweep")
-            candidates = scope
+            asked = candidates = scope
 
-        # Computed for every candidate up front, so a named agent is refused before
+        # Computed for every agent asked for up front, so a named agent is refused before
         # anything at all has been closed: half a `sb cleanup a b` is worse than none.
         # Not computed under force at all: `_leaves_up` has already put every one of those
         # live children in `candidates` ahead of their parent, so by the time the parent is
         # reached the answer would be "none" anyway — and asking now, before any of them
         # have been closed, would hold back the very sweep that empties it.
         held = {} if force else {
-            a["name"]: kids for a in candidates
+            a["name"]: kids for a in asked
             if a["name"] != me and (kids := self.live_descendants(a["name"]))
         }
         if held and names:
@@ -7896,7 +7898,7 @@ class Broker:
                     # to survive `--force`, which is the wedge this whole rework removed.
                     self._close_board(a["name"], force=force)
                 if set(under.get(a["name"], ())) & set(closed):
-                    # `--force` on a row that was already closed, and whose subtree was
+                    # Naming a row that was already closed, and whose subtree was
                     # still holding it on the board — issue #53's exact repro. The subtree
                     # has just gone, leaves first, which is the whole of what the operator
                     # asked for and got. Refusing "already closed" now would be reporting a
@@ -7927,6 +7929,12 @@ class Broker:
                 refuse(a, "still working underneath: " + ", ".join(held[a["name"]]),
                        log=False)
                 continue                      # the invariant; see the docstring
+            if names and not force and (
+                    left := [k for k in self.pane_holding_descendants(a["name"])
+                             if k not in closed]):
+                refuse(a, "still open underneath: " + ", ".join(left)
+                          + " — --force closes them too")
+                continue
             gave_up = False        # per candidate; only ever asked of an unfinished row
             if not force:
                 gave_up = a["state"] not in FINISHED and given_up_on(a)
@@ -8124,7 +8132,7 @@ class Broker:
             # closed` refusal spells out, said at the moment it is created rather than
             # the next time somebody trips over it. Asked AFTER the close, which costs
             # nothing — closing this pane does not touch a descendant's — and is what
-            # makes `--force` silent here: `_leaves_up` closed the subtree first, so the
+            # makes a named close silent here: `_leaves_up` closed the subtree first, so the
             # set is empty by the time the parent is reached, correctly.
             if still := self.pane_holding_descendants(a["name"]):
                 store.log_event(self.db, kind="cleanup_still_drawn", agent=a["name"],
@@ -8141,17 +8149,17 @@ class Broker:
         # taken and not what was aimed at.
         done_now = set(closed)
         for named, kids in under.items():
-            if not dry_run and (taken := [k for k in kids if k in done_now]):
+            if force and not dry_run and (taken := [k for k in kids if k in done_now]):
                 store.log_event(self.db, kind="cleanup_forced_subtree", agent=named,
                                 descendants=",".join(taken))
         self._close_empty_spaces(candidates, closed, me=me, dry_run=dry_run, keep=keep)
         return closed
 
     def _leaves_up(self, named: list) -> tuple[list, dict[str, list[str]]]:
-        """What `--force <name>` closes: the subtree under it, deepest first, then it.
+        """What naming an agent closes: the subtree under it, deepest first, then it.
 
-        The live-descendants gate is lifted by ordering and not by exemption. Every gate in
-        `cleanup` is checked per row as the loop reaches it, so putting a parent's
+        `--force` lifts the live-descendants gate by ordering and not by exemption. Every
+        gate in `cleanup` is checked per row as the loop reaches it, so putting a parent's
         descendants ahead of it means that by the time the parent is considered they are
         closed, `live_descendants` is empty, and the invariant in it was true at every
         single step — which is exactly what "close the subtree from the leaves up" always
@@ -8724,20 +8732,21 @@ class Broker:
         """Descendants that still hold a pane — why a closed row is still on the board.
 
         The wider question than `live_descendants`, and a different one: that predicate is
-        "still working" and gates a close; this is "still drawn" and gates nothing. A
+        "still working" and gates a close before it starts; this is "still drawn". A
         descendant that has reported `done` and not yet been closed is dead to the first
         and alive to the second, and that gap is the whole of the disagreement an operator
         sees when `sb cleanup` says `already closed` about a row `sb status` lists.
 
-        Two callers, both after the fact and neither a gate: the `already closed` refusal,
-        which explains a disagreement somebody has already tripped over, and the close
-        itself (`cleanup_still_drawn`), which says the same thing at the moment it is
-        created so the shape is countable instead of only reconstructable.
+        Three callers. A named close keeps a row open while one below it could not be
+        closed. The `already closed` refusal explains a disagreement somebody has already
+        tripped over, and the close itself (`cleanup_still_drawn`) says the same thing at
+        the moment it is created so the shape is countable instead of only
+        reconstructable.
 
         THE STORE ONLY, for the same reason `live_descendants` is — an absence from
         `agent list` reads identically whether the pane went or herdr hiccupped. The risk
-        is the opposite way round here, though: this decides nothing, so a stale
-        `pane_id` costs one over-helpful sentence and never a close that should not have
+        is the opposite way round here, though: a stale `pane_id` costs one over-helpful
+        sentence or a refusal `--force` lifts, and never a close that should not have
         happened. `pane_id` is switchboard's own record of a pane it opened and has not
         closed (the close path clears it), which is as close to "what the board is
         drawing" as anything the store can answer.

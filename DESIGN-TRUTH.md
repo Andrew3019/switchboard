@@ -261,12 +261,12 @@ imagined. — confirmed 2026-08-27
 
 **Intentional waiting is a runtime state, not repeated polling.** Plain waiting covers
 native subagents and background work; any-child and all-child waiting cover declared
-cohorts. Stall detection recognizes each declaration for 60 minutes. A causally relevant event
-may wake the agent sooner. After 60 minutes the reconciler sends it one targeted prompt to
+cohorts. Stall detection recognizes each declaration for 30 minutes. A causally relevant event
+may wake the agent sooner. After 30 minutes the reconciler sends it one targeted prompt to
 check status and either resume or declare the appropriate waiting state again. Ordinary message
 content arrives with its notification when it fits, and is kept in the inbox either way. —
-confirmed 2026-08-27, bounded reminder confirmed 2026-08-28, 60 minutes in place of 30 as the
-code has had it since 2026-08-29
+confirmed 2026-08-27, bounded reminder confirmed 2026-08-28, 30 minutes reconfirmed
+2026-12-18
 
 **Operational vocabulary comes from live configuration.** Supported roles, models,
 capabilities, plugins and presets are generated and inspectable. Safe common
@@ -717,16 +717,17 @@ overrides it.** The rules are under **Where each spawn lands** in the CUJs above
 **The agent that spawned a child cleans it up, and it should do this aggressively** — probably
 literally every agent that is done, with the exceptions under **Cleanup follows a merge's
 authority, not who is above it** and **A throwaway delegatee is the delegator's to close on done,
-without asking** in the CUJs above. Cleaning up an agent should always clean its children. Main
-does that when Andrew closes an agent or a task on `sb web`, and with `--force`. Plain `sb cleanup
-<name>` does not yet: it refuses while a child is still working, and leaves finished children open.
+without asking** in the CUJs above. Cleaning up an agent always cleans its children. `sb
+cleanup <name>` closes the finished ones with it, and keeps the agent open if a child has to stay
+open. While a child is still working it closes nothing, unless `--force` is given.
 An agent started with `sb new` has nobody above it: Andrew closes it himself, or closes its task. A
 dispatcher still open never sweeps on its own judgement. It closes children when Andrew tells it
 to, and when a child reports its task fully done it may ask him to approve closing it. Work he
 merged himself needs no second ask. The automatic worktree sweep below is not an exception: it
 closes whole workspaces rather than agents, and only where every agent has already finished. —
 confirmed 2026-08-09, the dispatcher half 2026-08-15, the sweep's place in it 2026-08-16, agents
-with no dispatcher above them 2026-12-17, the gap in plain `sb cleanup` found in the code 2026-12-18
+with no dispatcher above them 2026-12-17, plain `sb cleanup` taking finished children
+2026-12-18
 
 **`sb done` keeps the agent open.** It is just a status update and a message for the
 parent, which then decides whether to close it. It uses the default
@@ -883,7 +884,7 @@ turn had ended without a report or a question, telling it to do one or the other
 fired five times in the fleet's entire history and never once changed an outcome. A stall still
 shows on the board and under Needs you, and stays there for a person to act on; nothing speaks to
 the agent about it. The loop itself still confirms a dead pane and tells its parent. This
-rejection is for ordinary silent agents. It does not include the one-time reminder, after 60
+rejection is for ordinary silent agents. It does not include the one-time reminder, after 30
 minutes, earned by an explicit `sb waiting` declaration. — confirmed 2026-08-25, superseding the
 2026-08-09 rule that a reconciler pings an idle agent, narrowed 2026-08-28
 
