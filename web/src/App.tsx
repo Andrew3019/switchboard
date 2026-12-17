@@ -78,7 +78,6 @@ export function App() {
   const [over, setOver] = useState(false);
   const [repoWindow, setRepoWindow] = useState(false);
   const [finding, setFinding] = useState(false);
-  const [feedback, setFeedback] = useState(false);
   const [last, setLast] = useStored<{ hash: string; from: From }>("sb:last", { hash: "", from: null });
 
   const question = questionAt(under.get("at"));
@@ -173,7 +172,7 @@ export function App() {
               </>
             )}
             <Limits />
-            <button className="tb" aria-label="Report a bug or suggest something" title="Report a bug or suggest something" onClick={() => setFeedback(true)}><Icon name="feedback" /></button>
+            <Feedback />
             <Popup label={<Icon name="settings" />} title="Settings" at="set">
               {() => <Settings {...look} resetSizes={phone ? undefined : sizes.reset} />}
             </Popup>
@@ -204,7 +203,6 @@ export function App() {
         )}
         {state && asked.view === "read" && <Reader repo={asked.get("repo")} path={asked.get("path")} back={asked.get("back")} now={state.now} />}
         {loose && <LoosePull repo={loose.r} url={loose.p.url} title={loose.p.title} onClose={() => go(phone ? up.current : home || "#/needs")} />}
-        {feedback && <Feedback onClose={() => setFeedback(false)} />}
         {repoWindow && <OpenRepo onClose={() => setRepoWindow(false)} />}
         {state && finding && <Find state={state} back={(asked.view === "read" ? under.hash : where.hash).replace(/^#\//, "")} onClose={() => setFinding(false)} />}
       </div>

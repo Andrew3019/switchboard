@@ -443,8 +443,8 @@ a.chip:hover { border-color: var(--ink); }
 .phone { grid-template-rows: 48px minmax(0, 1fr) 58px; font-size: 14px; }
 .phone .top, .phone .half { gap: 2px; min-width: 0; }
 .phone .top { padding: 0 8px; }
-.phone .half:first-child { overflow: hidden; }
-.phone .half.end { flex: none; }
+.phone .half:first-child { flex: 0 1000 auto; overflow: hidden; }
+.phone .half.end { flex: 1 1 auto; }
 .phone .top .pw { position: static; }
 .phone .set, .phone .use { left: 8px; right: 8px; top: 50px; width: auto; }
 .phone .use { max-height: calc(100vh - 120px); overflow-y: auto; }
