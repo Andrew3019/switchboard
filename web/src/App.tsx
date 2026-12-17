@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { State, getJSON, taskHref } from "./api";
 import { Computer, ComputerButton, Machine } from "./Computer";
-import { StatsView, Work, WorkContext } from "./Stats";
+import { StatsView, Work, WorkContext, WorkError } from "./Stats";
 import { Find } from "./Find";
 import { HerdrNote } from "./Herdr";
 import { dropClosedAnswers, useLook, usePoll, useStored } from "./hooks";
@@ -153,6 +153,7 @@ export function App() {
   const newTask = state && <NewTask state={state} from={at ?? last.from} focus={focus} />;
   return (
     <SizesContext.Provider value={sizes}>
+      <WorkError.Provider value={!!work.error}>
       <WorkContext.Provider value={work.data}><Machine.Provider value={computer.data}>
       <div className={`app${order.dragging ? " dragging" : ""}${phone ? " phone" : ""}`}>
         <header className="top">
@@ -162,8 +163,8 @@ export function App() {
               <nav className="seg" aria-label="View">
                 <a href={home || "#/needs"} aria-current={bench ? "page" : undefined}>Workbench</a>
                 <a href="#/track" aria-current={track ? "page" : undefined}>Track</a>
-                <a href="#/terminals" aria-current={terminals ? "page" : undefined}>Terminals</a>
                 <a href="#/stats" aria-current={stats ? "page" : undefined}>Stats</a>
+                <a href="#/terminals" aria-current={terminals ? "page" : undefined}>Terminals</a>
               </nav>
             )}
           </div>
@@ -221,6 +222,7 @@ export function App() {
         {state && finding && <Find state={state} back={(asked.view === "read" ? under.hash : where.hash).replace(/^#\//, "")} onClose={() => setFinding(false)} />}
       </div>
       </Machine.Provider></WorkContext.Provider>
+      </WorkError.Provider>
     </SizesContext.Provider>
   );
 }

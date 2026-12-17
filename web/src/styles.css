@@ -225,6 +225,11 @@ select option { background: var(--pane); color: var(--ink); }
 .pr:hover { background: var(--hover); }
 .pr .pr-title { display: flex; gap: 6px; align-items: baseline; white-space: nowrap; }
 .pr .t { font-weight: 500; flex: 1; }
+@media (min-width: 720px) and (max-width: 960px) {
+  .app .pr.wide { grid-template-columns: 150px minmax(0, 1fr) auto; gap: 4px 10px; }
+  .pr.wide .pr-title { grid-column: 1 / -1; grid-row: 1; }
+  .pr:not(.wide) .pr-title { flex-direction: column; align-items: stretch; }
+}
 .pr.over .t { font-weight: 400; color: var(--ink2); }
 .pr .say { text-align: right; }
 .pr.wide { grid-template-columns: 150px minmax(0, 1fr) auto minmax(90px, auto); padding-block: 12px; font-size: 14px; }

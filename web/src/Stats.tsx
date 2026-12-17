@@ -17,6 +17,11 @@ export type Work = {
   lines: Record<string, Record<string, Change[]>>; waits: Record<string, [string, number, number][]>;
 };
 export const WorkContext = createContext<Work | null>(null);
+export const WorkError = createContext(false);
+
+function Reading() {
+  return <p className="q">{useContext(WorkError) ? "Could not read stats. Retrying…" : "Reading stats…"}</p>;
+}
 const kinds = ["Code and docs", "Tests", "Generated"];
 const sum = (values: Value[]) => values.reduce<Value>((s, n) => n == null ? s : (s ?? 0) + n, null);
 const number = (n: number) => n.toLocaleString();
@@ -116,6 +121,7 @@ function Agents({ agents, days, state }: { agents: Agent[]; days: string[]; stat
   const machine = useContext(Machine);
   const rows = agents.map(a => ({ a, p: a.closed ? undefined : machine?.agents?.find(p => p.repo === a.repo && p.name === a.name) }));
   if (state) rows.sort((a, b) => (b.p?.memory ?? 0) - (a.p?.memory ?? 0));
+  if (!rows.length) return <p className="q">{state ? "No agents are open." : "No agents in this task."}</p>;
   return <div className="tw"><table className="tb1">
     <thead><tr><th>Agent</th><th>Now</th>{["Worked", "Tokens", "API cost", "Context", "Memory", "Processor"].map(n => <th key={n} className="r">{n}</th>)}</tr></thead>
     <tbody>{rows.map(({ a, p }) => {
@@ -135,7 +141,7 @@ const Legend = () => <span className="ky">{kinds.map((k, i) => <span key={k}><i 
 
 export function TaskStats({ repo, task }: { repo: string; task: FullTask }) {
   const w = useContext(WorkContext);
-  if (!w) return <p className="q">Reading stats…</p>;
+  if (!w || (w.loading && !w.agents.length)) return <Reading />;
   const x = summary(w, w.days, repo, task.id);
   const max = Math.max(1, ...x.lines.map(r => total([r]) ?? 0));
   return <div className="sta">
@@ -160,7 +166,9 @@ function Notes({ loading }: { loading: boolean }) {
 }
 
 function Chart({ days, data, fmt }: { days: string[]; data: Value[][]; fmt: (n: number) => string }) {
-  const max = Math.max(0, ...data.map(d => sum(d) ?? 0));
+  const peak = Math.max(0, ...data.map(d => sum(d) ?? 0));
+  const step = 10 ** Math.floor(Math.log10(peak || 1));
+  const max = Math.ceil(peak / step) * step;
   const style = { gridTemplateColumns: "repeat(" + days.length + ", minmax(0, 1fr))" };
   return <div className="cc">
     <div className="cy">{max > 0 && [max, max / 2, 0].map(n => <span key={n}>{fmt(n)}</span>)}</div>
@@ -184,7 +192,7 @@ const columns = { title: "Task", stage: "Stage", added: "Lines", seconds: "Worke
 type Column = keyof typeof columns;
 
 function TaskTable({ state, work, days }: { state: State; work: Work; days: string[] }) {
-  const [sort, setSort] = useState<Column>("tokens");
+  const [sort, setSort] = useState<Column>("added");
   const [asc, setAsc] = useState(false);
   const rows = state.repos.flatMap(r => r.tasks.map(t => ({
     repo: r.id, id: t.id, finished: t.finished, title: taskName(t), stage: t.stage?.stage ?? "", ...summary(work, days, r.id, t.id),
@@ -226,21 +234,21 @@ export function StatsView({ state }: { state: State }) {
       <div className="seg">{[1, 7, 30].map(n => <button key={n} aria-pressed={period === n} onClick={() => setPeriod(n)}>{n === 1 ? "Today" : n + " days"}</button>)}</div>
     </div></header>
     <section className="card"><div className="scr"><div className="sta stv">
-      {work && x ? <>
+      {work && x && !(work.loading && !work.agents.length) ? <>
         <Tiles x={x} />
         {!!unmatched && <p className="q">Totals omit {plural(unmatched, "closed agent")} without a saved conversation.</p>}
         <div className="two1">
           <div><h4>Merged lines added <Legend /></h4>
             <Chart days={days} data={days.map(d => breakdown(x.lines.filter(r => r.merged === d)))} fmt={compact} /></div>
           <div><h4>{cost ? "API cost" : "New tokens"}<span className="sp" /><span className="seg sm1">
-            <button aria-pressed={!cost} onClick={() => setCost(false)}>Tokens</button><button aria-pressed={cost} onClick={() => setCost(true)}>Cost</button>
+            <button aria-pressed={!cost} onClick={() => setCost(false)}>Tokens</button><button aria-pressed={cost} onClick={() => setCost(true)}>API cost</button>
           </span></h4>
             <Chart days={days} data={days.map(d => [usage(x.agents, [d])[cost ? "cost" : "tokens"]])} fmt={cost ? price : compact} /></div>
         </div>
         <h4>Tasks</h4><TaskTable state={state} work={work} days={days} />
         <h4>Open agents {!!machine?.agents?.length && <span className="q">{memory(sum(machine.agents.map(a => a.memory)))} of memory together</span>}</h4><Agents agents={work.agents.filter(a => !a.closed)} days={days} state={state} />
 
-      </> : <p className="q">Reading stats…</p>}
+      </> : <Reading />}
       <LeftRunning />
       {work && <Notes loading={work.loading} />}
     </div></div></section>

@@ -20,16 +20,20 @@ export const memory = (v?: number | null) => v == null ? "" : v >= 2 ** 30 ? (v 
 
 function LeftRow({ p }: { p: Process }) {
   const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
   const stop = async () => {
+    setBusy(true);
     setMessage("Stopping…");
     const result = await post("/api/computer/local/process/stop", { pid: p.pid, start: p.start });
+    setBusy(result.ok);
     setMessage(result.ok ? "Stop requested" : result.error || "Could not stop");
   };
   return <div className="lf">
     <span className="el"><span className="m">{p.runs}</span><br />
       <span className="q">From {p.agent}, closed {ago(Date.now() / 1000, p.closed_at)}. {memory(p.memory)}</span>
     </span>
-    {message ? <span role="status">{message}</span> : <button className="b" onClick={stop}>Stop it</button>}
+    {message && <span role="status">{message}</span>}
+    {!busy && <button className="b" onClick={stop}>Stop it</button>}
   </div>;
 }
 
@@ -76,7 +80,7 @@ function Details({ m, tone, close }: { m: Computer; tone: string; close: () => v
     <section className="ug">
       <div className="uh"><svg width="18" height="18" viewBox="0 0 24 24">{chip}</svg><b>{m.name}</b>
         <span className="q">{[memory(m.memory_total), m.cores && plural(m.cores, "core")].filter(Boolean).join(", ")}</span>
-        <span className="sp" />{m.pressure && <span className={"prs1 " + tone}>Pressure {m.pressure}</span>}
+        <span className="sp" />{m.pressure && <span className={"prs1 " + tone}>Memory pressure {m.pressure}</span>}
       </div>
       <div className="mm">
         {m.memory_used != null && <span><span className="q">Memory used</span><b>{percent(m.memory_used)}</b><Spark m={m} index={1} tone={tone} /></span>}
@@ -90,10 +94,10 @@ function Details({ m, tone, close }: { m: Computer; tone: string; close: () => v
       </div>
     </section>
     {agents && <section className="ug mt1">
-      <div className="mr1 mh1"><span><b>Agents</b> <span className="q">{agents.length}, with everything they run</span></span><span />
+      {agents.length === 0 ? <p className="q">No agents are open.</p> : <div className="mr1 mh1"><span><b>Agents</b> <span className="q">{agents.length}, with everything they run</span></span><span />
         <b>{memory(agents.reduce((s, a) => s + a.memory, 0))}</b>
         <b>{agents.every(a => a.processor != null) && percent(agents.reduce((s, a) => s + a.processor!, 0))}</b>
-      </div>
+      </div>}
       {agents.map(a => <ProgramRow key={a.pane + a.name} p={a} max={agents[0].memory} close={close}
         href={a.repo ? agentHref(a.repo, a.name) : undefined} sub={[a.state, a.runs && "running " + a.runs].filter(Boolean).join(", ")} />)}
     </section>}
