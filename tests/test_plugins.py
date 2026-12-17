@@ -918,14 +918,14 @@ class FragmentInjectionTest(Sandbox):
 
         Four assertions below used `prompts()[-1]` to mean "the last binding", true only
         while the bindings happened to be the last thing assembled. They are not: the
-        writing rules (`spawn.unslop`) are appended after them unconditionally, so the
-        proxy broke the day that landed. Dropping that section BY ITS HEADING rather than
+        writing rules (`spawn.for_people`, `spawn.unslop`) are appended after them, so the
+        proxy broke the day that landed. Dropping those sections BY HEADING rather than
         by a count keeps each test on the question it was asking — where a fragment lands
         among the `--with` entries, whether it was truncated, whether it was flattened —
         and means another unconditional tail would not silently shift them again.
         """
-        label = config.prompts(self.repo)["section"]["unslop"]
-        head = f"{SECTION_PREFIX}{label}\n"
+        labels = config.prompts(self.repo)["section"]
+        head = tuple(f"{SECTION_PREFIX}{labels[k]}\n" for k in ("for-people", "unslop"))
         return [section_body(p) for p in self.h.started[-1]["prompts"]
                 if not p.startswith(head)]
 

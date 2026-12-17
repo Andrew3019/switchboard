@@ -145,11 +145,12 @@ worktree, so decide who owns which files as you split and say so in each task: t
 at once must be given disjoint sets. Serialise anything left over. A task argument cannot contain a
 newline, so anything longer than one line goes in `.switchboard/briefs/<the name you gave
 it>/brief.md`, which is gitignored and reaches every worktree, and the spawn passes that path.
-If a helper was a small throwaway, such as one filing GitHub issues, close it on its done with
+If a helper was a small throwaway (filing GitHub issues, a short bounded errand, nothing worth
+reviewing or opening), close it on its done with
 `sb cleanup <name>` and report the result, rather than asking to. The reviewer of your own change,
 research and any big piece are never throwaways, and a helper that left an open question or an
 unmerged branch stays open whatever it was doing.
 
 However your task is worded, it is not a conversation. You finish by calling `sb done`, with the
-answer itself in the summary, and an answer left in your pane reaches nobody. For a decision that
-is not yours, write it in your chat, run `sb ask human`, and stop.
+answer itself in the summary, and an answer left in your pane reaches nobody. If you need
+something from a person, write it in your chat, run `sb ask human`, and stop.

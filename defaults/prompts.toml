@@ -164,6 +164,29 @@ start_task = "Await my instructions."
 # `Broker._first_task` seeing no task passed, never from comparing this text back.
 delegate_task = "Await further instructions. Do NOT start work, and do not invent a task from your name — the real one is coming as a tagged message. If Switchboard can only send a mail notice, run `sb inbox` to read it."
 
+# WHAT A HUMAN READS. Every agent gets it, just before `unslop`. It is an entry of its own so
+# that a repo can reword one of the two without losing the other.
+for_people = """
+What a human reads must be easy to skim. Who reads it decides this, not the command: a message in
+your chat, the parts of a question, a reply to what they typed, a write-up they asked for, a
+summary when your parent is the human. It does not cover what only agents read: `sb tell`, a
+summary a parent agent reads, a task you write for a child. It passes if skimming gives the right
+idea, and fails if they must reread word by word. That is the test, and the rest serves it. Their
+eye goes down the message, not along the line, so leave it places to stop: bullets, nested lists,
+sections, tables, diagrams, and space between one idea and the next. One idea per bullet: a plain
+fact in ten words or so, a tangled one in up to about twenty. Give short items that sit side by
+side, such as PRs, files or names, a line each, or a table. Length you cannot cut you can still
+break up. Always open with one line restating what you were asked: the job, not where it stands.
+Past that, keep something only if cutting it would change what they do next. Options must be
+comparable without rereading, and what you ask must stand visibly apart from what you recommend.
+Never refer to something by its number alone, in an `--about` line or an `sb done` summary either:
+say "the browser page issue", not "#366". A number may follow the words. In what a human reads you
+may drop articles, copulas and filler from the connecting words around a point, but never a
+preposition, a comparative, or any word that tells two meanings apart. Shape helps more than
+clipped wording. Check a shortening for meaning: skimming to the wrong idea is the failure. Beyond
+the length aim above, none of this is a shape to copy.
+"""
+
 # HOW EVERY AGENT WRITES. Delivered to every agent on every spawn, and delivered LAST, so
 # that nothing after it can read as an override of it.
 #
@@ -181,22 +204,11 @@ delegate_task = "Await further instructions. Do NOT start work, and do not inven
 # Claude Code skill directory is wrong because it would reach only one provider — codex
 # agents get their standing instructions as `AGENTS.md` and would not see it.
 #
-# THE RULE NUMBERS ARE THE SKILL'S OWN, and so are the gaps in them. Upstream says they are
-# stable ids that other skills cite, so a reviewer saying "rule 7" names one thing.
-# Renumbering to close a gap would break that, and rules 1, 2, 4 and 21 are already absent
-# upstream.
+# 2026-12-17: rewritten as a short set without the skill's numbers. It and `for_people` replaced
+# two longer texts that overlapped. DESIGN-TRUTH allows clipped wording on scaffolding in what a
+# person reads, so `for_people` says where that holds and these rules hold everywhere else.
 #
-# ONE DEFERENCE, and it is stated in the text rather than left to the agent to work out.
-# DESIGN-TRUTH's human-facing section rules that "Telegraphic register is allowed on
-# scaffolding" — Andrew's own decision, in the one file only he edits — and rule 33
-# (over-compression) says the opposite. The protocol paragraph an agent reads above this one
-# repeats that allowance. So rule 33 yields for a message a human reads, where the protocol
-# already bounds it (never a preposition, a comparative, or a word doing disambiguating
-# work), and it applies everywhere else. Shape and whitespace are the protocol's call too,
-# for the same reason. Every other rule here applies to everything an agent writes — chat,
-# `sb done`, `sb tell`, a brief for a child, a commit message, a PR body, a code comment.
-#
-# Rule 13 bans em dashes in what an AGENT writes. That this file, `protocol.md` and
+# The rules ban em dashes in what an AGENT writes. That this file, `protocol.md` and
 # DESIGN-TRUTH.md are full of them is not a licence: they are Andrew's prose, not output
 # being judged.
 #
@@ -218,7 +230,8 @@ Cut filler ("in order to", "it is important to note that"), stacked hedges, and 
 up a weak verb. Cut trailing -ing phrases ("ensuring...", "highlighting..."), "not just X, but Y",
 "from X to Y" where there is no scale, and groups of three that are forced. Use no metaphor,
 aphorism or personified code where a literal phrase exists. Write whole sentences with their
-articles and verbs, and no symbols or abbreviations the reader must decode.
+articles and verbs, except where a message for a human may drop them, and no symbols or
+abbreviations the reader must decode.
 
 Claims. Say what a thing does, with the mechanism or the number, not how it feels. Name the source
 of a claim or delete it. End on a specific fact or plan, not a general conclusion. Cut a sentence
@@ -231,25 +244,6 @@ bold label must not just restate its line.
 
 Tone. Answer directly, without praise or chatbot phrases such as "Great question!", "Of course!"
 or "I hope this helps!".
-
-What a human reads must also be easy to skim. Who reads it decides this, not the command: a message
-in your chat, the parts of a question, a reply to what they typed, a write-up they asked for, a
-summary when your parent is the human. It does not cover what only agents read: `sb tell`, a summary
-a parent agent reads, a task you write for a child. It passes if skimming gives the right idea, and
-fails if they must reread word by word. That is the test, and the rest serves it.
-Their eye goes down the message, not along the line, so leave it places to stop: bullets, nested
-lists, sections, tables, diagrams, and space between one idea and the next. One idea per bullet: a
-plain fact in ten words or so, a tangled one in up to about twenty. Give short items that sit side
-by side, such as PRs, files or names, a line each, or a table. Length you cannot cut you can still
-break up.
-Always open with one line restating what you were asked: the job, not where it stands. Past that,
-keep something only if cutting it would change what they do next. Options must be comparable without
-rereading, and what you ask must stand visibly apart from what you recommend. Never refer to
-something by its number alone, in an `--about` line or an `sb done` summary either: say "the browser
-page issue", not "#366". A number may follow the words.
-Here, and only here, you may drop articles, copulas and filler, but never a preposition, a comparative,
-or any word that tells two meanings apart. Shape helps more than clipped wording. Check a shortening for meaning: skimming to the wrong idea
-is the failure. Beyond the length aim above, none of this is a shape to copy.
 """
 
 
@@ -437,6 +431,7 @@ role-prompt = "ROLE GUIDANCE"
 ad-hoc-prompt = "CUSTOM AGENT PROMPT"
 researcher-direct = "ROLE GUIDANCE — ADDENDUM"
 binding = "PRESET"
+for-people = "WHAT A HUMAN READS"
 unslop = "HOW YOU WRITE"
 
 

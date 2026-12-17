@@ -5195,6 +5195,12 @@ class Broker:
         # there is no state to condition on and no turn to wait for — see the entry on
         # `spawn.unslop` in defaults/prompts.toml for why it is not a preset or a guidance
         # row.
+        people_source, people_owner = self._configured_prompt_source("spawn.for_people")
+        segments.append({
+            "kind": "for-people", "source": people_source,
+            "condition": "always", "ownership": people_owner,
+            "included": True, "text": self._say("spawn.for_people"),
+        })
         unslop_source, unslop_owner = self._configured_prompt_source("spawn.unslop")
         segments.append({
             "kind": "unslop", "source": unslop_source,

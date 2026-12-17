@@ -171,7 +171,7 @@ class RolesTest(unittest.TestCase):
         everything else serves, and the rules say out loud which traffic they govern —
         an unscoped version of them was being applied to `sb tell` and to summaries a
         parent reads."""
-        p = config.prompt("spawn.unslop", self.repo)
+        p = config.prompt("spawn.for_people", self.repo)
         for part in ("easy to skim", "bullets", "sections", "only agents read"):
             with self.subTest(part=part):
                 self.assertIn(part, p)
@@ -181,7 +181,7 @@ class RolesTest(unittest.TestCase):
         rules exempted the two messages Andrew actually complained about — a session
         write-up answered in the pane, and a top orchestrator's `sb done` summary, whose
         parent is him. The genuine agent-to-agent exemption has to survive that."""
-        p = config.prompt("spawn.unslop", self.repo)
+        p = config.prompt("spawn.for_people", self.repo)
         self.assertIn("Who reads it decides", p)
         self.assertIn("summary when your parent is the human", p)
         self.assertNotIn("summary a parent reads, a task you write for a child", p)
@@ -193,7 +193,7 @@ class RolesTest(unittest.TestCase):
         A skimming reader moves DOWN the message, so it needs places to stop, and length
         that cannot be cut can still be broken up. "Without overdoing the spacing" pulled
         against that and is gone from every shipped prompt."""
-        every = " ".join([config.prompt("spawn.unslop", self.repo)]
+        every = " ".join([config.prompt("spawn.for_people", self.repo)]
                          + [r.prompt for r in roles.load(self.repo).values()])
         self.assertIn("down the message, not along the line", every)
         self.assertIn("break up", every)
@@ -205,7 +205,7 @@ class RolesTest(unittest.TestCase):
         with no rule for leaving something out gets optimised for completion, so the
         protocol asks the cut test instead. Both halves are asserted — the test is
         present, and the checklist has not grown back anywhere."""
-        p = config.prompt("spawn.unslop", self.repo)
+        p = config.prompt("spawn.for_people", self.repo)
         self.assertIn("cutting it would change what they do next", p)
         every = " ".join([p] + [r.prompt for r in roles.load(self.repo).values()])
         for gone in ("recommended answer", "questions numbered", "questions, numbered"):
@@ -217,7 +217,7 @@ class RolesTest(unittest.TestCase):
         is what turned one sentence into a ritual paragraph (DESIGN-TRUTH, 2026-08-14). It
         is unconditional and it survives once; counted over every shipped prompt, because
         the failure is a role file quietly teaching it a second time."""
-        texts = [config.protocol(self.repo), config.prompt("spawn.unslop", self.repo)]
+        texts = [config.protocol(self.repo), config.prompt("spawn.for_people", self.repo)]
         texts += [r.prompt for r in roles.load(self.repo).values()]
         self.assertEqual(1, sum(t.count("restating what you were asked") for t in texts))
         self.assertEqual(0, sum(t.count("Restate in one line") for t in texts))
@@ -237,7 +237,7 @@ class RolesTest(unittest.TestCase):
         around ten words for a plain fact, about twenty for a tangled one, judged by feel.
         The closing "nothing here is a shape to copy" said "no length to hit" and would
         have read as cancelling it, so that clause is scoped rather than left standing."""
-        p = config.prompt("spawn.unslop", self.repo)
+        p = config.prompt("spawn.for_people", self.repo)
         self.assertIn("a plain fact in ten words or so", p)
         self.assertIn("One idea per bullet", p)
         self.assertIn("Beyond the length aim above", p)
