@@ -53,6 +53,40 @@ function inRuns(entries: Talk[]): Talk[][] {
   return runs;
 }
 
+/** An agent's message, with a button that copies it and one on each block of code in it. */
+function Said({ text }: { text: string }) {
+  const html = useMemo(() => {
+    const doc = render(text);
+    doc.querySelectorAll("pre").forEach((pre) => {
+      const block = doc.createElement("div");
+      block.className = "code";
+      pre.replaceWith(block);
+      const button = doc.createElement("button");
+      button.className = "copy";
+      button.textContent = "Copy";
+      block.append(pre, button);
+    });
+    return doc.body.innerHTML;
+  }, [text]);
+  return (
+    <div
+      className="said"
+      onClick={async (e) => {
+        const button = (e.target as HTMLElement).closest<HTMLElement>(".copy");
+        if (!button) return;
+        const code = button.closest(".code")?.querySelector("pre")?.textContent?.replace(/\n$/, "");
+        const was = button.dataset.was ??= button.textContent!;
+        const ok = await navigator.clipboard.writeText(code ?? text).then(() => true, () => false);
+        button.textContent = ok ? "Copied" : "Not copied";
+        setTimeout(() => (button.textContent = was), 1500);
+      }}
+    >
+      <div className="md" dangerouslySetInnerHTML={{ __html: html }} />
+      <button className="copy">Copy message</button>
+    </div>
+  );
+}
+
 function Fold({ line, failed, children }: { line: string; failed?: string; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
@@ -73,8 +107,7 @@ const Line = memo(function Line({
   me: string;
   terminal: (() => void) | null;
 }) {
-  const html = useMemo(() => (x.kind === "agent" ? render(x.text || "").body.innerHTML : ""), [x]);
-  if (x.kind === "agent") return <div className="md" dangerouslySetInnerHTML={{ __html: html }} />;
+  if (x.kind === "agent") return <Said text={x.text || ""} />;
   if (x.kind === "user") {
     const from = x.from === null ? "You, in the terminal" : x.from === "human" ? null : <a href={agentHref(repo, x.from!, x.at, undefined, task)} className="m lnk">{x.from}</a>;
     return <div className={`me${x.from === "human" || x.from === null ? "" : " not-you"}`}>{from && <span className="q who">{from}</span>}{x.text}</div>;
