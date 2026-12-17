@@ -579,14 +579,23 @@ def preset_bindings(repo: Optional[Path] = None) -> tuple[tuple[str, ...], dict[
     A repo still holding the pre-rename `plugins.toml` is read from there — see
     `path_for_legacy`.
     """
-    shipped = read_toml(defaults_dir() / "presets.toml")
-    s = shared_path_for("presets_file", repo)
-    p = path_for_legacy("presets_file", "plugins_file", repo)
-    data = merge(shipped, read_toml(s) if s is not None else {})
-    data = merge(data, read_toml(p) if p is not None else {})
+    data = _preset_tables(repo)
     every = tuple(data.get("all") or ())
     per_role = {k: tuple(v) for k, v in (data.get("roles") or {}).items()}
     return every, per_role
+
+
+def preset_exceptions(repo: Optional[Path] = None) -> dict[str, tuple[str, ...]]:
+    """The bindings applied to every agent that a role does without: `[except]`, layered."""
+    return {k: tuple(v) for k, v in (_preset_tables(repo).get("except") or {}).items()}
+
+
+def _preset_tables(repo: Optional[Path]) -> dict:
+    s = shared_path_for("presets_file", repo)
+    p = path_for_legacy("presets_file", "plugins_file", repo)
+    data = merge(read_toml(defaults_dir() / "presets.toml"),
+                 read_toml(s) if s is not None else {})
+    return merge(data, read_toml(p) if p is not None else {})
 
 
 # -- plugin enablement ---------------------------------------------------------
