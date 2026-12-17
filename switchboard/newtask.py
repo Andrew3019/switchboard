@@ -633,7 +633,7 @@ class Request:
 
     def _message(self, n: int, job: dict, name: str, task: str, text: str, *,
                  say: str = "message", told: bool = True, **payload) -> None:
-        path = self._save(name, f"{self.id[:40]}-{n + 1}.md", text)
+        path = self._save(name, f"{self.id}-{n + 1}.md", text)
         with store.mutation(self.db):
             mid = store.put_message(self.db, from_agent=HUMAN, to_agent=name, kind="request",
                                     body=self._words(say, job, path), commit=False)
