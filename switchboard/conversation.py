@@ -50,7 +50,7 @@ class Mail:
             else:
                 ring = by_id[e["id"]] = {"at": e["created_at"], "ids": []}
                 self.rings.setdefault(same_words(as_sent(p["text"])), []).append(ring)
-                ids = [*p["inline_ids"], *p["notice_ids"]]
+                ids = [*p.get("inline_ids", ()), *p.get("notice_ids", ())]
             if ring:
                 ring["ids"] += [i for i in ids if i not in seen]
                 seen.update(ids)

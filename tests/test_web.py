@@ -185,6 +185,24 @@ class TaskPage(WebTest):
                          {"merge?": True, "which wording?": False})
 
 
+class Conversation(WebTest):
+    def test_mail_sent_before_events_named_their_messages_is_still_shown(self):
+        store.create_agent(self.db, name="w", role="worker")
+        mid = store.put_message(self.db, from_agent="lead", to_agent="w", kind="tell", body="go")
+        store.log_event(self.db, kind="ring_sent", agent="w", text="You have mail", repair=True)
+        store.log_event(self.db, kind="ring_sent", agent="w", text="[sb: from lead] go",
+                        repair=False, inline_ids=[mid])
+        saved = self.checkout / "session.jsonl"
+        saved.write_text("".join(
+            json.dumps({"type": "user", "message": {"role": "user", "content": text}}) + "\n"
+            for text in ("You have mail", "[sb: from lead] go")))
+        with mock.patch.object(web.agentpage, "transcript", lambda a, checkout: saved):
+            code, page = web.conversation_page(self.repo, "w", None, None, None)
+        self.assertEqual(code, 200)
+        self.assertEqual([(e["kind"], e.get("message"), e["text"]) for e in page["entries"]],
+                         [("note", None, "You have mail"), ("user", mid, "go")])
+
+
 class MarkdownReader(WebTest):
     def ask_linking(self, path: Path) -> None:
         qid = store.create_question(self.db, asker="w", target="human", body="look?")
