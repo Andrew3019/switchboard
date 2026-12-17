@@ -302,9 +302,6 @@ class CliBoundaryTest(unittest.TestCase):
             self.bad(["delegate", "do it", "--name", "x"])
         with mock.patch.dict(os.environ, clear=True):
             _validate(parse(["delegate"]))
-        # Not `sb start`: only a human runs it, and they are who `--about` is written for.
-        _validate(parse(["start", "--name", "lore2"]))
-        self.bad(["start", "--about", "two\nlines"])
         self.bad(["delegate", "do it", "--name", "x", "--about", "two\nlines"])
 
     def test_a_question_to_an_agent_is_capped_like_a_message(self):
@@ -372,7 +369,7 @@ class CliBoundaryTest(unittest.TestCase):
 
     def test_verbs_with_nothing_to_check_are_untouched(self):
         for argv in (["status"], ["inbox"], ["doctor"], ["init"], ["presets"],
-                     ["cleanup"], ["start", "--about", "a job"], ["start"]):
+                     ["cleanup"], ["new"], ["new", "fix it"]):
             _validate(parse(argv))           # must not raise
 
 

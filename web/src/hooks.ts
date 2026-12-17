@@ -55,6 +55,13 @@ export function useDraft(key: string): [string, (text: string) => void] {
   ];
 }
 
+/** Like useState, and kept in this browser. */
+export function useStored<T>(key: string, first: T): [T, (next: T | ((was: T) => T)) => void] {
+  const [value, setValue] = useState<T>(() => JSON.parse(localStorage.getItem(key) || "null") ?? first);
+  useEffect(() => localStorage.setItem(key, JSON.stringify(value)), [key, value]);
+  return [value, setValue];
+}
+
 /** Forget the half-written answers to questions that have closed. */
 export function dropClosedAnswers(repos: RepoState[]) {
   for (const r of repos.filter((r) => !r.error)) {

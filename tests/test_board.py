@@ -583,7 +583,7 @@ class LayoutTest(unittest.TestCase):
 
     def test_an_empty_board_says_what_to_do_instead_of_nothing(self):
         rows = board.layout(snap(), top=0, height=10, width=80, msg="")
-        self.assertIn("sb start", "".join(t for t, _ in rows))
+        self.assertIn("sb new", "".join(t for t, _ in rows))
 
     def test_the_header_counts_come_from_status_so_the_two_readouts_cannot_disagree(self):
         s = snap(agent("a", stalled=True), agent("b", gone=True, alive=False))

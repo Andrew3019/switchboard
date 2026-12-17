@@ -31,11 +31,12 @@ FIRST, ASSUMED, DONE = "Clarifying", "Building", "Done"
 STARTED = "stage_started"       # a main agent's own work began, or it became a main agent
 SPAWNED = "stage_set"           # the stage a main agent named when it started a helper
 UPDATE = "update"
+YOU_ASKED = "you_asked"         # the text a person typed to `sb new`, as it reached a task
 APPROVED, TAKEN_BACK = "merge_approved", "merge_taken_back"
 _SETS = (UPDATE, SPAWNED, "question_asked", "done", "done_repeated")
 _READ = _SETS + (STARTED, "question_escalated", "question_answered", "pr_linked",
                  "pr_claimed", "pr_renamed", "pr_merged", "pr_closed", "pr_reopened",
-                 "task_closed", "task_reopened", APPROVED, TAKEN_BACK)
+                 "task_closed", "task_reopened", APPROVED, TAKEN_BACK, YOU_ASKED)
 SENTENCE_MAX = 300
 
 
@@ -165,6 +166,9 @@ class History:
             if kind.startswith("task_"):
                 self._add(self._where(e["task_id"]), None, {
                     **row, "text": "Task closed" if kind == "task_closed" else "Task reopened"})
+                continue
+            if kind == YOU_ASKED:
+                self._add(self._where(e["task_id"]), None, {**row, "kind": "asked", "text": p["text"]})
                 continue
             if kind == STARTED:
                 life = (p["name"], p["spawn"])

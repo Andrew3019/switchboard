@@ -18,7 +18,7 @@ function EntryLine({ x, repo }: { x: Entry; repo: string }) {
       <span className="small muted" title={new Date(x.at * 1000).toLocaleString()}>{clock(x.at)}</span>
       <div className="wrap">
         {x.named && <span className="mono">{x.agent}: </span>}
-        {entryText(x)} <StageTag stage={x.stage} />
+        {x.kind === "asked" ? <span className="said">{entryText(x)}</span> : entryText(x)} <StageTag stage={x.stage} />
         {x.pr && <span className="small"> <PullLink repo={repo} pr={x.pr} /></span>}
         {x.answer && <div className="muted">You answered: {x.answer}</div>}
         {x.more && <div className="more muted">{x.more}</div>}

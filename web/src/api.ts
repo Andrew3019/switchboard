@@ -56,6 +56,30 @@ export type Question = {
   task_title: string | null;
   prs: PRName[];
   tree: Node[];
+  request?: string;
+};
+
+export type Job = {
+  n: number;
+  state: string;
+  lead: string;
+  task: { id: string; title: string | null } | null;
+  tail: string;
+  detail: string | null;
+  can: ("retry" | "send" | "undo")[];
+  undo_until: number | null;
+  links: string[];
+};
+
+export type Request = {
+  id: string;
+  at: number;
+  text: string;
+  state: "starting" | "asking" | "failed" | "done";
+  note: string | null;
+  can: ("retry" | "worker" | "task")[];
+  jobs: Job[];
+  question: { id: number; body: string } | null;
 };
 
 export type Stage = "Clarifying" | "Investigating" | "Building" | "In review" | "Merge ready" | "Done";
@@ -63,7 +87,7 @@ export type Stage = "Clarifying" | "Investigating" | "Building" | "In review" | 
 export type Entry = {
   id: number;
   at: number;
-  kind: "update" | "stage" | "question" | "report" | "event";
+  kind: "update" | "stage" | "question" | "report" | "event" | "asked";
   text: string | null;
   more: string | null;
   stage: Stage | null;
@@ -180,6 +204,7 @@ export type RepoState = {
   tasks: Task[];
   no_task: PR[];
   questions: Question[];
+  requests: Request[];
   between: Question[];
   stuck: Stuck[];
 };

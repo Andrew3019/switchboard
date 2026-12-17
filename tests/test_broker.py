@@ -1075,9 +1075,8 @@ class BrokerTest(unittest.TestCase):
         there are roles, and which."""
         self.b.delegate("t", topic="t", role="worker", me="orch")
         joined = " ".join(self.h.started[0]["prompts"])
-        for role in ("dispatcher", "worker", "researcher", "reviewer"):
-            with self.subTest(role=role):
-                self.assertIn(role, joined)
+        listed = joined.split("The roles that exist are: ")[1].split(".")[0]
+        self.assertEqual({"worker", "researcher", "reviewer"}, set(listed.split(", ")))
 
     def test_the_role_list_is_generated_from_the_roles_and_not_written_down(self):
         """The whole of the requirement, and the only test that can tell the two apart:
@@ -5467,11 +5466,11 @@ class ForkBaseTest(unittest.TestCase):
         self.assertEqual(err, "")
 
     def test_nothing_overrides_the_inherited_base_any_more(self):
-        """`--base` went with `sb workspace new`. What a fork starts from is the caller's
-        own branch, or `origin/main` when that branch IS main — and there is no longer a
-        third answer anyone can ask for."""
-        import inspect
-        self.assertNotIn("base", inspect.signature(self.b.delegate).parameters)
+        """`--base` went with `sb workspace new`. What an agent's fork starts from is the
+        caller's own branch, or `origin/main` when that branch IS main."""
+        from switchboard.cli import build_parser
+        with self.assertRaises(SystemExit):
+            build_parser().parse_args(["delegate", "t", "--base", "x"])
         self._git("checkout", "-q", "-b", "fix-thing")
         self._git("branch", "release")
         self._fork()

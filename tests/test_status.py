@@ -1791,7 +1791,7 @@ class StatusTest(unittest.TestCase):
 
 
 _STATUS_JSON_SAMPLE = {                                  # a minimal legal argv per verb
-    "start": ["--about", "a job"], "delegate": ["do a thing", "--about", "a job"],
+    "new": ["do a thing"], "start": ["--about", "a job"], "delegate": ["do a thing", "--about", "a job"],
     "tell": ["w1", "hi"], "inbox": [], "waiting": [],
     "done": ["finished"], "ask": ["human", "which branch?"], "answer": ["1", "main"],
     "resolve": ["1"], "withdraw": ["1"], "escalate": ["1"], "questions": [],
@@ -1869,11 +1869,10 @@ class StatusCliTest(unittest.TestCase):
                          "a verb was added or removed")
 
     def test_naming_an_agent_is_spelled_the_same_way_everywhere(self):
-        """One way to name an agent: `--name`, on both verbs that spawn. `--agent` was
-        the odd one out on `sb workspace new`, and went with it."""
+        """One way to name an agent: `--name`. `--agent` was the odd one out on
+        `sb workspace new`, and went with it."""
         from switchboard.cli import build_parser
-        for argv in (["start", "--name", "x"], ["delegate", "t", "--name", "x"]):
-            self.assertEqual(build_parser().parse_args(argv).name, "x")
+        self.assertEqual(build_parser().parse_args(["delegate", "t", "--name", "x"]).name, "x")
         with self.assertRaises(SystemExit):
             build_parser().parse_args(["delegate", "t", "--agent", "x"])
 

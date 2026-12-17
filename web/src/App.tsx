@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { State, getJSON } from "./api";
+import { State, enc, getJSON } from "./api";
 import { NeedsYou } from "./NeedsYou";
 import { Activity } from "./Activity";
 import { dropClosedAnswers } from "./hooks";
@@ -61,6 +61,13 @@ export function App() {
   const all = state?.repos ?? [];
   const repos = repo ? all.filter((r) => r.id === repo) : all;
   const asking = all.reduce((n, r) => n + r.questions.length, 0);
+  const about =
+    where.view === "task" ? id
+    : where.view === "pr" ? all.find((r) => r.id === inRepo)?.tasks.find((t) => t.prs.some((p) => p.url === url))?.id
+    : undefined;
+  const focus = where.params.get("new");
+  const newTask = `#/activity?new=${(Number(focus) || 0) + 1}${
+    inRepo && where.view !== "activity" ? `&repo=${enc(inRepo)}&task=${enc(about || "")}` : ""}`;
   const updated = fetchedAt ? Math.round((tick - fetchedAt) / 1000) : null;
 
   return (
@@ -81,6 +88,7 @@ export function App() {
               Needs you <span className="count mono">{asking}</span>
             </a>
             <a href="#/activity" className={where.view === "activity" ? "on" : ""}>Activity</a>
+            <a href={newTask}>New task</a>
           </nav>
           <div className="repos" aria-label="Repos">
             <button className={repo === null ? "on" : ""} onClick={() => setRepo(null)}>All repos</button>
@@ -99,7 +107,7 @@ export function App() {
       {error && <div className="banner">Cannot reach sb web: {error}</div>}
       {!state && !error && <main className="empty">Loading…</main>}
       {state && where.view === "needs" && <NeedsYou state={state} repos={repos} />}
-      {state && where.view === "activity" && <Activity state={state} repos={repos} />}
+      {state && where.view === "activity" && <Activity state={state} repos={repos} filter={repo} from={inRepo ? { repo: inRepo, task: where.params.get("task") || "" } : null} focus={focus} />}
       {state && where.view === "task" && <TaskPage key={`${inRepo} ${id}`} repo={inRepo} id={id} state={state} at={at} />}
       {state && where.view === "pr" && <PullPage key={`${inRepo} ${url}`} repo={inRepo} url={url} state={state} />}
       {state && where.view === "read" && (

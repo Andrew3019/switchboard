@@ -406,6 +406,15 @@ reserve_mb = 1024
 per_agent_mb = 500
 
 
+[dispatch]
+# The one model call behind `sb new` and the New task box (`switchboard/dispatcher.py`,
+# prompt in `defaults/dispatch.md`). It reads the person's text once and says what to start.
+# A tier from models.toml: a `claude` one, or a `codex` one on codex's own API.
+model = "cheap"
+# Seconds to wait for an answer before nothing is started and the person is offered a choice.
+timeout = 30
+
+
 [limits]
 # Limits. The caps below are in characters; none is a buffer limit, and they are smell
 # detectors. The retention entry at the end is a calendar-day limit instead.

@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { PR, RepoState, State, Task, TaskPR, ago, enc, plural, post } from "./api";
 import { useTitle } from "./hooks";
-import { ActivityPill, PullLink, StageTag, TaskLink, entryText } from "./parts";
+import { NewTask } from "./NewTask";
+import { ActivityPill, PullLink, StageTag, TaskLink, clip, entryText } from "./parts";
 import { PickTask } from "./TaskForms";
 
 const STAGES = ["clarifying", "investigating", "building", "in review", "merge ready", "done"];
@@ -25,7 +26,7 @@ function TaskRow({ repo, task, now }: { repo: string; task: Task; now: number })
       {task.newest && (
         <div className="wrap">
           {task.newest.named && <span className="mono">{task.newest.agent}: </span>}
-          {entryText(task.newest)}
+          {clip(entryText(task.newest), 240)}
         </div>
       )}
       <div className="small muted">{countPulls(task.prs)}</div>
@@ -111,11 +112,14 @@ function RepoTasks({ repo, now }: { repo: RepoState; now: number }) {
   );
 }
 
-export function Activity({ state, repos }: { state: State; repos: RepoState[] }) {
+export function Activity({ state, repos, filter, from, focus }: {
+  state: State; repos: RepoState[]; filter: string | null; from: { repo: string; task: string } | null; focus: string | null;
+}) {
   useTitle("Activity");
   const shown = repos.filter((r) => r.tasks.length || r.no_task.length || r.error || r.status_error);
   return (
     <main className="activity">
+      <NewTask state={state} filter={filter} from={from} focus={focus} />
       {shown.length === 0 && (
         <div className="empty">
           <h2>No tasks yet.</h2>

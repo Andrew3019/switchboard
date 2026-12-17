@@ -1105,7 +1105,8 @@ class IsolationTest(Sandbox):
         level lands here, which is the point."""
         verbs = set(cli.build_parser()._subparsers._group_actions[0].choices)
         higher = {"presets",                            # level 1
-                  "delegate", "start",                  # level 2
+                  "delegate", "new",                    # level 2
+                  "start",                              # retired, answers before anything
                   # level 2 for `delegate`'s own reason and no other: a conflicting merge
                   # spawns ONE integrator through the same call, so the same fragments have
                   # to be loadable. The git plumbing either side of that is level 0 work.
@@ -1134,24 +1135,11 @@ class IsolationTest(Sandbox):
                       [section_body(p) for p in self.h.started[0]["prompts"]])
         self.assertNeverImported()
 
-    def test_2_start_spawns_normally(self):
-        # As a human: `sb start` is refused for agents, and this suite is run from a
-        # Claude Code session, whose markers the test process inherits.
-        with mock.patch.dict(os.environ):
-            for var in cli._AGENT_SESSION_ENV:
-                os.environ.pop(var, None)
-            code, out, err = self.run_sb("start", "--about", "a job")
-        self.assertEqual(code, 0, err)
-        self.assertEqual(len(self.h.started), 1)
-        self.assertNeverImported()
-
-    def test_2_both_spawn_verbs_are_covered(self):
-        """It has to be both: testing `delegate` alone would have passed on the day
-        `start` was silently getting no bindings at all. There were three until
-        `sb workspace new` was deleted; nothing else spawns now."""
-        covered = {n.split("_2_")[1].split("_")[0] for n in dir(self)
-                   if n.startswith("test_2_") and "spawns_normally" in n}
-        self.assertEqual(covered, {"delegate", "start"})
+    def test_start_says_to_use_new_and_starts_nothing(self):
+        code, out, err = self.run_sb("start", "do a thing", "--about", "a job")
+        self.assertEqual(code, 2)
+        self.assertIn("sb new", err)
+        self.assertEqual(self.h.started, [])
 
     # 3 ------------------------------------------------------------------
 

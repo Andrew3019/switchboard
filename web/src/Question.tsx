@@ -20,9 +20,9 @@ export function QuestionCard({
   const at = `q-${repo}-${q.id}`;
   const back = `${page}${page.includes("?") ? "&" : "?"}at=${enc(at)}`;
 
-  async function act(verb: "answer" | "resolve") {
+  async function act(verb: "answer" | "resolve", said = text) {
     setBusy(true);
-    const r = await post(`/api/q/${enc(repo)}/${q.id}/${verb}`, verb === "answer" ? { text } : {});
+    const r = await post(`/api/q/${enc(repo)}/${q.id}/${verb}`, verb === "answer" ? { text: said } : {});
     setBusy(false);
     setMsg(r.ok ? { ok: true, text: verb === "answer" ? "Answer sent." : "Marked resolved." } : { ok: false, text: r.error || "failed" });
     if (r.ok) setText("");
@@ -32,7 +32,7 @@ export function QuestionCard({
     <article className="card qcard" id={at}>
       <div className="qmain">
         <div className="meta">
-          <span>asked by <span className="mono strong">{q.asker}</span></span>
+          {q.request ? <span>about what you typed in New task</span> : <span>asked by <span className="mono strong">{q.asker}</span></span>}
           <span>·</span>
           <span>open {span(now - q.created_at)}</span>
           {q.escalated_at && (
@@ -82,7 +82,8 @@ export function QuestionCard({
                   <button
                     key={i}
                     className={`opt${o.recommended ? " rec" : ""}${text === full ? " picked" : ""}`}
-                    onClick={() => setText(full)}
+                    disabled={busy}
+                    onClick={() => (q.request ? act("answer", full) : setText(full))}
                   >
                     <span className="opt-label">{o.label}</span>
                     {o.recommended && <span className="opt-rec">Recommended</span>}
@@ -126,18 +127,20 @@ export function QuestionCard({
               Send answer
             </button>
             <button className="btn" disabled={busy} onClick={() => act("resolve")}>
-              Mark resolved, no answer
+              {q.request ? "Never mind" : "Mark resolved, no answer"}
             </button>
-            <AgentActions repo={repo} name={q.asker} />
+            {!q.request && <AgentActions repo={repo} name={q.asker} />}
           </div>
           {msg && <div className={msg.ok ? "ok-msg" : "err-msg"}>{msg.text}</div>}
         </div>
       </div>
-      <aside className="qtree" aria-label="Agent tree">
-        <div className="lbl">Who is asking</div>
-        <TreeList nodes={q.tree} highlight={q.asker} now={now} detail={false} />
-        <Legend />
-      </aside>
+      {!q.request && (
+        <aside className="qtree" aria-label="Agent tree">
+          <div className="lbl">Who is asking</div>
+          <TreeList nodes={q.tree} highlight={q.asker} now={now} detail={false} />
+          <Legend />
+        </aside>
+      )}
     </article>
   );
 }

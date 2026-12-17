@@ -28,6 +28,9 @@ function Between({ q, repo, now }: { q: Question; repo: RepoState; now: number }
   );
 }
 
+const NEW = "new";
+const group = (q: Question) => (q.request ? NEW : q.task_id);
+
 export function NeedsYou({ state, repos }: { state: State; repos: RepoState[] }) {
   const now = state.now;
   const asking = repos.filter((r) => r.questions.length);
@@ -49,7 +52,7 @@ export function NeedsYou({ state, repos }: { state: State; repos: RepoState[] })
           </div>
         )}
         {asking.map((r) => {
-          const tasks = [...new Set(r.questions.map((q) => q.task_id))];
+          const tasks = [...new Set(r.questions.map(group))];
           return (
             <div key={r.id} className="repo-block">
               <div className="repo-head">
@@ -57,12 +60,14 @@ export function NeedsYou({ state, repos }: { state: State; repos: RepoState[] })
                 <span className="mono small muted">{r.checkout}</span>
               </div>
               {tasks.map((task) => {
-                const qs = r.questions.filter((q) => q.task_id === task);
+                const qs = r.questions.filter((q) => group(q) === task);
                 return (
                   <div key={task} className="tree-group">
                     <div className="tree-line">
                       <span className="lbl">Task</span>
-                      {task ? (
+                      {task === NEW ? (
+                        <a href="#/activity" className="strong">New task</a>
+                      ) : task ? (
                         <TaskLink repo={r.id} task={{ id: task, title: qs[0].task_title }} />
                       ) : (
                         <span className="strong">No task</span>
