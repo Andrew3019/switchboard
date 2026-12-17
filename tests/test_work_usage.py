@@ -142,15 +142,25 @@ def test_a_broken_price_file_costs_only_the_prices(place, text):
     assert (day["tokens"], day["cost"], day["missing"]) == (15, None, [])
 
 
-def test_time_counts_subagents_and_a_day_with_only_time_has_no_tokens(place):
-    for name, meta in (("s1", {"id": "s1", "session_id": "s1"}),
-                       ("sub", {"id": "sub", "session_id": "s1"})):
-        save(place.codex / f"rollout-x-{name}.jsonl", {"type": "session_meta", "payload": meta},
-             {"type": "event_msg", "timestamp": "2026-01-02T12:00:00Z",
-              "payload": {"type": "task_complete", "duration_ms": 2000}})
+def test_time_is_the_main_session_only_while_tokens_include_an_overlapping_subagent(place):
+    for name, at, seconds in (("s1", "12:01:00", 60), ("sub", "12:00:50", 40)):
+        save(place.codex / f"rollout-x-{name}.jsonl",
+             {"type": "session_meta", "payload": {"id": name, "session_id": "s1"}},
+             count(datetime.fromisoformat("2026-01-02T12:00:30+00:00").timestamp(), 15,
+                   input_tokens=10, output_tokens=5),
+             {"type": "event_msg", "timestamp": f"2026-01-02T{at}Z",
+              "payload": {"type": "task_complete", "duration_ms": seconds * 1000}})
     a = Usage(place.prices).read(place.repo, [place.agent])["worker-a", 1]
     [day] = a["days"].values()
-    assert day == {"tokens": None, "seconds": 4, "cost": None, "missing": []}
+    assert (day["tokens"], day["seconds"]) == (30, 60)
+
+
+def test_a_day_with_only_time_has_no_tokens(place):
+    save(place.claude, {"type": "system", "subtype": "turn_duration", "durationMs": 2000,
+                        "timestamp": "2026-01-02T12:00:00Z"})
+    a = Usage(place.prices).read(place.repo, [place.agent])["worker-a", 1]
+    [day] = a["days"].values()
+    assert day == {"tokens": None, "seconds": 2, "cost": None, "missing": []}
 
 
 def test_an_answer_that_names_no_model_is_counted_and_said_to_be_unpriced(place):

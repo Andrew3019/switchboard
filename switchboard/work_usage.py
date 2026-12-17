@@ -282,7 +282,8 @@ class Usage:
 
         `tool`, `context` and `recent` are None for an agent with no saved conversation. A day
         has `tokens`, `seconds` and `cost`, each None when that day has no record of it, and
-        `missing`, the models that have no list price.
+        `missing`, the models that have no list price. `seconds` is the agent's own turns only:
+        its subagents work during those.
         """
         homes = repo.db_path.parent / codex.HOMES_DIRNAME
         with self.lock:
@@ -331,7 +332,7 @@ class Usage:
                 d["missing"] |= x["missing"]
                 if x["cost"] is not None:
                     d["cost"] = (d["cost"] or 0) + x["cost"]
-        for end, seconds in (t for log in logs for t in log.turns):
+        for end, seconds in main.turns if main else []:
             for day, part in _split_by_day(end, seconds):
                 on(day)["seconds"] = (on(day)["seconds"] or 0) + part
         since = time.time() - RECENT
