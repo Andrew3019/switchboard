@@ -182,7 +182,7 @@ class Cache:
         self.pr_error: dict[str, str] = {}
         self.sync_at: dict[str, float] = {}
         self.syncing: dict[str, Future] = {}
-        self.github: dict[tuple[str, str], dict] = {}       # the last good read of each pull request
+        self.github: dict[tuple[str, str], dict] = {}
         self.pool = ThreadPoolExecutor(max_workers=8)
         self.sync_pool = ThreadPoolExecutor(max_workers=8)
 

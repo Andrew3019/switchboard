@@ -31,7 +31,7 @@ FIRST, ASSUMED, DONE = "Clarifying", "Building", "Done"
 STARTED = "stage_started"       # a main agent's own work began, or it became a main agent
 SPAWNED = "stage_set"           # the stage a main agent named when it started a helper
 UPDATE = "update"
-APPROVED, TAKEN_BACK = "merge_approved", "merge_taken_back"   # a person's word, see `pulls`
+APPROVED, TAKEN_BACK = "merge_approved", "merge_taken_back"
 _SETS = (UPDATE, SPAWNED, "question_asked", "done", "done_repeated")
 _READ = _SETS + (STARTED, "question_escalated", "question_answered", "pr_linked",
                  "pr_claimed", "pr_renamed", "pr_merged", "pr_closed", "pr_reopened",
@@ -108,9 +108,9 @@ class History:
             "SELECT * FROM task_prs WHERE task_id IS NOT NULL")}
         self._into = dict(db.execute("SELECT id, moved_to FROM tasks").fetchall())
         self.own: dict[tuple, Optional[dict]] = {}
-        self.asked_on: dict[int, list[str]] = {}            # question -> pull requests
-        self.linkers: dict[str, Optional[tuple]] = {}       # pull request -> the spawn that linked it
-        self.approvals: dict[str, dict] = {}                # pull request -> one not taken back
+        self.asked_on: dict[int, list[str]] = {}
+        self.linkers: dict[str, Optional[tuple]] = {}
+        self.approvals: dict[str, dict] = {}
         self._task: dict[str, list[dict]] = {}
         self._pr: dict[str, list[dict]] = {}
         self._read(db)

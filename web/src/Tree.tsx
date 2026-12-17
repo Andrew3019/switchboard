@@ -51,7 +51,7 @@ export function TreeList({
               <span className={`mono${n.finished ? " muted" : ""}`}>{n.name}</span>
             </div>
             {detail && <div className="node-say">{say(n, now)}</div>}
-            {repo && <div className="row node-acts"><AgentActions repo={repo} name={n.name} small /></div>}
+            {repo && !n.deleted && <div className="row node-acts"><AgentActions repo={repo} name={n.name} small /></div>}
           </div>
         );
       })}

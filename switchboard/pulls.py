@@ -26,11 +26,6 @@ def short(commit: str) -> str:
     return commit[:7]
 
 
-# ---------------------------------------------------------------------------
-# Reading
-# ---------------------------------------------------------------------------
-
-
 def github(url: str, cwd, saved: Optional[int] = None) -> tuple[Optional[dict], Optional[str]]:
     """What GitHub has now, in one call, or why it did not say. `saved` is the comment's id."""
     got, error = tasks._gh(["pr", "view", url, "--json", _FIELDS], cwd)
@@ -111,11 +106,6 @@ def receiver(past: stages.History, row: sqlite3.Row,
                 and (x["spawn"] or 0) < (m["spawn"] or 0)]
         m = max(over, key=lambda x: x["spawn"] or 0, default=None)
     return m["name"] if m in can else None
-
-
-# ---------------------------------------------------------------------------
-# A person's word
-# ---------------------------------------------------------------------------
 
 
 def _row(past: stages.History, url: str) -> sqlite3.Row:
