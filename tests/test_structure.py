@@ -218,8 +218,8 @@ class WorktreeIsNotTopnessTest(Fixture, unittest.TestCase):
         self.assertEqual(self.h.calls_of("create_worktree"), [kid])
 
     def test_a_sub_orchestrators_whole_subtree_stays_in_one_space(self):
-        """Three deep. DESIGN-TRUTH: "a sub-lead a lead spawns is a tab in the lead's
-        space, and its whole subtree stays in that one space"."""
+        """Three deep. DESIGN-TRUTH: "A worker's whole subtree therefore stays in
+        that one space by default"."""
         lead = self.b.delegate("t", topic="t", role="lead", me=self._top())
         sub = self.b.delegate("t", topic="t", role="lead", me=lead)
         kid = self.b.delegate("t", topic="t", role="worker", me=sub)
@@ -240,9 +240,8 @@ class WorktreeIsNotTopnessTest(Fixture, unittest.TestCase):
 
 
 class BareAgentCannotDelegateTest(Fixture, unittest.TestCase):
-    """DESIGN-TRUTH: "A bare agent's delegate is refused outright — and since 2026-08-31
-    no SHIPPED role is bare, so that refusal is now for a role a repo declared without
-    `spawn`."
+    """DESIGN-TRUTH: "An agent whose set lacks `spawn` is refused when it delegates, though
+    no role leaves it out now."
 
     Nothing enforced this before, and it was not hypothetical: a `worker`-role agent in the
     live store had spawned 17 children, orchestrators among them.
