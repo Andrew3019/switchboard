@@ -2280,6 +2280,8 @@ def next_focus(rows, name: str) -> Optional[str]:
     two-pane layout. So this takes the reading that needs no explaining — the row below,
     or the row above when the one going away was the last.
 
+    AGENTS BELOW `name` ARE NOT CANDIDATES. Cleanup closes them with it.
+
     ARCHIVED ROWS ARE NOT CANDIDATES. Archived is exactly "herdr has no pane for it"
     (`AgentStatus.archived`), and focusing a pane that does not exist gets a refusal
     instead of a board. `a` draws those rows, so they are in what this is given and have
@@ -2290,10 +2292,14 @@ def next_focus(rows, name: str) -> Optional[str]:
     """
     order = [a.name for a in rows]
     i = order.index(name) if name in order else -1
-    below = [a.name for a in rows[i + 1:] if not a.archived and a.name != name]
+    going, level = {name}, {name}
+    while level:
+        level = {a.name for a in rows if a.parent in level} - going
+        going |= level
+    below = [a.name for a in rows[i + 1:] if not a.archived and a.name not in going]
     if below:
         return below[0]
-    above = [a.name for a in rows[:max(i, 0)] if not a.archived and a.name != name]
+    above = [a.name for a in rows[:max(i, 0)] if not a.archived and a.name not in going]
     return above[-1] if above else None
 
 
