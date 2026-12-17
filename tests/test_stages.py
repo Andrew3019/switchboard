@@ -1,0 +1,191 @@
+"""Stages: who must name one, which one a task shows, and what never reaches GitHub."""
+
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from switchboard import pr_comment, stages, store, tasks
+
+BODY = "## What you need to do\n- [ ] Try it\n\n## What changed\nIt.\n\n## Verified and reviewed\nYes."
+
+
+def pull(n, branch, **extra):
+    return {"number": n, "title": f"PR {n}", "url": f"https://github.com/o/r/pull/{n}",
+            "headRefName": branch, "state": "OPEN", "author": {"login": "andrew"},
+            "createdAt": "2030-01-01T00:00:00Z", "isDraft": False, "isCrossRepository": False,
+            "reviewDecision": "", "statusCheckRollup": [], **extra}
+
+
+class StageTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.repo = Path(tmp.name).resolve()
+        self.db = store.connect(path=self.repo / "state.db")
+        self.addCleanup(self.db.close)
+        self.prs, self.comments, self.branch = {}, {}, "main"
+        for p in (mock.patch.object(tasks, "_gh", self.gh),
+                  mock.patch.object(tasks, "_git", self.git),
+                  mock.patch.object(store, "main_checkout", lambda repo: self.repo)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def git(self, cwd, *args):
+        if args[0] == "branch":
+            return self.branch + "\n"
+        return "" if args[0] == "show-ref" else None
+
+    def gh(self, args, cwd, send=None):
+        if args[:2] == ["api", "user"]:
+            return {"login": "andrew"}, None
+        if args[:2] == ["pr", "view"] and args[-1] == "comments":
+            return {"comments": [{"viewerDidAuthor": True, "body": b, "url": f"{args[2]}#issuecomment-{i}"}
+                                 for i, b in self.comments.items()]}, None
+        if args[:2] == ["pr", "view"]:
+            return self.prs[args[2]], None
+        if args[:2] == ["pr", "list"]:
+            return [p for p in self.prs.values() if p["state"] == "OPEN"], None
+        n = 1 if "POST" in args else int(args[-1].rsplit("/", 1)[1])
+        if send:
+            self.comments[n] = send["body"]
+        return {"id": n, "body": self.comments[n]}, None
+
+    def agent(self, name, task=None, parent=None):
+        task = task or tasks.create(self.db, title=name, by="human")
+        store.create_agent(self.db, name=name, role="worker", task_id=task, pane_id="p1",
+                           parent=parent, cwd=str(self.repo))
+        store.log_event(self.db, kind="delegate", agent=name, task_id=task, stages=True)
+        tasks.joined(self.db, name)
+        return task
+
+    def link(self, n, branch, me="lead", **extra):
+        pr = pull(n, branch, **extra)
+        self.prs[pr["url"]] = pr
+        tasks.link(self.db, pr["url"], me=me, cwd=self.repo)
+        return pr["url"]
+
+    def update(self, text, stage=None, me="lead", **kw):
+        landing = stages.update(self.db, me, text, stage=stage, cwd=self.repo, **kw)
+        self.assertEqual(pr_comment.push(self.db, landing.prs, self.repo), [])
+        return landing
+
+    def test_only_a_main_agent_or_one_with_an_open_pull_request_must_name_a_stage(self):
+        tid = self.agent("lead")
+        self.agent("helper", task=tid, parent="lead")
+
+        def must(me, what="report"):
+            return stages.plan(self.db, me, stage=None, cwd=self.repo, must=what)
+
+        for what in ("report", "spawn"):
+            with self.assertRaisesRegex(stages.Refused, "Merge ready"):
+                must("lead", what)
+        must("helper")
+        self.link(1, "one", me="helper")
+        must("helper", "spawn")
+        with self.assertRaises(stages.Refused):
+            must("helper")
+
+    def test_a_task_shows_whichever_open_work_is_furthest_behind(self):
+        tid = self.agent("lead")
+        self.branch = "one"
+        one = self.link(1, "one")
+        self.update("passed", "Merge ready")
+        self.assertEqual(stages.History(self.db).stage(tid)["stage"], "Merge ready")
+        self.branch = "two"
+        self.assertTrue(self.update("second job", "Building").own)
+        now = stages.History(self.db).stage(tid)
+        self.assertEqual(stages.say(now), "Building, 1 merge ready, 1 building")
+        self.prs[one].update(state="MERGED", mergedAt="2030-01-02T00:00:00Z")
+        tasks.sync(self.db, self.repo)
+        self.assertEqual(stages.say(stages.History(self.db).stage(tid)), "Building")
+
+    def test_a_question_and_a_report_stay_off_the_pull_request(self):
+        tid = self.agent("lead")
+        self.branch = "one"
+        self.update("written before it opened")
+        url = self.link(1, "one")
+        for kind, said in (("question_asked", {"question": 1, "target": "human"}), ("done", {})):
+            store.log_event(self.db, kind=kind, agent="lead", task_id=tid, text="SECRET", **said,
+                            stage="In review", prs=[url], own=False)
+        pr_comment.write(self.db, url, BODY, me="lead", cwd=self.repo)
+        self.assertNotIn("SECRET", self.comments[1])
+        self.assertIn("written before it opened", self.comments[1])
+        self.assertIn("Stage: **In review**", self.comments[1])
+        self.assertEqual(sum("SECRET" == x["text"]
+                             for x in stages.History(self.db).timeline(tid)), 2)
+
+    def test_an_edit_on_github_survives_updates_and_refuses_a_new_summary_once(self):
+        self.agent("lead")
+        self.branch = "one"
+        url = self.link(1, "one")
+        pr_comment.write(self.db, url, BODY, me="lead", cwd=self.repo)
+        self.comments[1] = self.comments[1].replace("[ ]", "[x]").replace("\n", "\r\n")
+        self.update("more news")
+        self.assertIn("- [x] Try it", self.comments[1])
+        self.assertIn("more news", self.comments[1])
+        with self.assertRaisesRegex(ValueError, r"- \[x\] Try it"):
+            pr_comment.write(self.db, url, BODY + " Again.", me="lead", cwd=self.repo)
+        self.assertNotIn("Again.", self.comments[1])
+        pr_comment.write(self.db, url, BODY + " Again.", me="lead", cwd=self.repo)
+        self.assertIn("Again.", self.comments[1])
+        self.assertEqual(len(self.comments), 1)
+
+    def test_only_the_summary_is_replaced_whatever_else_stands_around_it(self):
+        self.agent("lead")
+        self.branch = "one"
+        self.comments[7] = "The marker `<!-- sb:timeline -->` is how sb finds it."
+        url = self.link(1, "one")
+        pr_comment.write(self.db, url, BODY, me="lead", cwd=self.repo)
+        self.assertEqual(self.comments[7], "The marker `<!-- sb:timeline -->` is how sb finds it.")
+        self.comments[1] += " my own note"
+        self.update("news")
+        self.assertIn("news", self.comments[1])
+        self.assertIn("my own note", self.comments[1])
+        self.comments[1] = cut = self.comments[1].replace(pr_comment.END, "")
+        stages.update(self.db, "lead", "more", cwd=self.repo)
+        self.assertIn("lost its last line", pr_comment.push(self.db, [url], self.repo)[0])
+        self.assertEqual(self.comments[1], cut)
+
+    def test_a_summary_posted_without_sb_is_not_replaced_unseen(self):
+        self.agent("lead")
+        self.branch = "one"
+        url = self.link(1, "one")
+        self.comments[1] = BODY.replace("[ ]", "[x]")
+        self.update("news")
+        with self.assertRaisesRegex(ValueError, r"- \[x\] Try it"):
+            pr_comment.write(self.db, url, BODY, me="lead", cwd=self.repo)
+
+    def test_a_helper_cannot_set_the_stage_of_another_agents_pull_request(self):
+        tid = self.agent("lead")
+        self.agent("helper", task=tid, parent="lead")
+        url = self.link(1, "one")
+        with self.assertRaisesRegex(ValueError, "only the agent that linked"):
+            tasks.link(self.db, url, me="helper", cwd=self.repo, stage="Merge ready")
+        tasks.link(self.db, url, me="lead", cwd=self.repo, stage="Merge ready")
+        self.assertIn("Merge ready", [x["stage"] for x in stages.History(self.db).pr_timeline(url)])
+
+    def test_a_pull_request_merged_before_it_was_linked_is_left_alone(self):
+        self.agent("lead")
+        old = self.link(1, "old", state="MERGED", mergedAt="2020-01-02T00:00:00Z")
+        new = self.link(2, "new")
+        self.prs[new].update(state="MERGED", mergedAt="2030-01-02T00:00:00Z")
+        tasks.sync(self.db, self.repo)
+        self.assertEqual(stages.finished(self.db, "lead"), [new])
+        self.db.commit()
+        with self.assertRaisesRegex(ValueError, "already merged"):
+            tasks.link(self.db, old, me="lead", cwd=self.repo, stage="Merge ready")
+
+    def test_a_pull_request_takes_over_its_agents_stage_unless_that_is_done(self):
+        for n, own, begins in ((1, "In review", ("In review", 0)), (2, "Done", ("Building", 1))):
+            with self.subTest(own=own):
+                tid = self.agent(f"lead{n}")
+                self.update("where I am", own, me=f"lead{n}")
+                url = self.link(n, f"b{n}", me=f"lead{n}")
+                row = self.db.execute("SELECT * FROM task_prs WHERE url=?", (url,)).fetchone()
+                self.assertEqual((row["stage"], row["stage_assumed"]), begins)
+                self.assertEqual(stages.History(self.db).stage(tid)["stage"], begins[0])
+
+
+if __name__ == "__main__":
+    unittest.main()

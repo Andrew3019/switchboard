@@ -33,8 +33,10 @@ from . import guidance
 from . import models as models_mod
 from . import panel as panel_mod
 from . import plugins as plugins_mod
+from . import pr_comment
 from . import presets as presets_mod
 from . import roles as roles_mod
+from . import stages
 from . import status as status_mod
 from . import store
 from . import tasks
@@ -145,6 +147,13 @@ def build_parser() -> argparse.ArgumentParser:
         if not hidden:
             visible.append(name)
         return sub.add_parser(name, parents=[common], **kw)
+
+    def staged(to: argparse.ArgumentParser, why: str) -> None:
+        to.add_argument("--stage", metavar="STAGE",
+                        help=f"{', '.join(stages.STAGES)}. {why}")
+        to.add_argument("--pr", dest="prs", action="append", default=[], metavar="URL",
+                        help="the pull request the stage is for (repeatable). sb picks the one "
+                             "for the branch you are on")
 
     st = cmd("start", help="start a top-level dispatcher in a workspace of its own")
     st.add_argument("task", nargs="?", help="optional first instruction")
@@ -261,6 +270,8 @@ def build_parser() -> argparse.ArgumentParser:
                         "NAME of an existing workspace to join. Refused beside "
                         "--isolation/--workspace, which are the same choice spelled long")
     d.add_argument("--model", help=_tier_help())
+    staged(d, "where YOUR work is now, not the child's: In review when you start a reviewer. "
+              "Required from a task's main agent")
     # A capability, handed to an agent in your own subtree, for the rest of its life.
     # There is deliberately NO `sb revoke` and no `--ttl`: the agent's lifecycle is the
     # grant's, `cleanup` ends it and `restore` starts a fresh one from the stored seed. A
@@ -408,6 +419,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="hand your live children up to your own parent as you finish — "
                          "they keep their panes, their checkouts and their work, and "
                          "report to your parent from now on")
+    staged(dn, "Where the work is now. Required from a task's main agent, and from any agent "
+               "with a pull request open")
 
     ak = cmd(
         "ask", help="ask a durable question and end your turn",
@@ -453,6 +466,18 @@ def build_parser() -> argparse.ArgumentParser:
                     help="the task this is about (see `sb task list`). A dispatcher says "
                          "so; any other agent's question is filed under its own task")
 
+    staged(ak, "Where the work is now. Required when a task's main agent asks the human")
+
+    up = cmd("update", help="add a line to your task's timeline, and change its stage",
+             description="For news between your questions and your report. Nobody is "
+                         "interrupted and nothing waits for a reply. It may appear on the pull "
+                         "request, where anyone who can see the repo can read it.")
+    up.add_argument("line", metavar="LINE",
+                    help=f"what happened, up to {validate.MAX_UPDATE_LINE} characters")
+    up.add_argument("--more", metavar="TEXT",
+                    help=f"a longer brief, several lines, up to {validate.MAX_UPDATE_MORE}")
+    staged(up, "Leave it out when the stage has not changed")
+
     an = cmd("answer", help="answer somebody's question and wake them",
              description="Records the answer against the question, resolves it, and rings "
                          "the asker's doorbell with it.")
@@ -492,6 +517,7 @@ def build_parser() -> argparse.ArgumentParser:
                     "`sb cleanup <name> --force`.")
     cl.add_argument("summary", nargs="?",
                     help="optional report to your parent; omit for a silent close")
+    staged(cl, "Where the work is now. Required with a summary from a task's main agent")
 
     ss = cmd("status", help="the agent tree, with drift and what needs you")
     # ACTIVE IS THE DEFAULT. A finished agent is history the moment its summary is read, and
@@ -648,6 +674,15 @@ def build_parser() -> argparse.ArgumentParser:
     tn.add_argument("target", metavar="TARGET",
                     help="a pull request URL, an issue URL or a file path")
     tn.add_argument("--task", metavar="ID", help="default: your own")
+    tn.add_argument("--stage", metavar="STAGE",
+                    help="the pull request's stage. By default it takes over your work's")
+    tp = tcmd("comment", help="post your summary on a pull request, with its timeline",
+              description="Run it again with a new file to replace your summary. It edits the "
+                          "same comment and keeps the timeline last.")
+    tp.add_argument("url", metavar="URL")
+    tp.add_argument("--body-file", required=True, metavar="FILE",
+                    help="markdown with three headings: "
+                         + ", ".join(f"## {h}" for h in pr_comment.HEADINGS))
     ti = tcmd("ignore", help="stop listing a pull request that belongs to no task")
     ti.add_argument("url", metavar="URL")
     tm = tcmd("move", help="move an agent and everything under it, a pull request, or "
@@ -976,6 +1011,13 @@ def _validate(args) -> None:
         # the parent, carried as a one-line `[done]` message like `sb done`'s.
         if args.summary is not None:
             args.summary = validate.line(args.summary, "summary")
+        elif args.stage is not None or args.prs:
+            raise validate.Invalid("--stage and --pr go with a summary, and you gave none")
+
+    elif cmd == "update":
+        args.line = validate.line(args.line, "the line", max_len=validate.MAX_UPDATE_LINE)
+        if args.more is not None:
+            args.more = validate.text(args.more, "--more", max_len=validate.MAX_UPDATE_MORE)
 
     elif cmd == "ask":
         args.target = validate.target(args.target, "question target")
@@ -1120,7 +1162,7 @@ def _validate_plugin(args) -> None:
 #
 # `workspace` left the list with `workspace new`: what is left of the verb reads and tears
 # down, and a store too old to spawn into is exactly when a human still needs both.
-_NEEDS_FRESH_SCHEMA = {"start", "delegate", "restore", "task"}
+_NEEDS_FRESH_SCHEMA = {"start", "delegate", "restore", "task", "update"}
 
 
 # Markers that say the typing is not being done by a human, any one of which is enough.
@@ -1470,6 +1512,8 @@ def _context_data(b: Broker, db, me: str, *, full: bool = False) -> dict:
         "task": task,
         "assignment": task,
         "in_task": ({"id": mine["id"], "title": mine["title"]} if mine else None),
+        "stage": (stages.History(db).stage(mine["id"]) if mine and stages.ready(db)
+                  else None),
         "parent": store._value(row, "parent"),
         "workspace": store._value(row, "workspace"),
         "pending_messages": len(unread),
@@ -1499,7 +1543,8 @@ def _task(args, b: Broker, db, h, me: str) -> int:
     if verb == "sync":
         r = tasks.sync(db, b.repo)
         _emit(args, f"{len(r['prs'])} open pull request(s), {len(r['no_task'])} of yours "
-                    f"with no task" + (f"; not checked: {r['error']}" if r["error"] else ""), r)
+                    f"with no task" + (f"; not checked: {r['error']}" if r["error"] else "")
+                    + "".join(f"\n{said}" for said in r["comments"]), r)
     elif verb in ("list", "show"):
         synced = tasks.sync(db, b.repo) if verb == "list" else {}
         snap = status_mod.collect(db, h, repo=b.repo)
@@ -1512,13 +1557,12 @@ def _task(args, b: Broker, db, h, me: str) -> int:
             t["agents"] = [m for m in t["agents"] if m["name"] not in hidden]
             if seen is not None:
                 t["questions"] = [q for q in t["questions"] if q["asker"] in seen]
-            if t["latest_report"] and t["latest_report"]["agent"] in hidden:
-                t["latest_report"] = None
+            t["timeline"] = [x for x in t["timeline"] if x["agent"] not in hidden]
         if verb == "show":
             tid = (tasks.resolve(db, args.id) if args.id
                    else tasks.own_or(db, me, None))["id"]
             t = next(t for t in found if t["id"] == tid)
-            _emit(args, _task_text(t), t)
+            _emit(args, _task_text(t, full=getattr(args, "full", False)), t)
             return 0
         if not args.all:
             since = store.now() - TASKS_RECENT
@@ -1533,9 +1577,22 @@ def _task(args, b: Broker, db, h, me: str) -> int:
         r = tasks.rename(db, args.title, me=me, task=args.task)
         _emit(args, f"task {tasks.label({'id': r['task'], 'title': r['title']})}", r)
     elif verb == "link":
-        r = tasks.link(db, args.target, me=me, cwd=Path.cwd(), task=args.task)
+        r = tasks.link(db, args.target, me=me, cwd=Path.cwd(), task=args.task,
+                       stage=args.stage)
+        late = pr_comment.push(db, [r["target"]], Path.cwd()) if r["kind"] == "pr" else []
         _emit(args, f"linked {r['target']} to task {r['task']}"
-                    + (f" (GitHub was not checked: {r['error']})" if r["error"] else ""), r)
+                    + (f" (GitHub was not checked: {r['error']})" if r["error"] else "")
+                    + (f"\nstage: {r['stage']}" if r.get("stage") else "")
+                    + "".join(f"\n{note}" for note in late), r)
+    elif verb == "comment":
+        try:
+            text = Path(args.body_file).expanduser().read_text()
+        except (OSError, UnicodeDecodeError) as e:
+            raise ValueError(f"cannot read --body-file {args.body_file!r}: {e}") from e
+        error = pr_comment.write(db, args.url, text, me=me, cwd=Path.cwd())
+        _emit(args, f"your summary is saved, and sb will post it once it can: {error}" if error
+              else f"your summary is on {args.url}", {"url": args.url, "posted": not error,
+                                                      "error": error})
     elif verb == "ignore":
         r = tasks.ignore(db, args.url, me=me)
         _emit(args, f"ignored {r['ignored']}", r)
@@ -1563,28 +1620,67 @@ def _task(args, b: Broker, db, h, me: str) -> int:
     return 0
 
 
+def _notes(b: Broker) -> str:
+    return "".join(f"\n{note}" for note in b.landing.notes)
+
+
+def _stage_text(b: Broker) -> str:
+    """What the command's `--stage` did, under the command's own answer."""
+    return (f"\nstage: {stages.said(b.landing)}" if b.landing.stage else "") + _notes(b)
+
+
 def _task_line(t: dict) -> str:
     state = "finished" if t["finished"] else t["activity"]
+    if t["stage"]:
+        state = f"{stages.say(t['stage'])}, {state}"
     total = len(t["agents"]) + t["agents_elsewhere"]
     prs = [f"PR {p['number']} {p['state']}" for p in t["prs"]]
     return f"{tasks.label(t)}  {state}" + (", not checked" if t["unchecked"] else "") \
         + f"  {total} agent(s)" + (f"  {', '.join(prs)}" if prs else "")
 
 
-def _task_text(t: dict) -> str:
+# How many timeline entries `sb task show` prints without --full.
+ENTRIES_SHOWN = 10
+
+
+def _entry_text(x: dict) -> str:
+    when = time.strftime("%d %b %H:%M", time.localtime(x["at"]))
+    said = ("Asked you: " if x["kind"] == "question" else "") + (x["text"] or "Stage changed")
+    out = f"    {when}  " + (f"[{x['stage']}] " if x["stage"] else "") \
+        + (f"{x['agent']}: " if x["named"] else "") + said \
+        + (f"  ({x['pr']['title'] or x['pr']['url']})" if x["pr"] else "")
+    out += f"\n      You answered: {x['answer']}" if x["answer"] else ""
+    return out + "".join(f"\n      {line}" for line in (x["more"] or "").splitlines())
+
+
+def _task_text(t: dict, *, full: bool = False) -> str:
     lines = [_task_line(t)]
     lines += [f"  agent {m['name']} ({'closed' if m['closed'] else m['state']})"
               for m in t["agents"]]
     if t["agents_elsewhere"]:
         lines.append(f"  {t['agents_elsewhere']} agent(s) not under you")
-    lines += [f"  pull request {p['state']}: {p['title'] or ''} {p['url']}" for p in t["prs"]]
+    lines += [f"  pull request {p['state']}: " + (f"[{p['stage']}] " if p.get("stage") else "")
+              + f"{p['title'] or ''} {p['url']}"
+              + (" (stage assumed)" if p.get("stage_assumed") else "")
+              + (" (no summary yet)" if p["no_summary"] else "") for p in t["prs"]]
     lines += [f"  issue: {x['title'] or ''} {x['target']}" for x in t["issues"]]
     lines += [f"  file: {x['target']}" for x in t["files"]]
     lines += [f"  question {q['id']} from {q['asker']} to {q['target']}: {q['body']}"
               for q in t["questions"]]
-    if t["latest_report"]:
-        lines.append(f"  latest report, {t['latest_report']['agent']}: "
-                     f"{status_mod.clip(t['latest_report']['text'], 400)}")
+    own = [x for x in t["timeline"] if not x["helper"]]
+    helpers = [x for x in t["timeline"] if x["helper"]]
+    if own:
+        shown = own if full else own[:ENTRIES_SHOWN]
+        lines.append("  timeline, newest first:")
+        lines += [_entry_text(x) for x in shown]
+        left = len(own) - len(shown)
+        if helpers and full:
+            lines.append("  reports by helpers:")
+            lines += [_entry_text(x) for x in helpers]
+        elif helpers or left:
+            rest = [f"{n} {what}" for n, what in (
+                (left, "earlier"), (len(helpers), "by helpers")) if n]
+            lines.append(f"    and {', '.join(rest)}: add --full")
     return "\n".join(lines)
 
 
@@ -1598,6 +1694,7 @@ def _context_text(data: dict) -> str:
         f"Agent: {shown(data.get('agent'))}",
         f"Role: {shown(data.get('role'))}",
         f"In task: {tasks.label(mine) if mine else 'none'}",
+        f"Stage: {stages.say(data['stage']) if data.get('stage') else 'none'}",
         f"Task: {shown(data.get('task'))}",
         f"Assignment: {shown(data.get('assignment'))}",
         f"Parent: {shown(data.get('parent'))}",
@@ -2082,6 +2179,7 @@ def _dispatch(args, b: Broker, db, h: Herdr) -> int:
                           topic=args.name, isolation=args.isolation,
                           model=args.model, with_=args.with_, me=me, handoff=args.handoff,
                           about=args.about, join_task=args.join_task,
+                          stage=args.stage, prs=args.prs, needs_stage=True,
                           emit_guidance=not getattr(args, "json", False), **join)
         where = f" (joined workspace '{args.workspace}')" if args.workspace else ""
         # A spawn can end in three places, not two: confirmed, confirmed-nowhere-but-the
@@ -2096,7 +2194,8 @@ def _dispatch(args, b: Broker, db, h: Herdr) -> int:
         note = b.delivery_note
         receipt = {"name": name, "workspace": join.get("workspace"),
                    "unconfirmed": note}
-        human = f"delegated to {name}{where}" + (f" — {note}" if note else "")
+        human = f"delegated to {name}{where}" + (f" — {note}" if note else "") \
+            + _stage_text(b)
         if getattr(args, "full", False):
             row = store.get_agent(db, name)
             if row is not None:
@@ -2270,9 +2369,15 @@ def _dispatch(args, b: Broker, db, h: Herdr) -> int:
         _emit(args, text, result)
         return 0
 
+    if cmd == "update":
+        landing = b.update(args.line, more=args.more, stage=args.stage, prs=args.prs, me=me)
+        _emit(args, f"added: {stages.said(landing)}" + _notes(b),
+              {"agent": me, "stage": landing.stage, "prs": landing.prs, "notes": landing.notes})
+        return 0
+
     if cmd == "done":
-        still = b.done(args.summary, me=me,
-                       preserve_children=args.preserve_children)
+        still = b.done(args.summary, me=me, preserve_children=args.preserve_children,
+                       stage=args.stage, prs=args.prs)
         # Legal, and worth saying out loud: the agent is finishing a turn its children
         # have not finished, and their summaries will arrive here after it.
         note = "done" if not still else (
@@ -2317,7 +2422,10 @@ def _dispatch(args, b: Broker, db, h: Herdr) -> int:
                 f"branch. `sb merge` will refuse to fold it in for whoever runs it. Say so "
                 f"to your parent — they can `sb grant` it if that was wrong."
                 for cap in b.done_flags))
-        _emit(args, note, {"agent": me, "live_children": still,
+        if not b.done_replay:
+            note += _stage_text(b) + "".join(
+                f"\n{line}" for line in stages.others(db, me, b.landing))
+        _emit(args, note, {"agent": me, "live_children": still, "stage": b.landing.stage,
                            "repeat": b.done_repeat, "replay": b.done_replay,
                            "flagged": b.done_flags,
                            "promoted": b.promoted})
@@ -2328,20 +2436,22 @@ def _dispatch(args, b: Broker, db, h: Herdr) -> int:
         # write and hands back the pane; the emit below is the caller's confirmation, and it
         # has to print while there is still a pane to print into; the second closes that
         # pane and kills the process this is running in, so it is the last thing that runs.
-        r = b.self_close(args.summary, me=me)
+        r = b.self_close(args.summary, me=me, stage=args.stage, prs=args.prs)
         # Keyed off the summary, not `reported`: a root self-closing WITH a summary was not
         # mailed to anybody (there is no parent mailbox) but did surface the end of its run
         # to the human, so "reported to the human" is right and `reported` alone would miss
         # it. A summary-less close is the silent one.
         note = (f"closed — reported to {b.current_parent(me) or 'the human'}"
-                if r["summary"] is not None else "closed (silent — nothing reported up)")
+                if r["summary"] is not None else "closed (silent — nothing reported up)") \
+            + _stage_text(b)
         _emit(args, note, {"agent": r["agent"], "reported": r["reported"],
                            "summary": r["summary"]})
         b.close_own_pane(r["target"], me=me)
         return 0
 
     if cmd == "ask":
-        r = b.ask(args.target, args.question, parts=args.parts, me=me, task=args.task)
+        r = b.ask(args.target, args.question, parts=args.parts, me=me, task=args.task,
+                  stage=args.stage, prs=args.prs)
         if r["target"] == HUMAN:
             # Says WHAT they read, not just that they were told. "The board", not `sb
             # board`: this is read by an agent, and the verb is deliberately not part of an
@@ -2353,7 +2463,7 @@ def _dispatch(args, b: Broker, db, h: Herdr) -> int:
         else:
             note = (f"asked {r['target']} — question {r['id']}. Nothing waits: they are "
                     f"told, and you are woken when they answer")
-        _emit(args, note, r)
+        _emit(args, note + _stage_text(b), r)
         return 0
 
     if cmd == "answer":

@@ -55,6 +55,22 @@ export type Question = {
   tree: Node[];
 };
 
+export type Stage = "Clarifying" | "Investigating" | "Building" | "In review" | "Merge ready" | "Done";
+
+export type Entry = {
+  id: number;
+  at: number;
+  kind: "update" | "stage" | "question" | "report" | "event";
+  text: string | null;
+  more: string | null;
+  stage: Stage | null;
+  answer: string | null;
+  helper: boolean;
+  pr: { url: string; title: string | null; number: number } | null;
+  agent: string | null;
+  named: boolean;
+};
+
 export type TaskPR = Partial<PR> & {
   url: string;
   number: number;
@@ -62,6 +78,10 @@ export type TaskPR = Partial<PR> & {
   state: "open" | "merged" | "closed";
   ended_at: number | null;
   unchecked: boolean;
+  stage?: Stage | null;
+  stage_at?: number | null;
+  stage_assumed?: boolean;
+  no_summary: boolean;
 };
 
 export type Task = {
@@ -78,7 +98,15 @@ export type Task = {
   issues: { target: string; title: string | null }[];
   files: { target: string; title: string | null }[];
   questions: { id: number; asker: string; target: string; body: string }[];
-  latest_report: { agent: string; text: string; at: number } | null;
+  stage: {
+    stage: Stage | null;
+    at: number | null;
+    assumed: boolean;
+    counts: { stage: Stage; n: number }[];
+  } | null;
+  timeline: Entry[];
+  entries: number;
+  helper_reports: number;
 };
 
 export type Stuck = {
@@ -96,6 +124,7 @@ export type RepoState = {
   error?: string;
   status_error?: string | null;
   pr_error?: string | null;
+  comment_errors?: string[];
   tasks: Task[];
   no_task: PR[];
   questions: Question[];

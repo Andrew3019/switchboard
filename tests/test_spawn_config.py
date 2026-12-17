@@ -163,7 +163,8 @@ class PlacementTest(SpawnConfigSandbox):
         self.as_agent("lead-1")
         self.live("lead-1")
         first = self.spawned("do it", "--worktree", "new", "--name", "a thing")["name"]
-        joiner = self.spawned("help out", "--worktree", first, "--name", "some help")
+        joiner = self.spawned("help out", "--worktree", first, "--name", "some help",
+                              "--stage", "Building")
         self.assertEqual(self.row(joiner["name"])["workspace"], first)
         self.assertEqual(joiner["workspace"], first)
 

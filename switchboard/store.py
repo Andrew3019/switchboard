@@ -530,7 +530,17 @@ CREATE TABLE task_prs (
     state         TEXT,               -- open | merged | closed
     ended_at      INTEGER,            -- when GitHub says it was merged or closed
     checked_at    INTEGER,            -- when GitHub last answered about it
-    ignored       INTEGER DEFAULT 0
+    ignored       INTEGER DEFAULT 0,
+    ours          INTEGER,            -- 1 opened by this GitHub account, 0 by somebody else,
+                                      -- NULL until GitHub has said. Only a 1 is commented on
+    stage         TEXT,               -- `stages.STAGES`. NULL on somebody else's
+    stage_at      INTEGER,
+    stage_assumed INTEGER DEFAULT 0,  -- 1 until an agent sets the stage
+    comment_id    INTEGER,            -- the one comment `pr_comment` keeps on it
+    summary       TEXT,               -- the agent's part of that comment, as GitHub last had
+                                      -- it from us. '' when the agent finished without one
+    summary_next  TEXT,               -- one GitHub has not been given yet
+    posted        INTEGER DEFAULT 0   -- the last `events` id the comment's timeline covers
 );
 CREATE INDEX idx_task_prs_task ON task_prs(task_id);
 
@@ -1058,9 +1068,16 @@ def _backfill_workspace_branch(db: sqlite3.Connection, cwd: Optional[Path]) -> N
 
 # Columns that mean something for rows written before they existed. Keyed by
 # (table, column), run once, right after the ALTER that added them — see `_reconcile`.
+def _backfill_stages(db: sqlite3.Connection, cwd: Optional[Path]) -> None:
+    from . import stages                           # `stages` imports this module
+    stages.first_day(db)
+
+
 _BACKFILLS = {("agents", "branch"): _backfill_branch,
               ("agents", "is_top"): _backfill_is_top,
-              ("workspaces", "branch"): _backfill_workspace_branch}
+              ("workspaces", "branch"): _backfill_workspace_branch,
+              # The last of the columns that came together, so all of them exist by then.
+              ("task_prs", "posted"): _backfill_stages}
 
 # The bare-versus-worktree selector, written down once. A row means a worktree workspace
 # and that `cwd` is its checkout; no row means bare and the path is NULL — the rule reads
@@ -3012,7 +3029,8 @@ Q_HUMAN = "human"
 
 def create_question(db: sqlite3.Connection, *, asker: str, target: str,
                     body: str, target_literal: Optional[str] = None,
-                    parts: Optional[dict] = None, task_id: Optional[str] = None) -> int:
+                    parts: Optional[dict] = None, task_id: Optional[str] = None,
+                    commit: bool = True) -> int:
     """Record an open Question. -> its id.
 
     `target` is already RESOLVED — `human`, or an agent name — because resolving `parent`
@@ -3023,7 +3041,8 @@ def create_question(db: sqlite3.Connection, *, asker: str, target: str,
         "parts, task_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         (asker, target, target_literal or target, body, Q_OPEN, now(),
          None if parts is None else json.dumps(parts), task_id))
-    db.commit()
+    if commit:
+        db.commit()
     return int(cur.lastrowid)
 
 

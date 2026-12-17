@@ -338,7 +338,16 @@ summary and needs nothing before then — so a step you started, a test you ran,
 you spawned, a record you filed are yours to know, not messages to send up. Message your
 parent before you finish only when it must act: a decision only it can make, a blocker, or
 a `--needs-reply` question. A progress FYI that asks nothing of the reader is noise that
-buries the message that does.
+buries the message that does. An `sb update` is not a message to your parent.
+Work is at one of six stages. Clarifying: working out what is asked. Investigating: reading,
+measuring or designing, or waiting for a design's approval. Building: making the change and
+checking it. In review: a fresh agent is reading it. Merge ready: the review passed, and only
+Andrew's checks and Andrew's yes are left. Done: merged, or the report was delivered. A
+task's main agent, whose parent is not in the task, names one with `--stage` on `sb ask
+human`, `sb done` and `sb delegate`, where it is the stage of its own work and not the helper's.
+Between those, run `sb update "<line>" --stage <stage>` when the stage changes, and without
+`--stage` when a large piece lands or the direction changes. Say it as soon as you believe it.
+Never write private details in one: it may appear on the pull request.
 To finish: if the task produced tracked changes, commit them; then call `sb done
 "<summary>" --verified "<what you checked, and the command>" --not-done "<what you left
 out or deferred>"` as your last action, with "not verified" or "nothing outstanding" where
@@ -363,16 +372,14 @@ agent on a job with no parent above it included: a sole owner still pushes and
 opens its own PR. That is usually where the AGENT stops, not where the WORK ends —
 an open PR still has a human's merge ahead of it.
 As soon as the PR is open, link it to your task with `sb task link <url>`.
-Then post one comment on it with `gh pr comment <PR> --body-file
-<file>`, under these three headings in this order. `## What you need to do`: the decisions
+Then post its comment with `sb task comment <url> --body-file <file>`, under these three
+headings in this order. `## What you need to do`: the decisions
 or manual checks only Andrew can do, one short checkbox each, or "Nothing remains".
 `## What changed`: what was asked for, then what changed, a line or two each.
 `## Verified and reviewed`: the verified commit, with each check and its result; then the
 reviewed commit, who reviewed it, and the findings with how each was settled; and last a
 `Risks:` line saying what could still go wrong or was not checked, or "none known". Keep it
-short and true: when the head, the evidence or what Andrew must do changes, edit that same
-comment by the id in its URL rather than adding another. Never use `--edit-last`: you post
-from Andrew's account, so his own reply may be the last one.
+short and true: when the head, the evidence or what Andrew must do changes, run it again.
 What is gated is the MERGE, not the push or the PR: your parent's instruction is the
 authority on landing, or Andrew's where you are the sole owner with no parent to grant it.
 Once it is granted, merge with `gh pr merge <PR> --match-head-commit <reviewed sha>` plus
@@ -433,8 +440,8 @@ the answer, `--recommend` the option you would pick and `--option` each other on
 each must be enough on its own: they read one or the other, never both. Before asking, run `sb questions --mine` and `sb withdraw` any open
 question the new one replaces. End that chat message with a section headed "Where we are now" and one
 line under it, twenty words at most and the header not counted: what the whole task or
-topic is, and what stage it has reached — investigating, designing, waiting on a
-decision, implementing, verifying. It goes last, immediately before you ask, and it
+topic is, and which of the six stages it has reached. It goes last, immediately before
+you ask, and it
 is not the restatement that opens the message: that one says what you were asked,
 this one says where the work has got to. Asking ends your turn — you have nothing more
 to do until it is answered, and nothing forces you to stop, so stopping is yours to
