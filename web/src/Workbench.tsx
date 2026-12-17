@@ -230,7 +230,7 @@ function TaskView({ state, where, rows, panel, setPanel, up, repo, id, url, pull
         {phone && <a className="ex" href={up} aria-label="Back to the list"><Icon name="back" /></a>}
         {url && <><a className="up el" href={taskHref(repo.id, id)}>{taskName(task)}</a><span className="up slash">/</span></>}
         <h3 className="el" title={url ? pullTitle : taskName(task)}>{url ? pullTitle : taskName(task)}</h3>
-        {url && is === "closed" ? <span className="q">Closed, not merged</span> : <StageBar stage={stage} assumed={url ? pull?.stage_assumed : task.stage?.assumed} bar={phone} />}
+        {url && is === "closed" ? <span className="q">Closed, not merged</span> : !phone && <StageBar stage={stage} assumed={url ? pull?.stage_assumed : task.stage?.assumed} />}
         {url && !ours && <span className="q">Opened by somebody else, linked for reference</span>}
         {late > 0 ? <span className="bad small">{plural(late, "commit")} since</span> : set && <span className="q aside">{set}</span>}
         {!url && !phone && (
@@ -243,6 +243,12 @@ function TaskView({ state, where, rows, panel, setPanel, up, repo, id, url, pull
         {url && <Outside href={url} className="tb" label="Open on GitHub">{phone ? "" : "GitHub "}</Outside>}
         <TaskMenu repo={repo} task={task} sel={sel} running={state.herdr.running} />
       </div>
+      {phone && stage && (
+        <div className="stand">
+          <StageBar stage={stage} assumed={url ? pull?.stage_assumed : task.stage?.assumed} />
+          {set && <span className="q">{set}</span>}
+        </div>
+      )}
       <nav className="tabs" aria-label="Parts of this task">
         {tabs.map(([key, label, n, off, href]) => off
           ? <span key={key} className="off" aria-disabled="true">{label}{n}</span>
@@ -363,7 +369,6 @@ function TaskView({ state, where, rows, panel, setPanel, up, repo, id, url, pull
       return (
         <div className="mid" style={{ gridTemplateRows: "minmax(0, 1fr) 56px" }}>
           <section className="card"><div className="scr">
-            <div className="stand"><StageBar stage={stage} assumed={url ? pull?.stage_assumed : task.stage?.assumed} />{set && <span className="q">{set}</span>}{!url && <span className="acw"><Glyph mark={ACTIVITY[task.activity].mark} />{ACTIVITY[task.activity].say}</span>}</div>
             <div className="ch">{pullsHead}</div><div className="pad">{url ? pullBody : prList(false)}</div>
             {ours && <><div className="ch ruled">Timeline</div><div className="pad">{timeline}</div></>}
           </div></section>

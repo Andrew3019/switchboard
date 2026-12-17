@@ -45,7 +45,7 @@ export function Settings({ look, setLook, mode, resetSizes }: {
   const said = [
     moved.bg && `The background is shown a little ${mode === "dark" ? "darker" : "lighter"} than you picked, so text stays readable.`,
     moved.you && "The Needs you colour is shown a little stronger, so it stands out from the background.",
-    ...(["ok", "bad"] as const).map((k) => moved[k] && `${COLOURS.find(([key]) => key === k)![1]} is shown a little ${mode === "dark" ? "lighter" : "darker"}, so it stays readable.`),
+    ...(["ok", "bad"] as const).map((k) => moved[k] && picks[k] !== ORIGINAL[mode][k] && `${COLOURS.find(([key]) => key === k)![1]} is shown a little ${mode === "dark" ? "lighter" : "darker"}, so it stays readable.`),
   ].filter(Boolean).join(" ");
   return (
     <>

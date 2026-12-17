@@ -48,13 +48,13 @@ export const ACTIVITY: Record<Task["activity"], { mark: Mark; say: string }> = {
 export const STAGES: Stage[] = ["Clarifying", "Investigating", "Building", "In review", "Merge ready", "Done"];
 
 /** How far the work is: a bar of six, then the word. */
-export function StageBar({ stage, assumed, bar }: { stage: Stage | null | undefined; assumed?: boolean; bar?: boolean }) {
+export function StageBar({ stage, assumed }: { stage: Stage | null | undefined; assumed?: boolean }) {
   if (!stage) return null;
   const at = STAGES.indexOf(stage);
   return (
     <span className={`st${stage === "Merge ready" ? " rdy" : ""}`}>
       <i aria-hidden="true">{STAGES.map((s, i) => <b key={s} className={i < at ? "on" : i === at ? "now" : ""} />)}</i>
-      <span className={bar ? "sr" : ""}>{stage}{assumed && <span className="q"> assumed</span>}</span>
+      <span>{stage}{assumed && <span className="q"> assumed</span>}</span>
     </span>
   );
 }

@@ -215,7 +215,7 @@ function MessageBox({ url, repo, agent, box, toTerminal, sent, changes, endChang
           <button className="ex" onClick={endChanges} aria-label="Do not ask for changes"><Icon name="close" /></button>
         </div>
       )}
-      {changes?.pick && <PickAgent names={changes.choices} value={changes.to} onChange={pickTo} />}
+      {changes && (changes.pick || agent.name !== changes.to) && <PickAgent names={changes.choices} value={changes.to} onChange={pickTo} />}
       <Grow
         box={box}
         value={text}
