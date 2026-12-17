@@ -1,7 +1,7 @@
 import { ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { FullTask, GitHubRead, Pull, Question, RepoState, State, ago, enc, plural, post, pullHref, taskHref, taskName } from "./api";
 import { AgentBody, AgentPanel, Changes, Sel, View } from "./Agent";
-import { MergeView, Opened, PullAct, QuestionView, lateCommits, short, standing } from "./Decide";
+import { MergeView, Opened, PullAct, QuestionView, lateCommits, short, mergingSay } from "./Decide";
 import { useEscape, usePoll, useStored, useTitle } from "./hooks";
 import { ACTIVITY, Glyph, Icon, Mark, StageBar } from "./marks";
 import { openBoxes } from "./markdown";
@@ -185,12 +185,12 @@ function TaskView({ state, where, rows, panel, setPanel, up, repo, id, url, pull
   };
   const askChanges = () => {
     if (!pull) return;
-    const held = standing(pull, g);
+    const held = pull.merging ?? pull.approval;
     const choices = pull.choices ?? [];
     const to = held && choices.includes(held.to) ? held.to : pull.to ?? "";
     if (to) setSels((was) => ({ ...was, [scope]: { agent: to, at: null } }));
     setView("conversation");
-    setChanges({ url, title: pullTitle, to, choices, takesBack: Boolean(pull.approval), pick: !to });
+    setChanges({ url, title: pullTitle, to, choices, takesBack: Boolean(held), pick: !to });
     setPanel(true);
     go(phone ? (to ? agentHref(repo.id, to, null, undefined, id, url) : here("agent")) : here());
   };
@@ -210,7 +210,7 @@ function TaskView({ state, where, rows, panel, setPanel, up, repo, id, url, pull
 
   const nFiles = task.issues.length + task.files.length;
   const canMerge = url ? ours && is === "open" && !(g?.draft ?? row?.draft) : asks.length + merges.length > 0;
-  const count = url ? (pull?.stage === "Merge ready" && is === "open" && !standing(pull, g) ? 1 : 0) : asks.length + merges.length;
+  const count = url ? (pull?.stage === "Merge ready" && is === "open" ? 1 : 0) : asks.length + merges.length;
   const tabs: [Tab | "", string, ReactNode, boolean?, string?][] = [
     ["", "Overview", null],
     ...(!ours ? [] : [["decision", url ? "Merge" : "Decision", count ? <span className="cnt">{count}</span> : null, !canMerge,
@@ -316,7 +316,7 @@ function TaskView({ state, where, rows, panel, setPanel, up, repo, id, url, pull
     );
   };
 
-  const next = rows.find((n) => !n.approved && n.task !== `${repo.id} ${id}`);
+  const next = rows.find((n) => n.task !== `${repo.id} ${id}`);
   const nextLink = next && !phone && <a className="b p" href={next.href}>Next: {NEXT[next.kind]}</a>;
   const ask = (mark: Mark, title: string, detail: string | undefined, href: string) => (
     <a className="bar ask" href={href}>
@@ -331,20 +331,17 @@ function TaskView({ state, where, rows, panel, setPanel, up, repo, id, url, pull
       if (!pull) return tell("Loading");
       if (!pull.ours) return tell("Opened by somebody else. Nothing to decide here.");
       if (is !== "open") return tell(is === "merged" ? `Merged ${ago(now, g?.ended_at ?? pull.ended_at)}.` : "Closed without merging.");
-      const held = standing(pull, g);
+      const held = pull.merging;
       const landed = asks.filter((q) => pull.questions.some((x) => x.id === q.id));
-      if (pull.stage === "Merge ready" && !held && !g?.draft) {
+      if (pull.stage === "Merge ready" && !g?.draft) {
         const boxes = openBoxes(g?.comment?.text ?? "").length;
         return ask("merge", `Ready for your merge${landed.length ? `, ${plural(landed.length, "decision")} needed` : ""}`, said?.scope === url ? said.text : late ? `${plural(late, "commit")} since it was marked Merge ready` : boxes ? `${plural(boxes, "box").replace("boxs", "boxes")} not ticked on GitHub` : undefined, here("decision"));
       }
       if (landed.length) return ask("you", `${plural(landed.length, "decision")} needed`, landed[0].body, aQuestion(landed[0].id));
       if (held) {
         return tell(
-          <><b className="good">Approved {short(held.head)}.</b> {held.read ? "Read." : "Not read yet."}</>,
-          <>
-            <a className="tb" href={here("decision")}>Send again</a>
-            <button className="tb" onClick={async () => setSaid({ scope, text: (await act("take-back", { head: held.head })) ?? "Approval taken back." })}>Take back</button>
-          </>,
+          <><b className="good">sb is merging {short(held.head)}.</b> {mergingSay(g)}</>,
+          <button className="tb" onClick={async () => setSaid({ scope, text: (await act("take-back", { head: held.head })) ?? "The merge was stopped." })}>Stop the merge</button>,
         );
       }
       if (said?.scope === url) return tell(said.text);
@@ -463,7 +460,7 @@ export function LooseQuestion({ state, repo, id, rows, back }: { state: State; r
     if (live?.task_id) replace(questionHref(repo, live));
   }, [live?.task_id]);
   const q = known.current;
-  const next = rows.find((n) => !n.key.endsWith(` ${repo} ${id}`) && !n.approved);
+  const next = rows.find((n) => !n.key.endsWith(` ${repo} ${id}`));
   if (said || !q) {
     return (
       <section className="card quiet">

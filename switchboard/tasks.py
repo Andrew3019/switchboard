@@ -538,6 +538,8 @@ def _claim(db: sqlite3.Connection, was: sqlite3.Row, me: str, *, stage: Optional
         return
     if stage and was["state"] != "open":
         raise ValueError(f"that pull request is already {was['state']}, so its stage is settled")
+    if stage and was["stage"] == stages.MERGING:
+        raise ValueError("sb is merging that pull request, so its stage stays Merging")
     if claims:
         db.execute("UPDATE task_prs SET linked_by=?, linked_how='command' WHERE url=?",
                    (me, was["url"]))
@@ -793,8 +795,10 @@ def close_preview(b, tid: str, *, me: str) -> dict:
                     for p in t["prs"] if p["state"] == "open"]}
 
 
-def close(b, tid: str, *, me: str) -> dict:
+def close(b, tid: str, *, me: str, by: Optional[str] = None) -> dict:
     """Close a task: its terminals, its agents' panes and its open questions.
+
+    `by` is who is written down as having closed it, when that is not the caller.
 
     The terminals go first, because one with something running keeps its worktree. Nothing on
     GitHub changes.
@@ -821,10 +825,10 @@ def close(b, tid: str, *, me: str) -> dict:
                                                 for n in still))
     b.drop_task_questions(t, by=me)
     db.execute("UPDATE tasks SET closed_at=?, closed_by=? WHERE id=?",
-               (store.now(), me, t["id"]))
+               (store.now(), by or me, t["id"]))
     ran = [{k: x[k] for k in ("name", "running")} for x in shells["close"]]
     store.log_event(db, kind="task_closed", agent=_by(me), task_id=t["id"],
-                    closed=list(closed), terminals=ran)
+                    closed=list(closed), terminals=ran, by=by)
     return {"task": t["id"], "title": t["title"], "closed": list(closed), "terminals": ran}
 
 
@@ -870,7 +874,7 @@ def _state(pr: dict) -> tuple[str, Optional[int]]:
 def check_result(check: dict) -> str:
     """`passing`, `failing`, `skipped` or `running`, for one check GitHub reports."""
     said = check.get("conclusion") or check.get("state") or check.get("status")
-    if said in ("FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED",
+    if said in ("FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "STALE", "ACTION_REQUIRED",
                 "STARTUP_FAILURE"):
         return "failing"
     return {"SUCCESS": "passing", "NEUTRAL": "skipped", "SKIPPED": "skipped"}.get(said, "running")
@@ -956,9 +960,10 @@ def _saw(db: sqlite3.Connection, pr: dict, at: int, asked: Optional[str] = None,
     if row is None or row["task_id"] is None or (row["checked_at"] or 0) > at:
         return
     state, ended = _state(pr)
+    ours = bool(row["ours"]) if row["ours"] is not None else _ours(pr, who)
     db.execute("UPDATE task_prs SET title=?, branch=?, state=?, ended_at=?, checked_at=? "
                "WHERE url=?", (pr["title"], pr["headRefName"], state, ended, at, pr["url"]))
-    if row["ours"] is None and (ours := _ours(pr, who)) is not None:
+    if row["ours"] is None and ours is not None:
         db.execute("UPDATE task_prs SET ours=?, stage=CASE WHEN ? THEN stage END WHERE url=?",
                    (ours, ours, pr["url"]))
     if state != row["state"]:
@@ -966,7 +971,9 @@ def _saw(db: sqlite3.Connection, pr: dict, at: int, asked: Optional[str] = None,
             db.execute("UPDATE task_prs SET stage=?, stage_at=?, stage_assumed=0 "
                        "WHERE url=? AND COALESCE(ours, 1)=1", (stages.DONE, ended, pr["url"]))
         store.log_event(db, kind="pr_reopened" if state == "open" else f"pr_{state}",
-                        task_id=row["task_id"], commit=False, url=pr["url"], ended_at=ended)
+                        task_id=row["task_id"], commit=False, url=pr["url"], ended_at=ended,
+                        **({"clean": True, "head": pr.get("headRefOid")}
+                           if state == "merged" and ours is not False else {}))
         if state == "open":
             now = stages.opening(db, row["task_id"], pr["headRefName"])
             if row["ours"] != 0 and not now["assumed"]:

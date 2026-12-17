@@ -46,9 +46,9 @@ export const ACTIVITY: Record<Task["activity"], { mark: Mark; say: string }> = {
   finished: { mark: "done", say: "Finished" },
 };
 
-export const STAGES: Stage[] = ["Clarifying", "Investigating", "Building", "In review", "Merge ready", "Done"];
+export const STAGES: Stage[] = ["Clarifying", "Investigating", "Building", "In review", "Merge ready", "Merging", "Done"];
 
-/** How far the work is: a bar of six, then the word. */
+/** How far the work is: a bar of seven, then the word. */
 export function StageBar({ stage, assumed }: { stage: Stage | null | undefined; assumed?: boolean }) {
   if (!stage) return null;
   const at = STAGES.indexOf(stage);

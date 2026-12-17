@@ -200,8 +200,12 @@ LIFECYCLE_PROMPTS = (
      "a person approved merging one commit of a pull request, with `sb task approve`"),
     ("notify.approval_taken_back",
      "a person took that approval back, or gave it to another agent"),
-    ("notify.approved_elsewhere",
-     "a person approved a merge this agent asked for, and another agent was told to merge it"),
+    ("notify.merge_stopped",
+     "`sb` could not merge a pull request it was told to, or stopped waiting for its checks"),
+    ("notify.merged",
+     "a pull request of this agent's task merged, and the task stays open"),
+    ("notify.not_yet",
+     "a person answered a question about merging in words, which approves nothing"),
     ("notify.preset",
      "`sb presets <name> --apply` pastes a preset into this agent's own session"),
     ("notify.granted",
@@ -5870,10 +5874,11 @@ class Broker:
     # -- stages ------------------------------------------------------------
 
     def _plan_stage(self, me: str, stage: Optional[str], *, must: bool = True,
-                    links: Sequence[str] = (), tid: Optional[str] = None) -> stages.Landing:
+                    links: Sequence[str] = (), tid: Optional[str] = None,
+                    last: bool = False) -> stages.Landing:
         """What this command's `--stage` will set. Refuses before anything is written."""
         return stages.plan(self.db, me, stage=stage, cwd=self.repo, must=must, links=links,
-                           tid=tid)
+                           tid=tid, last=last)
 
     def _save_spawn_stage(self, me: str, child: str, stage: Optional[str], where) -> None:
         """Save the stage named with a spawn on the child's branch, once it has started."""
@@ -7340,7 +7345,7 @@ class Broker:
 
     def ask(self, target: str, body: str, *, parts: Optional[dict] = None,
             me: Optional[str] = None, task: Optional[str] = None,
-            stage: Optional[str] = None) -> dict:
+            stage: Optional[str] = None, last: bool = False) -> dict:
         """Record a durable Question and return. -> `{"id", "asker", "target"}`.
 
         THE VERB THAT REPLACED `sb block`. The fault of block was never the stopping —
@@ -7405,7 +7410,7 @@ class Broker:
         self.landing = self._plan_stage(
             me, stage, must=who == HUMAN, tid=named if tasks.chooses(self.db, me) else None,
             links=[x["target"] for x in (parts or {}).get("links") or []]
-            if who == HUMAN else ())
+            if who == HUMAN else (), last=last)
         if tasks.chooses(self.db, me):
             tid = named
         else:
@@ -7469,8 +7474,10 @@ class Broker:
                 f"question {qid} was asked of {q['target']}, not you — "
                 f"`sb escalate {qid}` re-asks the human, and `sb tell` says something "
                 f"without resolving anything")
+        merge = me == HUMAN and qid in stages.History(self.db).merges
         self.record_answer(q, text, by=me)
-        self._deliver_answer(q, f"answer to {self.asked(q)}: {text}", by=me)
+        self._deliver_answer(q, f"answer to {self.asked(q)}: {text}" + (
+            f"\n\n{self._say('notify.not_yet')}" if merge else ""), by=me)
         return {"id": qid, "asker": q["asker"], "answered_by": me}
 
     def record_answer(self, q, text: str, *, by: str, commit: bool = True) -> None:
@@ -7662,6 +7669,11 @@ class Broker:
         Safe to be aggressive: closing costs only the pane. Session, summary, messages
         and the on-disk transcript all survive, and `sb restore` brings the agent back.
 
+        Naming an agent closes the subtree under it too, leaves first, with every row held
+        to the gates below. One that has to stay open is skipped and the rest still close.
+        If the named agent itself has to stay open, nothing under it closes unless it was
+        named as well.
+
         Four gates, and which of them a caller may lift is the whole design:
 
         - **finished, and no unread mail it could still read.** A sweep never lifts these.
@@ -7721,7 +7733,7 @@ class Broker:
         For every agent spawned since, it is `close` and the gate never fires.
         """
         me = me or self.whoami()
-        under: dict[str, list[str]] = {}      # named row → the subtree --force takes with it
+        under: dict[str, list[str]] = {}      # named row → the subtree closed with it
         if me == HUMAN:
             scope = self.db.execute("SELECT * FROM agents").fetchall()
         else:
@@ -7734,23 +7746,22 @@ class Broker:
             if missing:
                 raise KeyError("not yours to clean up, or no such agent: "
                                + ", ".join(missing))
-            candidates = [by_name[n] for n in names]
-            if force:
-                candidates, under = self._leaves_up(candidates)
+            asked = [by_name[n] for n in names]
+            candidates, under = self._leaves_up(asked)
         else:
             if force:
                 raise ValueError("--force needs the name of the agent to close: "
                                  "it lifts every safety gate, so it is never a sweep")
-            candidates = scope
+            asked = candidates = scope
 
-        # Computed for every candidate up front, so a named agent is refused before
+        # Computed for every agent asked for up front, so a named agent is refused before
         # anything at all has been closed: half a `sb cleanup a b` is worse than none.
         # Not computed under force at all: `_leaves_up` has already put every one of those
         # live children in `candidates` ahead of their parent, so by the time the parent is
         # reached the answer would be "none" anyway — and asking now, before any of them
         # have been closed, would hold back the very sweep that empties it.
         held = {} if force else {
-            a["name"]: kids for a in candidates
+            a["name"]: kids for a in asked
             if a["name"] != me and (kids := self.live_descendants(a["name"]))
         }
         if held and names:
@@ -7762,6 +7773,8 @@ class Broker:
             )
 
         closed = CleanupResult(terminals=list(without))
+        stays = ({} if force or dry_run or not names else
+                 dict(self.cleanup(names, dry_run=True, me=me).refused))
 
         def refuse(a, reason: str, *, log: bool = True, expected: bool = False) -> None:
             """Say why this candidate stays. The one exit every gate now takes.
@@ -7896,7 +7909,7 @@ class Broker:
                     # to survive `--force`, which is the wedge this whole rework removed.
                     self._close_board(a["name"], force=force)
                 if set(under.get(a["name"], ())) & set(closed):
-                    # `--force` on a row that was already closed, and whose subtree was
+                    # Naming a row that was already closed, and whose subtree was
                     # still holding it on the board — issue #53's exact repro. The subtree
                     # has just gone, leaves first, which is the whole of what the operator
                     # asked for and got. Refusing "already closed" now would be reporting a
@@ -8019,6 +8032,9 @@ class Broker:
             if wrong is not None:
                 refuse(a, wrong)
                 continue
+            if a["name"] in stays:
+                refuse(a, stays[a["name"]])
+                continue
             if dry_run:
                 closed.append(a["name"]); continue
             if force and a["state"] == WORKING:
@@ -8133,6 +8149,14 @@ class Broker:
                       f"below it still hold a pane: {', '.join(still)}. Close them and "
                       f"the row goes with them.", file=sys.stderr)
             closed.append(a["name"])
+        if dry_run and names and not force:
+            refused = {n for n, _ in closed.refused}
+            goes = {k for n, kids in under.items() if n not in refused for k in (*kids, n)}
+            for n, kids in under.items():
+                for k in kids:
+                    if n in refused and k in closed and k not in goes and k not in names:
+                        closed.remove(k)
+                        refuse(by_name[k], f"stays open with {n}")
         # One event per row the operator actually typed, naming what went with it. The
         # per-descendant `cleanup` events say each pane closed and `cleanup_forced_live`
         # says which were mid-turn; neither says "these came down because somebody forced
@@ -8141,17 +8165,17 @@ class Broker:
         # taken and not what was aimed at.
         done_now = set(closed)
         for named, kids in under.items():
-            if not dry_run and (taken := [k for k in kids if k in done_now]):
+            if force and not dry_run and (taken := [k for k in kids if k in done_now]):
                 store.log_event(self.db, kind="cleanup_forced_subtree", agent=named,
                                 descendants=",".join(taken))
         self._close_empty_spaces(candidates, closed, me=me, dry_run=dry_run, keep=keep)
         return closed
 
     def _leaves_up(self, named: list) -> tuple[list, dict[str, list[str]]]:
-        """What `--force <name>` closes: the subtree under it, deepest first, then it.
+        """What naming an agent closes: the subtree under it, deepest first, then it.
 
-        The live-descendants gate is lifted by ordering and not by exemption. Every gate in
-        `cleanup` is checked per row as the loop reaches it, so putting a parent's
+        `--force` lifts the live-descendants gate by ordering and not by exemption. Every
+        gate in `cleanup` is checked per row as the loop reaches it, so putting a parent's
         descendants ahead of it means that by the time the parent is considered they are
         closed, `live_descendants` is empty, and the invariant in it was true at every
         single step — which is exactly what "close the subtree from the leaves up" always

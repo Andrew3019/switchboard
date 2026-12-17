@@ -109,7 +109,7 @@ export function App() {
     return () => document.removeEventListener("keydown", key);
   }, []);
   const rows = state ? needs(state) : [];
-  const count = rows.filter((n) => !n.approved).length;
+  const count = rows.length;
   const terminals = where.view === "terminals" || (where.view === "terminal" && !where.get("task"));
   const track = where.view === "track";
   const stats = where.view === "stats";
