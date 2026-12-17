@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { ReactNode, useEffect, useRef, useState } from "react";
 import { Job, RepoState, Request, State, ago, enc, post, taskName } from "./api";
 import { useDraft, useStored } from "./hooks";
 import { TaskLink } from "./parts";
@@ -13,8 +13,8 @@ const LABELS = { retry: "Try again", send: "Send again", worker: "Start a worker
 
 type Press = (verb: keyof typeof CALLS, job?: Job) => void;
 
-function JobLine({ x, job, repo, now, press, busy }: {
-  x: Request; job: Job; repo: string; now: number; press: Press; busy: (n?: number) => boolean;
+function JobLine({ x, job, repo, now, press, busy, children }: {
+  x: Request; job: Job; repo: string; now: number; press: Press; busy: (n?: number) => boolean; children: ReactNode;
 }) {
   const can = job.can.filter((c) => c !== "undo" || now < (job.undo_until || 0));
   return (
@@ -31,6 +31,7 @@ function JobLine({ x, job, repo, now, press, busy }: {
         {can.map((c) => (
           <button key={c} className="btn small-btn" disabled={busy(job.n)} onClick={() => press(c, job)}>{LABELS[c]}</button>
         ))}
+        {children}
       </div>
     </div>
   );
@@ -60,10 +61,17 @@ function RequestCard({ x, repo, now, draft, giveBack, onDismiss }: {
   const q = x.question && repo.questions.find((q) => q.id === x.question!.id);
   if (q) return <QuestionCard q={q} repo={repo.id} now={now} page="activity" />;
   const stopped = x.state === "failed" || x.jobs.some((j) => ["failed", "undone"].includes(j.state));
+  const copy = stopped && draft !== x.text && x.text && <CopyText text={x.text} />;
+  const dismiss = x.state !== "starting" && <button className="btn small-btn" onClick={onDismiss}>Dismiss</button>;
+  const below = !x.jobs.length || x.can.length > 0 || Boolean(copy);
   return (
     <div className="card req">
       {x.note && <div className="strong wrap">{x.note}</div>}
-      {x.jobs.map((j) => <JobLine key={j.n} x={x} job={j} repo={repo.id} now={now} press={press} busy={busy} />)}
+      {x.jobs.map((j, i) => (
+        <JobLine key={j.n} x={x} job={j} repo={repo.id} now={now} press={press} busy={busy}>
+          {!below && i === 0 && dismiss}
+        </JobLine>
+      ))}
       {(!x.jobs.length || stopped) && x.text && <div className="small muted wrap req-text">You typed: {x.text}</div>}
       {picking && (
         <PickTask
@@ -75,7 +83,7 @@ function RequestCard({ x, repo, now, draft, giveBack, onDismiss }: {
           onCancel={() => setPicking(false)}
         />
       )}
-      <div className="row">
+      {below && <div className="row">
         {x.can.map((c) =>
           c === "task" ? (
             <button key={c} className="btn small-btn" disabled={busy()} onClick={() => setPicking(true)}>Send to a task</button>
@@ -83,9 +91,9 @@ function RequestCard({ x, repo, now, draft, giveBack, onDismiss }: {
             <button key={c} className={`btn small-btn${c === "retry" ? " primary" : ""}`} disabled={busy()} onClick={() => press(c)}>{LABELS[c]}</button>
           ),
         )}
-        {stopped && draft !== x.text && x.text && <CopyText text={x.text} />}
-        {x.state !== "starting" && <button className="btn small-btn push" onClick={onDismiss}>Dismiss</button>}
-      </div>
+        {copy}
+        <div className="push">{dismiss}</div>
+      </div>}
       {error && <div className="err-msg">{error}</div>}
     </div>
   );

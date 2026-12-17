@@ -595,7 +595,7 @@ class Request:
         if to is None:
             return self._new(n, job, seen, text, task=task, made=made,
                              why="the task had no agent left")
-        why = None
+        why, same = None, {**job, "role": to["role"] if to["role"] == RESEARCHER else WORKER}
         if job["new_agent"]:
             why = "you asked for another agent"
         elif job["model"] and not to["deleted"] and job["model"] != self._tier(to["name"]):
@@ -604,6 +604,7 @@ class Request:
             why = "the task had only a researcher"
         elif to["deleted"]:
             why = f"the record of {to['name']} is gone"
+            job = same
         if why:
             return self._new(n, job, seen, text, task=task, after=to, why=why, made=made)
         name, closed = to["name"], [row["closed_at"], row["closed_by"]]
@@ -617,7 +618,7 @@ class Request:
             except Exception as e:                  # noqa: BLE001 - any refusal means a new agent
                 store.log_event(self.db, kind="request_restore_refused", agent=self.key,
                                 name=name, error=str(e))
-                return self._new(n, job, seen, text, task=task, after=to, made=made,
+                return self._new(n, same, seen, text, task=task, after=to, made=made,
                                  why=f"{name} could not be brought back")
         self._message(n, job, name, task, text, how="message", brought_back=brought or restore,
                       made=made, closed=closed)
