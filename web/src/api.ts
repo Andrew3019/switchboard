@@ -255,6 +255,7 @@ export type Stuck = {
   idle: number | null;
   unread: number;
   last_activity: number | null;
+  task: { id: string; title: string | null } | null;
 };
 
 export type RepoState = {
@@ -321,9 +322,11 @@ export const enc = encodeURIComponent;
 
 export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-export const taskHref = (repo: string, id: string) => `#/task?repo=${enc(repo)}&id=${enc(id)}`;
+export const taskHref = (repo: string, id: string, tab?: string, question?: number) =>
+  `#/task?repo=${enc(repo)}&id=${enc(id)}${tab ? `&tab=${tab}` : ""}${question ? `&q=${question}` : ""}`;
 
-export const pullHref = (repo: string, url: string) => `#/pr?repo=${enc(repo)}&url=${enc(url)}`;
+export const pullHref = (repo: string, url: string, tab?: string) =>
+  `#/pr?repo=${enc(repo)}&url=${enc(url)}${tab ? `&tab=${tab}` : ""}`;
 
 export function taskName(t: { id: string; title: string | null }): string {
   return t.title || `Untitled task ${t.id}`;

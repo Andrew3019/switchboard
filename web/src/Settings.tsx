@@ -1,6 +1,5 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { Look, Mode, ORIGINAL, Picks, derive } from "./colours";
-import { useDismiss } from "./hooks";
 
 const THEMES: [Look["theme"], string][] = [["light", "Light"], ["dark", "Dark"], ["auto", "Automatic"]];
 const COLOURS: [keyof Picks, string, string][] = [
@@ -37,11 +36,9 @@ function Colour({ name, hint, value, onPick }: {
 }
 
 /** The theme and the four colours a person picks. The page changes while they drag. */
-export function Settings({ look, setLook, mode, onClose }: {
-  look: Look; setLook: (look: Look) => void; mode: Mode; onClose: () => void;
+export function Settings({ look, setLook, mode, resetSizes }: {
+  look: Look; setLook: (look: Look) => void; mode: Mode; resetSizes: () => void;
 }) {
-  const box = useRef<HTMLDivElement>(null);
-  useDismiss(box, onClose);
   const picks = look.picks[mode];
   const { moved } = derive(picks, mode);
   const setPicks = (next: Picks) => setLook({ ...look, picks: { ...look.picks, [mode]: next } });
@@ -50,10 +47,10 @@ export function Settings({ look, setLook, mode, onClose }: {
     moved.you && "The Needs you colour is shown a little stronger, so it stands out from the background.",
   ].filter(Boolean).join(" ");
   return (
-    <div ref={box} className="pop set" role="dialog" aria-label="Settings">
+    <>
       <div>
         <h4>Theme</h4>
-        <div className="seg themes" role="group" aria-label="Theme">
+        <div className="seg" role="group" aria-label="Theme">
           {THEMES.map(([theme, label]) => (
             <button key={theme} aria-pressed={look.theme === theme} onClick={() => setLook({ ...look, theme })}>{label}</button>
           ))}
@@ -66,9 +63,13 @@ export function Settings({ look, setLook, mode, onClose }: {
         ))}
         <p className="q">{said || `${mode === "dark" ? "Light" : "Dark"} keeps its own colours. Text shades follow by themselves.`}</p>
         {COLOURS.some(([key]) => picks[key] !== ORIGINAL[mode][key]) && (
-          <button className="btn small-btn" onClick={() => setPicks(ORIGINAL[mode])}>Back to the original colours</button>
+          <button className="b" onClick={() => setPicks(ORIGINAL[mode])}>Back to the original colours</button>
         )}
       </div>
-    </div>
+      <div>
+        <h4>Panels</h4>
+        <button className="b" onClick={resetSizes}>Put sizes back to normal</button>
+      </div>
+    </>
   );
 }

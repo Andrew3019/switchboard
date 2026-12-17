@@ -25,9 +25,9 @@ export const entryText = (x: Entry) =>
 
 export const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max).trimEnd()}...` : text);
 
-/** `at` is any time the agent was alive: names are used again. */
-export const agentHref = (repo: string, name: string, at?: number | null, show?: "terminal") =>
-  `#/agent?repo=${enc(repo)}&name=${enc(name)}${at ? `&at=${at}` : ""}${show ? `&show=${show}` : ""}`;
+/** `at` is any time the agent was alive: names are used again. `task` saves the page from looking it up. */
+export const agentHref = (repo: string, name: string, at?: number | null, show?: "terminal", task?: string) =>
+  `#/agent?repo=${enc(repo)}&name=${enc(name)}${at ? `&at=${at}` : ""}${show ? `&show=${show}` : ""}${task ? `&task=${enc(task)}` : ""}`;
 
 export function AgentLink({ repo, name, at }: { repo: string; name: string; at?: number | null }) {
   return <a href={agentHref(repo, name, at)} className="mono">{name}</a>;

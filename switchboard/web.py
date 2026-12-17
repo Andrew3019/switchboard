@@ -455,6 +455,11 @@ def _read_repo(repo: Repo, cache: Cache, pull: Optional[str] = None) -> dict:
                       "mains": sorted((m["name"] for m in tasks.open_mains(t["agents"])),
                                       key=active.get, reverse=True)})
 
+    titles = {t["id"]: t["title"] for t in found}
+
+    def task_of(a: dict) -> Optional[dict]:
+        return a["task_id"] and {"id": a["task_id"], "title": titles.get(a["task_id"])}
+
     stuck = []
     for name, a in agents.items():
         s = a["status"]
@@ -464,12 +469,10 @@ def _read_repo(repo: Repo, cache: Cache, pull: Optional[str] = None) -> dict:
             stuck.append({"name": name, "gone": bool(s.get("gone")),
                           "idle": s.get("idle"), "unread": s.get("unread", 0),
                           "last_activity": s.get("last_activity"),
-                          "created_at": a["created_at"]})
+                          "created_at": a["created_at"], "task": task_of(a)})
     tops = [node(n, 0) for n, a in agents.items()
             if a["task_id"] is None and not tasks.pane_closed(a)]
-    titles = {t["id"]: t["title"] for t in found}
-    menus = [{"name": n, "created_at": a["created_at"], "task": a["task_id"] and {
-        "id": a["task_id"], "title": titles.get(a["task_id"])}}
+    menus = [{"name": n, "created_at": a["created_at"], "task": task_of(a)}
              for n, a in agents.items() if (a["status"] or {}).get("at_prompt")]
 
     return {
