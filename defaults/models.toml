@@ -152,10 +152,32 @@ effort   = "medium"
 #
 # All verified live against the installed codex-cli (`codex debug models`): every slug
 # exists and every one lists the effort its tier asks for among its supported reasoning
-# levels. The tier NAME is the slug for the two that are chosen as models — for codex there
-# is no more human word available, and `gpt-5.5` is what a person picking one would say.
-# `gpt-luna-max-effort` is the exception and says why at its own definition: it is chosen
-# for a KIND OF WORK rather than for its model, so it is named after that instead.
+# levels. `luna`, `sol` and `astra` are the names a person says, so each points at the
+# version and effort Andrew picked for that family (2026-12-17) and moves when he picks
+# another. A name with a version in it stays on that version. No role defaults to any of them.
+
+[tiers.luna]
+# Cheap subagents, simple edits, repetitive tasks. The short name for `gpt-luna-max-effort`
+# below, with the same gates and context budget: keep the two in step.
+provider        = "codex"
+model           = "gpt-6-luna"
+effort          = "max"
+forbidden_roles = ["dispatcher", "reviewer"]
+enabled_by      = "routing.gpt_luna_direct_enabled"
+model_context_window           = 872000
+model_auto_compact_token_limit = 650000
+
+[tiers.sol]
+# Best balance of reliability and usage.
+provider = "codex"
+model    = "gpt-6.2-sol"
+effort   = "high"
+
+[tiers.astra]
+# Difficult bugs, feature implementation, code reviews.
+provider = "codex"
+model    = "gpt-6.3-astra"
+effort   = "medium"
 
 [tiers."gpt-5.5"]
 provider = "codex"
@@ -175,12 +197,12 @@ model    = "gpt-5.6-sol"
 effort   = "medium"
 
 [tiers.gpt-luna-max-effort]
-# THE DIRECT-PATH TIER, and the only tier in this file with either gate on it. Named for
-# what it is FOR rather than for its slug, unlike the two above: a person choosing it is
+# THE DIRECT-PATH TIER, and with its short name `luna` the only one in this file with either
+# gate on it. Named for what it is FOR rather than for its slug: a person choosing it is
 # choosing "the cheap model, thinking as hard as it can, on work whose requirements are
 # already settled", and the slug is the least interesting half of that.
 #
-# `gpt-5.6-luna` at `max`, both verified live against the installed codex-cli
+# `gpt-6-luna` at `max`, both verified live against the installed codex-cli
 # (`codex debug models`): the slug exists and `max` is among its supported reasoning
 # levels. Its own default is `medium`; `max` here is the whole point of the tier.
 #
@@ -216,7 +238,7 @@ effort   = "medium"
 #     than as an error, so a settings file older than the flag loses the tier instead of
 #     failing to load — `defaults/settings.toml` has the argument.
 #
-# HOW A SPAWN LANDS HERE, and there is one way: `--model gpt-luna-max-effort` by hand, on a
+# HOW A SPAWN LANDS HERE: `--model gpt-luna-max-effort` or `--model luna` by hand, on a
 # `worker`, typed by whoever judged the work direct. No shipped role names this tier as its
 # default. `builder` did, between 2026-09-07 and 2026-09-10 (Andrew, before #326 folded that
 # role into `worker`), and
@@ -229,7 +251,7 @@ effort   = "medium"
 # and swaps a role's model underneath it. A tier is chosen at a spawn, by naming it or by
 # naming a role that names it, and never by reading the work.
 provider        = "codex"
-model           = "gpt-5.6-luna"
+model           = "gpt-6-luna"
 effort          = "max"
 forbidden_roles = ["dispatcher", "reviewer"]
 enabled_by      = "routing.gpt_luna_direct_enabled"

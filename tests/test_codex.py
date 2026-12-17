@@ -731,7 +731,7 @@ class CodexSpawnTest(unittest.TestCase):
         self.start(spec)
         cfg = tomllib.loads(
             (codex.home_path("w1", self.repo) / "config.toml").read_text())
-        self.assertEqual(cfg["model"], "gpt-5.6-luna")
+        self.assertEqual(cfg["model"], "gpt-6-luna")
         self.assertEqual(cfg["model_context_window"], 872000)
         self.assertEqual(cfg["model_auto_compact_token_limit"], 650000)
 

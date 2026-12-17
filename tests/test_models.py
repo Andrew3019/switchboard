@@ -191,6 +191,16 @@ class ModelsTest(unittest.TestCase):
                 self.assertEqual((spec.provider, spec.model, spec.effort),
                                  ("codex", model, "medium"))
 
+    def test_the_spoken_gpt_names_resolve_to_the_chosen_model_and_effort(self):
+        """Saying luna, sol or astra gets the version and effort Andrew picked for each."""
+        for tier, model, effort in (("luna", "gpt-6-luna", "max"),
+                                    ("sol", "gpt-6.2-sol", "high"),
+                                    ("astra", "gpt-6.3-astra", "medium")):
+            with self.subTest(tier=tier):
+                spec = self.load().resolve(tier)
+                self.assertEqual((spec.provider, spec.model, spec.effort),
+                                 ("codex", model, effort))
+
     # -- the gates a tier can carry ---------------------------------------
 
     def test_a_context_budget_is_refused_on_a_provider_that_cannot_carry_it(self):
@@ -230,7 +240,7 @@ class ModelsTest(unittest.TestCase):
         self.write_settings("[routing]\ngpt_luna_direct_enabled = false\n")
         off = self.load().resolve("gpt-luna-max-effort")
         self.assertEqual((off.provider, off.model, off.effort),
-                         ("codex", "gpt-5.6-luna", "max"))
+                         ("codex", "gpt-6-luna", "max"))
         self.assertFalse(off.enabled)
         with self.assertRaises(models.ModelConfigError) as cm:
             off.gate("worker")

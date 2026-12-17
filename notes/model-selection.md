@@ -68,7 +68,7 @@ would pick, weighted toward your dislike of Opus 5's style.
 | **qa** — does the thing actually work | CLI default (Sonnet 5) | Sonnet 5, high | no view | **Sonnet 5, high** — tool-driven verification, not deep reasoning |
 | **adversarial review** (a procedure a lead runs) | inherits reviewer/CLI default | Opus 5, high | Opus 5 | **Opus 5, high** — the explicit escalation the reviewer row reserves it for; run more of them rather than making every review costlier |
 | **summarisation** (`sb done`) | whoever wrote it | n/a | n/a | not separable — it rides the agent's own model |
-| **direct-path implementation** (a tier, not a role) | n/a | n/a | n/a | **GPT-5.6-Luna, max** (`gpt-luna-max-effort`) — the cheap model thinking as hard as it can, for work whose requirements are already settled. Named per spawn on a `worker` or `builder`, by whoever judged the work direct; no role defaults to it. `lead`, `dispatcher` and `reviewer` are refused it in `defaults/models.toml`. Ships ON since 2026-09-07, and carries a raised context budget (872k window, 650k auto-compact) |
+| **direct-path implementation** (a tier, not a role) | n/a | n/a | n/a | **GPT-6-Luna, max** (`gpt-luna-max-effort`, or `luna`) — the cheap model thinking as hard as it can, for work whose requirements are already settled. Named per spawn on a `worker` or `builder`, by whoever judged the work direct; no role defaults to it. `lead`, `dispatcher` and `reviewer` are refused it in `defaults/models.toml`. Ships ON since 2026-09-07, and carries a raised context budget (872k window, 650k auto-compact) |
 
 ## What the community actually says
 

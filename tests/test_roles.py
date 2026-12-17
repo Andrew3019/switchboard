@@ -777,7 +777,7 @@ class RolesTest(unittest.TestCase):
             with self.subTest(role=role):
                 spec = roles.get(r, role).spec(tier)
                 self.assertEqual((spec.provider, spec.model, spec.effort),
-                                 ("codex", "gpt-5.6-luna", "max"))
+                                 ("codex", "gpt-6-luna", "max"))
 
     def test_an_override_replaces_the_roles_tier(self):
         """`sb delegate --model <tier>` picks another tier, not another mechanism."""
