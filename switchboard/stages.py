@@ -355,8 +355,6 @@ class History:
                 else f"You took back your approval to merge {commit}"
             for known in (self.approvals, self.merging, self.closes):
                 known.pop(url, None)
-            if kind == STOPPED:
-                self.last.pop(url, None)
         if p.get("stage"):
             stage_of[url] = p["stage"]
             row = {**row, "stage": p["stage"]}

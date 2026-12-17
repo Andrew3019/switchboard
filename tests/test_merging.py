@@ -135,6 +135,16 @@ class MergeTest(PullCase):
         self.assertEqual([x["answer"] for x in stages.History(self.db).timeline(self.tid)
                           if x["answer"]], [])
 
+    def test_a_merge_on_github_after_a_stopped_one_still_closes_the_task(self):
+        self.said_last()
+        pulls.approve(self.b, URL, head=OLD, close=True)
+        self.said = {"mergeable": "CONFLICTING"}
+        self.look()
+        self.said = MERGED
+        tasks.sync(self.db, self.repo)
+        self.look()
+        self.assertEqual(self.task()["closed_by"], "sb")
+
     def test_the_task_stays_open_unless_it_was_said_to_be_the_last(self):
         pulls.approve(self.b, URL, head=OLD)
         self.look()
