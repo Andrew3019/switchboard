@@ -1,8 +1,8 @@
 import { Node, ago, span } from "./api";
-import { AgentActions } from "./Agent";
+import { AgentLink } from "./parts";
 
 export function dotColor(n: Node): string {
-  if (n.question?.target === "human") return "var(--amber)";
+  if (n.question?.target === "human" || n.menu) return "var(--amber)";
   if (n.finished || n.closed) return "var(--grey)";
   if (n.gone || n.derived === "stalled") return "var(--red)";
   return "var(--green)";
@@ -14,6 +14,7 @@ export function say(n: Node, now: number): string {
       ? `Waiting on you: ${n.question.body}`
       : `Waiting on ${n.question.target} · ${span(now - n.question.created_at)}`;
   }
+  if (n.menu) return "Waiting in its terminal";
   if (n.closed) return n.done?.text ? `Closed: ${n.done.text}` : "Closed";
   if (n.finished) return n.done?.text ? `Done: ${n.done.text}` : "Done";
   if (n.gone) return "Pane gone";
@@ -33,7 +34,7 @@ export function TreeList({
   highlight?: string;
   now: number;
   detail: boolean;
-  repo?: string;
+  repo: string;
 }) {
   const base = Math.min(...nodes.map((n) => n.depth));
   return (
@@ -48,10 +49,9 @@ export function TreeList({
           >
             <div className="node-top">
               <span className="dot" style={{ background: dotColor(n) }} />
-              <span className={`mono${n.finished ? " muted" : ""}`}>{n.name}</span>
+              <AgentLink repo={repo} name={n.name} at={n.created_at} />
             </div>
             {detail && <div className="node-say">{say(n, now)}</div>}
-            {repo && !n.deleted && <div className="row node-acts"><AgentActions repo={repo} name={n.name} small /></div>}
           </div>
         );
       })}

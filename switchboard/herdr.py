@@ -6,8 +6,8 @@ messages; everything below is herdr's CLI.
 It is also the insurance policy: herdr has one dominant maintainer, so if it goes away
 this file is what gets replaced, not the system.
 
-Pinned to **herdr 0.8.0 / protocol 19**. Behaviour here was verified against a live
-binary; the comments cite what was learned so the reasoning survives.
+The oldest herdr it accepts is `herdr.min_version`. Behaviour here was verified against a
+live binary; the comments cite what was learned so the reasoning survives.
 """
 
 from __future__ import annotations
@@ -123,6 +123,11 @@ EVENT_CLIP = config.setting("limits.event_clip")
 # herdr's four. We do not own a status vocabulary; anything worth surfacing is `blocked`.
 IDLE, WORKING, BLOCKED, UNKNOWN = "idle", "working", "blocked", "unknown"
 STATES = (IDLE, WORKING, BLOCKED, UNKNOWN)
+
+
+# What marks a process as running inside a herdr pane.
+PANE_ENV = ("HERDR_ENV", "HERDR_PANE_ID", "HERDR_TAB_ID", "HERDR_WORKSPACE_ID")
+EVERY_LINE = 100_000
 
 
 class StateWriteDropped(RuntimeError):
@@ -424,6 +429,11 @@ class Herdr:
             raise HerdrError("not_installed", f"herdr not found at {self.binary}")
         if tuple(int(x) for x in v.split(".")) < tuple(int(x) for x in MIN_VERSION.split(".")):
             raise HerdrError("version_too_old", f"herdr {v} < {MIN_VERSION}")
+        if self._spawn([self.binary, "terminal", "session", "control", "--help"],
+                       SUBPROCESS_TIMEOUT).returncode != 0:
+            raise HerdrError("no_terminal_control",
+                             "this herdr has no `terminal session control`, so `sb web` "
+                             "cannot show a terminal")
         conflicting = [k for k in kinds if self.integration_installed(k)]
         if conflicting:
             raise HerdrError(
@@ -441,7 +451,47 @@ class Herdr:
                 return "not installed" not in line
         return False
 
+    def started_at(self) -> Optional[float]:
+        """When the running server started, or None when none is running."""
+        p = self._spawn([self.binary, "status", "server", "--json"], SUBPROCESS_TIMEOUT)
+        try:
+            said = json.loads(p.stdout)
+            return os.stat(said["socket"]).st_mtime if said["running"] else None
+        except (ValueError, KeyError, OSError):
+            return None
+
+    def start_server(self, env: Mapping[str, str]) -> None:
+        """Start herdr in the background with no window. It outlives this process."""
+        subprocess.Popen([self.binary, "server"], cwd=str(Path.home()), start_new_session=True,
+                         env={k: v for k, v in env.items() if k not in PANE_ENV},
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL)
+
     # -- topology --------------------------------------------------------
+
+    def checkouts(self) -> dict[str, dict]:
+        """`{workspace id: the checkout herdr made it for}`, for the spaces that have one."""
+        return {w["workspace_id"]: w["worktree"]
+                for w in self._call("workspace", "list").get("workspaces", [])
+                if w.get("worktree")}
+
+    def pane_process(self, pane_id: str) -> dict:
+        """The pane's `shell_pid` and the `foreground_processes` in it, as herdr reports them."""
+        return self._call("pane", "process-info", "--pane", pane_id).get("process_info") or {}
+
+    def rename_pane(self, pane_id: str, label: str) -> None:
+        self._call("pane", "rename", pane_id, label)
+
+    def pane_keys(self, pane_id: str, *keys: str) -> None:
+        self._call("pane", "send-keys", pane_id, *keys)
+
+    def control_terminal(self, target: str, *, cols: int, rows: int,
+                         takeover: bool) -> "subprocess.Popen[bytes]":
+        """Hold a terminal until the process ends: JSON lines, the screen out and input in."""
+        return subprocess.Popen(
+            [self.binary, "terminal", "session", "control", target, "--cols", str(cols),
+             "--rows", str(rows), *(["--takeover"] if takeover else [])],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
 
     def create_tab(self, *, cwd: Optional[str] = None, workspace: Optional[str] = None,
                    focus: bool = False, env: Optional[Mapping[str, str]] = None) -> str:
@@ -561,10 +611,9 @@ class Herdr:
         did, which is the direction that refuses.
         """
         try:
-            r = self._call("pane", "process-info", "--pane", pane_id)
+            info = self.pane_process(pane_id)
         except HerdrError:
             return None
-        info = r.get("process_info") or {}
         shell = info.get("shell_pid")
         if not isinstance(shell, int):
             return None
@@ -1169,7 +1218,8 @@ class Herdr:
         """How a human jumps to a leaf. C14's exemption, already built."""
         self._call("agent", "focus", name)
 
-    def read_pane(self, pane_id: str, *, lines: int = READ_LINES) -> str:
+    def read_pane(self, pane_id: str, *, lines: int = READ_LINES,
+                  source: str = "recent") -> str:
         """`--source recent` is required: the default read of an alt-screen agent shows
         only the empty prompt frame, which looks exactly like 'it did nothing'.
 
@@ -1179,7 +1229,7 @@ class Herdr:
         hands the reader herdr's own error message dressed up as the agent's last words.
         Callers fall back to the transcript on this (see output.py).
         """
-        argv = [self.binary, "pane", "read", pane_id, "--source", "recent",
+        argv = [self.binary, "pane", "read", pane_id, "--source", source,
                 "--lines", str(lines)]
         t0 = time.time()
         p = self._spawn(argv, SUBPROCESS_TIMEOUT)

@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
-import { FullTask, Task, enc, plural, post, taskName } from "./api";
+import { FullTask, Task, Term, enc, plural, post, taskName } from "./api";
 
 type Preview = {
   closing: string[];
+  terminals: Term[];
+  terminals_kept: Term[];
   refused: [string, string][];
   questions: { id: number; asker: string; target: string; body: string }[];
   work: { worktree: string; uncommitted: number; unpushed: number }[];
@@ -28,8 +30,14 @@ export function CloseConfirm({ repo, task, onCancel }: { repo: string; task: Ful
         <ul>
           <li>
             Closes {plural(preview.closing.length, "agent")}
-            {preview.closing.length ? `: ${preview.closing.join(", ")}` : ""}. Their transcripts stay, and sb restore can bring them back.
+            {preview.closing.length ? `: ${preview.closing.join(", ")}` : ""}. Their conversations stay. One whose worktree stays can be brought back.
           </li>
+          {preview.terminals.map((t) => (
+            <li key={t.id} className={t.running ? "warn-text" : ""}>
+              Closes the terminal "{t.name}"{t.running || t.agent ? <>, which stops <span className="mono">{t.running || t.agent}</span></> : ", which is idle"}.
+            </li>
+          ))}
+          {preview.terminals_kept.map((t) => <li key={t.id}>The terminal "{t.name}" stays, because another open task uses it.</li>)}
           {preview.questions.length > 0 && (
             <li>
               Withdraws {plural(preview.questions.length, "open question")}:{" "}

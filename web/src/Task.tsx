@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { FullTask, RepoState, State, TaskPR, ago, enc, post, span, taskHref, taskName } from "./api";
-import { useDraft, usePoll, useTitle } from "./hooks";
-import { ActivityPill, LinkItem, NotThere, PullLink, StageTag, setWhen } from "./parts";
+import { isCommand, leaveTyped, useDraft, usePoll, useTitle } from "./hooks";
+import { ActivityPill, AgentLink, LinkItem, NotThere, PullLink, StageTag, agentHref, setWhen } from "./parts";
 import { QuestionCard } from "./Question";
 import { CloseConfirm, PickTask, Rename } from "./TaskForms";
+import { TaskTerminals } from "./Terminals";
 import { Timeline } from "./Timeline";
 import { TreeList } from "./Tree";
 
@@ -55,7 +56,7 @@ function Message({ repo, task }: { repo: string; task: FullTask }) {
           </select>
         </label>
       ) : (
-        <span className="small">To <span className="mono">{to}</span></span>
+        <span className="small">To <AgentLink repo={repo} name={to} /></span>
       )}
       {!there && <span className="small warn-text">{to} is no longer running. Choose who gets this.</span>}
       <label className="lbl" htmlFor={id}>Your message</label>
@@ -73,6 +74,13 @@ function Message({ repo, task }: { repo: string; task: FullTask }) {
           className="btn primary"
           disabled={busy || !there || !text.trim()}
           onClick={async () => {
+            if (isCommand(text)) {
+              leaveTyped(repo, to, text.trim());
+              setText("");
+              setHeld("");
+              window.location.hash = agentHref(repo, to, null, "terminal");
+              return;
+            }
             setBusy(true);
             const r = await post(`/api/agent/${enc(repo)}/${enc(to)}/tell`, { text });
             setBusy(false);
@@ -83,9 +91,14 @@ function Message({ repo, task }: { repo: string; task: FullTask }) {
             }
           }}
         >
-          Send
+          {isCommand(text) ? "Type it in the terminal" : "Send"}
         </button>
       </div>
+      {task.nodes.some((n) => n.name === to && n.menu) && (
+        <span className="small">
+          {to} is waiting at a menu, so it reads this once you <a href={agentHref(repo, to, null, "terminal")}>answer that</a>.
+        </span>
+      )}
       {msg && <div className={msg.ok ? "ok-msg" : "err-msg"}>{msg.text}</div>}
     </div>
   );
@@ -198,6 +211,10 @@ function TaskBody({
             <h2 className="lbl">Agents</h2>
             {task.nodes.length === 0 && <span className="small muted">None</span>}
             {task.nodes.length > 0 && <TreeList nodes={task.nodes} now={now} detail={true} repo={repo.id} />}
+          </section>
+          <section className="card side-card">
+            <h2 className="lbl">Terminals</h2>
+            <TaskTerminals repo={repo.id} task={task.id} nodes={task.nodes} />
           </section>
           {task.issues.length > 0 && (
             <section className="card side-card">

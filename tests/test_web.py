@@ -76,6 +76,18 @@ class Guard(WebTest):
             **jar, "Origin": f"http://127.0.0.1:{self.port}",
             "Content-Type": "application/x-www-form-urlencoded"}).status, 415)
 
+    def test_a_terminal_needs_the_cookie_and_this_origin(self):
+        jar = {"Cookie": "sbweb=tok"}
+        here = {"Origin": f"http://127.0.0.1:{self.port}"}
+        socket = {"Upgrade": "websocket", "Connection": "Upgrade", "Sec-WebSocket-Version": "13",
+                  "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ=="}
+        path = "/api/screen/agent/nowhere/nobody"
+        for refused in (here, jar, {**jar, "Origin": "http://evil.test"}):
+            self.assertEqual(self.req("GET", path, headers={**socket, **refused}).status, 403)
+        r = self.req("GET", path, headers={**socket, **jar, **here})
+        self.assertEqual((r.status, r.getheader("Sec-WebSocket-Accept")),
+                         (101, "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="))
+
 
 class TaskPage(WebTest):
     def test_older_entries_are_loaded_by_the_page_and_never_by_the_list(self):

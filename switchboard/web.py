@@ -5,6 +5,8 @@ writes to one: every write runs this checkout's `bin/sb` as a child, in the repo
 checkout, with the agent environment removed so the caller is the human. Agent states come
 from `sb status --json` run in each repo, so no repo's plugin code is loaded in here, and
 pull requests from `sb task sync`, which is also what saves the links between them and tasks.
+
+Terminals are herdr's. The page reaches them through `Herdr` and nothing about them is saved.
 """
 
 from __future__ import annotations
@@ -27,8 +29,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Optional
 
-from . import (codex, collector, config, newtask, output, pulls, stages, store, tasks, usage,
-               validate)
+from . import (agentpage, codex, collector, config, newtask, pulls, stages, store, tasks, terminals,
+               usage, validate, websocket)
+from .herdr import EVERY_LINE, PANE_ENV, Herdr, HerdrError
 
 HOST = "127.0.0.1"
 COOKIE = "sbweb"
@@ -39,7 +42,11 @@ SOURCE_EVERY = 5
 SB_TIMEOUT = 60
 CLOSE_TIMEOUT = 600
 SYNC_TIMEOUT = 180
-TRANSCRIPT_LINES = 200
+TERMINALS_EVERY = 5
+RESTART_EVERY = 15
+SETTLING = 60                   # seconds after herdr starts in which its shells are still coming up
+RESTARTED_ENV = "SB_WEB_RESTARTED"
+MIN_COLS, MAX_COLS, MAX_ROWS = 80, 500, 300
 MAX_BODY = 200_000
 NOT_STARTED = 10                # seconds until text `sb new` has not saved is given back
 ENTRIES_SHOWN = 50
@@ -65,7 +72,8 @@ class Repo:
 def child_env(*, poll: bool = False) -> dict:
     """The environment every child runs in: this one minus who we are, so `sb` sees the human."""
     env = collector.fleet_env()
-    env.pop(TOKEN_ENV, None)
+    for k in (TOKEN_ENV, RESTARTED_ENV):
+        env.pop(k, None)
     if poll:
         env["SB_BOARD_POLL"] = "1"
     return env
@@ -187,16 +195,95 @@ class Cache:
         self.github: dict[tuple[str, str], dict] = {}
         self.pool = ThreadPoolExecutor(max_workers=8)
         self.sync_pool = ThreadPoolExecutor(max_workers=8)
+        self.herdr = Herdr()
+        self.inside_herdr = any(os.environ.get(k) for k in PANE_ENV)
+        self.boot: Optional[float] = None
+        self.lost: dict[str, list[dict]] = {}
+        self.lost_at = 0.0
+        self.returning: dict[tuple[str, str], dict] = {}
+        self.lock = threading.Lock()
+        self.terminal_lock = threading.Lock()
+        self.terminals: tuple[float, list[dict]] = (0.0, [])
 
     def tick(self) -> None:
+        self._boot()
         repos = list(self.discovery.refresh().values())
         list(self.pool.map(self._status, repos))
+        self._lost(repos)
         now = time.time()
         for repo in repos:
             last = self.syncing.get(repo.id)
             if now - self.sync_at.get(repo.id, 0) >= SYNC_EVERY and (not last or last.done()):
                 self.sync_at[repo.id] = now
                 self.syncing[repo.id] = self.sync_pool.submit(self._sync, repo)
+
+    def _boot(self) -> None:
+        boot = self.herdr.started_at()
+        if boot and boot != self.boot:
+            self.lost, self.lost_at = {}, 0.0
+            with self.lock:
+                self.returning = {}
+        self.boot = boot
+
+    def _lost(self, repos: list[Repo]) -> None:
+        """Work out which agents herdr's last stop took out, until none of them is left."""
+        now = time.time()
+        settled = self.lost_at > (self.boot or 0) + SETTLING
+        if not self.boot or (settled and not any(self.lost.values())) \
+                or now - self.lost_at < RESTART_EVERY:
+            return
+        argv = ["restore", "--sweep", "--after-restart", "--dry-run", "--json"]
+        for repo, r in zip(repos, self.pool.map(
+                lambda repo: run_sb(repo, argv, poll=True), repos)):
+            if r["ok"] and isinstance(r["result"], dict):
+                self.lost[repo.id] = [{"name": n, "error": None} for n in r["result"]["restored"]] \
+                    + [{"name": x["name"], "error": x["reason"]}
+                       for x in r["result"]["unrestorable"] + r["result"]["failed"]]
+        self.lost_at = now
+
+    def restart(self) -> dict:
+        """Whether herdr runs, and what its last stop took out, for the top of every page."""
+        with self.lock:
+            going = dict(self.returning)
+        agents = [{"repo": r, "name": x["name"], "state": "failed" if x["error"] else "lost",
+                   "error": x["error"]} for r, found in self.lost.items() for x in found
+                  if (r, x["name"]) not in going]
+        agents += [{"repo": r, "name": n, **how} for (r, n), how in going.items()]
+        return {"running": self.boot is not None, "boot": self.boot, "agents": agents,
+                "inside": self.inside_herdr}
+
+    def bring_back(self) -> None:
+        """Restore every agent herdr's last stop took out, each once, and note how it went."""
+        repos = self.discovery.repos
+        with self.lock:
+            todo = {r: [x["name"] for x in found if not x["error"]
+                        and (r, x["name"]) not in self.returning]
+                    for r, found in self.lost.items() if r in repos}
+            for r, names in todo.items():
+                self.returning.update({(r, n): {"state": "waiting", "error": None}
+                                       for n in names})
+
+        def one_repo(rid: str) -> None:
+            for name in todo[rid]:
+                self.returning[(rid, name)] = {"state": "coming back", "error": None}
+                r = run_sb(repos[rid], ["restore", "--json", name], timeout=CLOSE_TIMEOUT)
+                here = not r["ok"] and "already running" in (r["error"] or "")
+                self.returning[(rid, name)] = {
+                    "state": "back" if r["ok"] or here else "failed",
+                    "error": None if here else r["error"]}
+
+        for rid in todo:
+            threading.Thread(target=one_repo, args=(rid,), daemon=True).start()
+
+    def list_terminals(self, *, fresh: bool = False) -> list[dict]:
+        """Every terminal of every repo, read at most every few seconds."""
+        with self.terminal_lock:
+            at, found = self.terminals
+            if fresh or time.time() - at >= TERMINALS_EVERY:
+                found = terminals.listing(self.herdr, [
+                    _known(r) for r in self.discovery.repos.values()])
+                self.terminals = (time.time(), found)
+            return found
 
     def _status(self, repo: Repo) -> None:
         r = run_sb(repo, ["status", "--json", "--all"], poll=True)
@@ -224,6 +311,14 @@ class Cache:
             except Exception as e:                      # noqa: BLE001 — keep serving
                 print(f"sb web: refresh failed: {e}", file=sys.stderr)
             time.sleep(STATUS_EVERY)
+
+
+def _known(repo: Repo) -> terminals.Known:
+    db = store.connect(path=repo.db_path, readonly=True)
+    try:
+        return terminals.known(db, repo.id, repo.checkout)
+    finally:
+        db.close()
 
 
 def _read_repo(repo: Repo, cache: Cache, pull: Optional[str] = None) -> dict:
@@ -306,6 +401,8 @@ def _read_repo(repo: Repo, cache: Cache, pull: Optional[str] = None) -> dict:
             or a["state"] == "done", "last_activity": s.get("last_activity"),
             "created_at": a["created_at"], "branch": a.get("branch"),
             "workspace": a.get("workspace"), "about": a.get("about"),
+            "menu": bool(s.get("at_prompt")), "herdr": s.get("herdr_state"),
+            "folder": a["cwd"] if a["cwd"] and Path(a["cwd"]).is_dir() else None,
             "question": ({"id": asks[-1]["id"], "target": asks[-1]["target"],
                           "body": asks[-1]["body"], "created_at": asks[-1]["created_at"]}
                          if asks else None),
@@ -341,7 +438,8 @@ def _read_repo(repo: Repo, cache: Cache, pull: Optional[str] = None) -> dict:
                    "state": "closed", "derived": None, "display": None, "gone": False,
                    "finished": True, "last_activity": None, "created_at": m["created_at"],
                    "branch": m["branch"], "about": m["about"], "question": None,
-                   "done": None, "closed": True, "deleted": True}
+                   "menu": False, "herdr": None, "done": None, "closed": True,
+                   "deleted": True}
                   for m in t["agents"] if m["deleted"]]
         active = {n["name"]: n["last_activity"] or n["created_at"] for n in nodes}
         shown.append({**{k: v for k, v in t.items() if k != "agents"}, "nodes": nodes,
@@ -356,7 +454,13 @@ def _read_repo(repo: Repo, cache: Cache, pull: Optional[str] = None) -> dict:
         if s.get("gone") or s.get("derived_state") == "stalled":
             stuck.append({"name": name, "gone": bool(s.get("gone")),
                           "idle": s.get("idle"), "unread": s.get("unread", 0),
-                          "last_activity": s.get("last_activity")})
+                          "last_activity": s.get("last_activity"),
+                          "created_at": a["created_at"]})
+    tops = [node(n, 0) for n, a in agents.items() if a["is_top"] and not tasks.pane_closed(a)]
+    titles = {t["id"]: t["title"] for t in found}
+    menus = [{"name": n, "created_at": a["created_at"], "task": a["task_id"] and {
+        "id": a["task_id"], "title": titles.get(a["task_id"])}}
+             for n, a in agents.items() if (a["status"] or {}).get("at_prompt")]
 
     return {
         "id": repo.id, "name": repo.checkout.name, "checkout": str(repo.checkout),
@@ -368,7 +472,7 @@ def _read_repo(repo: Repo, cache: Cache, pull: Optional[str] = None) -> dict:
         "questions": typed + [q for q in questions if q["target"] == HUMAN],
         "requests": requests, "between": [q for q in questions if q["target"] != HUMAN
                     and agents.get(q["target"], {}).get("ended_at") is None],
-        "stuck": stuck, "pull": known,
+        "stuck": stuck, "pull": known, "menus": menus, "dispatchers": tops,
     }
 
 
@@ -392,9 +496,9 @@ def state(cache: Cache) -> dict:
             repos.append({"id": repo.id, "name": repo.checkout.name,
                           "checkout": str(repo.checkout), "error": str(e), "tasks": [],
                           "no_task": [], "questions": [], "requests": [], "between": [],
-                          "stuck": []})
+                          "stuck": [], "menus": [], "dispatchers": []})
     _join_sent(repos, cache.discovery.repos)
-    return {"now": int(time.time()), "repos": repos}
+    return {"now": int(time.time()), "repos": repos, "herdr": cache.restart()}
 
 
 def _join_sent(repos: list[dict], known: dict[str, Repo]) -> None:
@@ -516,25 +620,134 @@ def read_markdown(repo: Repo, path: str) -> tuple[int, dict]:
                  "mtime": int(real.stat().st_mtime)}
 
 
-def transcript(repo: Repo, name: str) -> tuple[int, dict]:
+def _life(repo: Repo, name: str, at: Optional[int]) -> Optional[dict]:
     db = store.connect(path=repo.db_path, readonly=True)
     try:
-        row = store.get_agent(db, name)
+        return agentpage.life(db, name, at)
     finally:
         db.close()
-    if row is None:
+
+
+def agent_page(repo: Repo, cache: Cache, name: str, at: Optional[int]) -> tuple[int, dict]:
+    """One agent, the others in its task, and what it is asking."""
+    a = _life(repo, name, at)
+    if a is None:
         return 404, {"error": f"no agent {name}"}
-    path = None
-    if row["session_id"]:
-        path = codex.rollout_path(name, str(row["session_id"]), repo.checkout)
-    if path is None:
-        d = store.transcript_dir(row["cwd"])
-        if d is not None and row["session_id"]:
-            cand = d / f"{row['session_id']}.jsonl"
-            path = cand if cand.exists() else None
-    if path is None:
-        return 404, {"error": "no transcript on disk for this agent"}
-    return 200, {"path": str(path), "text": output.read_transcript(path, lines=TRANSCRIPT_LINES)}
+    r = _read_repo(repo, cache)
+    t = next((t for t in r["tasks"] if t["id"] == a["task_id"]), None)
+    db = store.connect(path=repo.db_path, readonly=True)
+    try:
+        pending = agentpage.waiting(db, a)
+    finally:
+        db.close()
+    s = {} if a["deleted"] else (cache.status.get(repo.id) or {}).get(name) or {}
+    closed = a["deleted"] or tasks.pane_closed(a)
+    stands = bool(a["cwd"]) and Path(a["cwd"]).is_dir()
+    return 200, {"now": int(time.time()), "agent": {
+        "name": name, "created_at": a["created_at"], "role": a["role"], "parent": a["parent"],
+        "about": a["about"], "branch": a["branch"], "folder": a["cwd"], "closed": closed,
+        "deleted": a["deleted"], "closed_at": a.get("ended_at") if closed else None,
+        "gone": bool(s.get("gone")) and not closed, "menu": bool(s.get("at_prompt")),
+        "herdr": s.get("herdr_state"), "derived": s.get("derived_state"),
+        "finished": a.get("state") == "done", "waiting": pending,
+        "can_return": bool(not a["deleted"] and a["session_id"] and stands),
+        "worktree_gone": bool(a["cwd"]) and not stands},
+        "task": t and {k: t[k] for k in ("id", "title", "finished", "stage", "activity")},
+        "nodes": t["nodes"] if t else [],
+        "questions": [q for q in r["questions"] if q["asker"] == name and not a["deleted"]]}
+
+
+def conversation_page(repo: Repo, name: str, at: Optional[int], before: Optional[int],
+                      since: Optional[int]) -> tuple[int, dict]:
+    db = store.connect(path=repo.db_path, readonly=True)
+    try:
+        a = agentpage.life(db, name, at)
+        if a is None:
+            return 404, {"error": f"no agent {name}"}
+        return 200, agentpage.read(db, a, repo.checkout, before=before, since=since)
+    finally:
+        db.close()
+
+
+def _open_under(repo: Repo, name: str) -> list[str]:
+    db = store.connect(path=repo.db_path, readonly=True)
+    try:
+        return agentpage.under([dict(r) for r in db.execute("SELECT * FROM agents")], name)
+    finally:
+        db.close()
+
+
+def _refusals(r: dict) -> list[str]:
+    if not r["ok"]:
+        return [r["error"]]
+    return [f"{x['name']}: {x['reason']}" for x in r["result"]["refused"]]
+
+
+def close_agent_preview(repo: Repo, cache: Cache, name: str) -> dict:
+    """What closing this agent would take, and what `sb` says against it."""
+    helpers = _open_under(repo, name)
+    dry = run_sb(repo, ["cleanup", "--dry-run", "--json", *helpers, name])
+    why = _refusals(dry)
+    if why:
+        dry = run_sb(repo, ["cleanup", "--dry-run", "--json", "--force", name])
+    if not dry["ok"]:
+        return dry
+    status, took = cache.status.get(repo.id) or {}, dry["result"]
+    names = {t["pane"]: t["name"] for t in cache.list_terminals(fresh=True)}
+    a = _life(repo, name, None)
+    return {"ok": True, "error": None, "result": {
+        "helpers": [n for n in took["closed"] if n != name], "closes": name in took["closed"],
+        "why": why, "force": bool(why), "still": _refusals(dry),
+        "unread": {n: u for n in took["closed"] if (u := status.get(n, {}).get("unread"))},
+        "spaces": took["spaces"], "kept": took["spaces_refused"], "branch": a["branch"],
+        "terminals": [names.get(p, p) for p in took["terminals"]],
+        "codex": codex.is_codex_agent(name, repo.checkout)}}
+
+
+def close_agent(repo: Repo, name: str, force: bool) -> dict:
+    names = ["--force", name] if force else [*_open_under(repo, name), name]
+    r = run_sb(repo, ["cleanup", "--json", *names], timeout=CLOSE_TIMEOUT)
+    if r["ok"] and (why := _refusals(r)):
+        return {"ok": False, "result": r["result"], "error": "\n".join(why)}
+    return r
+
+
+def near_repos(cache: Cache) -> list[str]:
+    """Git repos in the folders the known ones are in, that the page does not have yet."""
+    known = {r.checkout for r in cache.discovery.repos.values()}
+    out = set()
+    for folder in {c.parent for c in known}:
+        try:
+            out |= {p for p in folder.iterdir() if not p.name.startswith(".")
+                    and (p / ".git").is_dir() and p.resolve() not in known}
+        except OSError:
+            continue
+    return sorted(map(str, out))
+
+
+def open_repo(cache: Cache, typed: str) -> dict:
+    """Add a git repo to the page by running `sb status` in it, which makes its store."""
+    path = Path(typed.strip()).expanduser()
+    if not path.is_absolute() or not path.is_dir():
+        return {"ok": False, "error": f"There is no folder {typed.strip()}. "
+                                      "Type the whole path, such as ~/Code/another."}
+    git_dir = (_git(str(path), "rev-parse", "--path-format=absolute", "--git-common-dir")
+               or "").strip()
+    if not git_dir:
+        return {"ok": False, "error": f"{path} is not a git repo."}
+    if (_git(git_dir, "rev-parse", "--is-bare-repository") or "").strip() == "true":
+        return {"ok": False, "error": f"{path} is a bare git repo, with no files to work on."}
+    main = store.main_checkout(path)
+    r = run_sb(Repo("", Path(git_dir), Path(main)), ["status", "--json"])
+    if not r["ok"]:
+        return {"ok": False, "error": r["error"]}
+    with cache.discovery.lock:
+        cache.discovery.git_dirs.add(Path(git_dir))
+    found = next((x for x in cache.discovery.refresh().values()
+                  if x.git_dir == Path(git_dir)), None)
+    if found is None:
+        return {"ok": False, "error": f"sb does not work in {main}."}
+    return {"ok": True, "error": None, "repo": found.id}
 
 
 def _token_ok(given: Optional[str], token: str) -> bool:
@@ -635,11 +848,28 @@ class Handler(BaseHTTPRequestHandler):
             if repo:
                 self._json(*read_markdown(repo, q.get("path", [""])[0]))
             return
-        if len(parts) == 5 and parts[:2] == ["api", "agent"] and parts[4] == "transcript":
+        def number(key: str) -> Optional[int]:
+            n = q.get(key, [""])[0]
+            return int(n) if n.isdigit() else None
+
+        if len(parts) in (4, 5) and parts[:2] == ["api", "agent"] \
+                and parts[4:] in ([], ["conversation"]):
             repo, name = self._repo(parts[2]), self._name(parts[3])
-            if repo and name:
-                self._json(*transcript(repo, name))
+            if repo and name and parts[4:]:
+                self._json(*conversation_page(repo, name, number("at"), number("before"),
+                                              number("since")))
+            elif repo and name:
+                self._json(*agent_page(repo, self.server.cache, name, number("at")))
             return
+        if url.path == "/api/terminals":
+            try:
+                return self._json(200, {"terminals": self.server.cache.list_terminals()})
+            except HerdrError as e:
+                return self._json(503, {"error": e.message})
+        if url.path == "/api/repos":
+            return self._json(200, {"near": near_repos(self.server.cache)})
+        if len(parts) == 5 and parts[:2] == ["api", "screen"]:
+            return self._screen(parts[2], parts[3], parts[4], number, "take" in q)
         if len(parts) == 4 and parts[:2] == ["api", "task"]:
             repo, n = self._repo(parts[2]), q.get("entries", [""])[0]
             if repo:
@@ -660,6 +890,97 @@ class Handler(BaseHTTPRequestHandler):
 
     do_HEAD = do_GET
 
+    def _pane(self, kind: str, rid: str, key: str) -> Optional[str]:
+        """The pane behind an agent's name or a terminal's id, or None when it has none."""
+        h = self.server.cache.herdr
+        if kind == "terminal":
+            return next((p["pane_id"] for p in h.pane_list() if p["terminal_id"] == key), None)
+        repo = self.server.cache.discovery.repos.get(rid)
+        a = _life(repo, key, None) if repo else None
+        return terminals.agent_pane(h, a) if a and not a["deleted"] else None
+
+    def _screen(self, kind: str, rid: str, key: str, number, take: bool):
+        """Turn this request into a WebSocket that carries one terminal."""
+        if self.headers.get("Origin") is None:
+            return self._send(403, b"Origin required", "text/plain")
+        asked = self.headers.get("Sec-WebSocket-Key")
+        if (self.headers.get("Upgrade") or "").lower() != "websocket" or not asked:
+            return self._json(400, {"error": "this address is for a terminal connection"})
+        h = self.server.cache.herdr
+        self.close_connection = True
+        self.wfile.write((
+            "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+            f"Sec-WebSocket-Accept: {websocket.accept(asked)}\r\n\r\n").encode())
+        ws = websocket.Socket(self.rfile, self.wfile)
+        try:
+            pane = self._pane(kind, rid, key)
+        except HerdrError as e:
+            return ws.say({"type": "closed", "reason": e.message, "gone": True})
+        if pane is None:
+            return ws.say({"type": "closed", "reason": "It is not open in herdr.", "gone": True})
+        websocket.carry(ws, h.control_terminal(
+            pane, cols=min(max(number("cols") or MIN_COLS, MIN_COLS), MAX_COLS),
+            rows=min(max(number("rows") or 24, 2), MAX_ROWS), takeover=take),
+            lambda: agentpage.wraps_paste(h, pane, kind == "agent"))
+
+    def _terminal(self, key: str, verb: str, body: dict) -> dict:
+        """The buttons of one terminal."""
+        h, cache = self.server.cache.herdr, self.server.cache
+        try:
+            t = next((t for t in cache.list_terminals(fresh=True) if t["id"] == key), None)
+            if t is None:
+                return {"ok": False, "error": "That terminal is already closed."}
+            if verb == "copy":
+                return {"ok": True, "text": h.read_pane(t["pane"], lines=EVERY_LINE,
+                                                        source="recent-unwrapped")}
+            if verb == "rename" and isinstance(body.get("name"), str) and body["name"].strip():
+                h.rename_pane(t["pane"], validate.line(body["name"], "the name", max_len=80))
+            elif verb == "close":
+                running = t["running"] if not t["agent"] else t["agent"]
+                if running and body.get("running") != running:
+                    return {"ok": False, "running": running, "error": None}
+                h.close_pane(t["pane"])
+            else:
+                return {"ok": False, "error": "no such call"}
+            cache.list_terminals(fresh=True)
+        except (HerdrError, validate.Invalid) as e:
+            return {"ok": False, "error": str(e)}
+        return {"ok": True}
+
+    def _new_terminal(self, repo: Repo, folder: Any) -> dict:
+        """A shell in one of this repo's worktrees, or in the main checkout if that is gone."""
+        h, cache = self.server.cache.herdr, self.server.cache
+        where = Path(folder).resolve() if isinstance(folder, str) and folder else repo.checkout
+        there = where in tasks._checked_out(repo.checkout) and where.is_dir()
+        try:
+            pane = terminals.open_in(h, where if there else repo.checkout, repo.checkout)
+            cache.list_terminals(fresh=True)
+        except HerdrError as e:
+            return {"ok": False, "error": str(e)}
+        return {"ok": True, "id": pane["terminal_id"], "moved": not there}
+
+    def _agent(self, repo: Repo, name: str, verb: str, body: dict) -> Optional[dict]:
+        """The buttons of one agent, or None when there is no such button."""
+        cache = self.server.cache
+        if verb == "preview":
+            return close_agent_preview(repo, cache, name)
+        if verb == "close":
+            return close_agent(repo, name, body.get("force") is True)
+        if verb == "restore":
+            return run_sb(repo, ["restore", "--json", name], timeout=CLOSE_TIMEOUT)
+        if verb not in ("stop", "focus"):
+            return None
+        try:
+            pane = self._pane("agent", repo.id, name)
+            if pane is None:
+                return {"ok": False, "error": f"{name} has no open terminal."}
+            if verb == "stop":
+                return {"ok": True, "stopped": agentpage.stop(cache.herdr, pane)}
+            cache.herdr.focus(pane)
+        except HerdrError as e:
+            return {"ok": False, "error": e.message}
+        return {"ok": True}
+
     def _static(self, path: str):
         rel = path.lstrip("/") or "index.html"
         f = (DIST / rel).resolve()
@@ -671,7 +992,8 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, f.read_bytes(), ctype, {
             "Content-Security-Policy": "default-src 'self'; style-src 'self' 'unsafe-inline' "
             "https://fonts.googleapis.com; font-src https://fonts.gstatic.com; "
-            "img-src 'self' data:; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"})
+            "img-src 'self' data:; connect-src 'self' "
+            + " ".join(f"ws://{h}" for h in sorted(self.server.hosts)) + "; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"})
 
     @staticmethod
     def _task_argv(key: str, verb: str, body: dict) -> Optional[list[str]]:
@@ -751,6 +1073,17 @@ class Handler(BaseHTTPRequestHandler):
         if len(parts) != 5 or parts[0] != "api":
             return self._json(404, {"error": "no such call"})
         _, kind, rid, key, verb = parts
+        cache = self.server.cache
+        if kind == "herdr" and verb == "start":
+            cache.herdr.start_server(child_env())
+            return self._json(200, {"ok": True})
+        if kind == "herdr" and verb == "bring-back":
+            cache.bring_back()
+            return self._json(200, {"ok": True})
+        if kind == "repo" and verb == "open" and isinstance(body.get("folder"), str):
+            return self._json(200, open_repo(cache, body["folder"]))
+        if kind == "terminal" and verb != "open":
+            return self._json(200, self._terminal(key, verb, body))
         repo = self._repo(rid)
         if repo is None:
             return
@@ -774,6 +1107,8 @@ class Handler(BaseHTTPRequestHandler):
         if kind == "task" and (argv := self._task_argv(key, verb, body)):
             return self._json(200, run_sb(
                 repo, argv, timeout=CLOSE_TIMEOUT if verb == "close" else SB_TIMEOUT))
+        if kind == "terminal" and verb == "open":
+            return self._json(200, self._new_terminal(repo, body.get("folder")))
         name = self._name(key)
         if name is None:
             return
@@ -781,15 +1116,8 @@ class Handler(BaseHTTPRequestHandler):
             if not text or not text.strip():
                 return self._json(400, {"error": "the message is empty"})
             return self._json(200, run_sb(repo, ["tell", "--json", name, "--", text]))
-        if kind == "agent" and verb == "focus":
-            try:
-                p = subprocess.run(["herdr", "agent", "focus", name], env=child_env(),
-                                   capture_output=True, text=True, timeout=15)
-            except (OSError, subprocess.TimeoutExpired) as e:
-                return self._json(200, {"ok": False, "error": str(e)})
-            return self._json(200, {"ok": p.returncode == 0,
-                                    "error": (p.stderr or p.stdout).strip() or None
-                                    if p.returncode else None})
+        if kind == "agent" and (done := self._agent(repo, name, verb, body)) is not None:
+            return self._json(200, done)
         self._json(404, {"error": "no such call"})
 
 
@@ -805,6 +1133,7 @@ def _watch_source(start: Optional[str]) -> None:
         now = collector.source_signature()
         if now and start and now != start:
             print("sb web: code changed on disk, restarting", flush=True)
+            os.environ[RESTARTED_ENV] = "1"
             os.execv(sys.executable, sys.orig_argv)
 
 
@@ -825,6 +1154,12 @@ def run(port: int, extra_repos: list[str]) -> int:
     except OSError as e:
         print(f"sb web: cannot listen on {HOST}:{port}: {e}", file=sys.stderr)
         return 1
+    if cache.inside_herdr:
+        print("sb web: this is a herdr pane, so the page stops when herdr does. "
+              "Run it in another terminal app.", file=sys.stderr, flush=True)
+    if RESTARTED_ENV not in os.environ and cache.herdr.started_at() is None:
+        print("sb web: herdr was not running, starting it", flush=True)
+        cache.herdr.start_server(child_env())
     cache.tick()
     threading.Thread(target=cache.loop, daemon=True).start()
     threading.Thread(target=_watch_source, args=(collector.source_signature(),),

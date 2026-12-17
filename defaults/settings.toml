@@ -947,7 +947,7 @@ spawn_cooldown = 5.0
 
 # Behaviour was verified against this. Older binaries are refused by `sb doctor` rather
 # than allowed to fail later in ways that name neither cause nor fix.
-min_version = "0.8.0"
+min_version = "0.9.5"
 
 # One source id, forever. Authority in herdr is per-source and NOT exclusive, so two ids in
 # our own code would silently fight each other.

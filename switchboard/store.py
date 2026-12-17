@@ -1896,6 +1896,9 @@ def set_config(db: sqlite3.Connection, name: str, setting: str, value) -> None:
     db.commit()
 
 
+FORGOTTEN = "agent_forgotten"
+
+
 def drop_agent(db: sqlite3.Connection, name: str) -> None:
     """Remove a row, and everything else keyed on the name.
 
@@ -1909,7 +1912,16 @@ def drop_agent(db: sqlite3.Connection, name: str) -> None:
     The capability rows go with it. They are keyed on the NAME, and the name is about to be
     handed to a different agent — leaving them would let the next holder of it inherit a
     set nobody seeded for it, which is the one way a dropped row can still decide something.
+
+    An agent that had a session is logged first, under no agent, so that its conversation
+    can still be found.
     """
+    row = get_agent(db, name)
+    if row is not None and row["session_id"]:
+        log_event(db, kind=FORGOTTEN, task_id=_value(row, "task_id"), commit=False,
+                  **{k: _value(row, k) for k in (
+                      "name", "session_id", "cwd", "created_at", "role", "parent", "branch",
+                      "workspace", "about")})
     db.execute("DELETE FROM agents WHERE name=?", (name,))
     db.execute("DELETE FROM capabilities WHERE agent=?", (name,))
     # The guidance cursors go with them, by the same key and for the same reason: a name

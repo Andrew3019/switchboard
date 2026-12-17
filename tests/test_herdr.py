@@ -680,7 +680,7 @@ class IntegrationConflictTest(unittest.TestCase):
     STATUS_INSTALLED = "  claude: current (v7) (/Users/x/.claude/hooks/herdr-agent-state.sh)"
     STATUS_ABSENT = "  claude: not installed (/Users/x/.claude/hooks/herdr-agent-state.sh)"
 
-    def _herdr(self, status_line, version="0.8.0"):
+    def _herdr(self, status_line, version=herdr_mod.MIN_VERSION):
         def runner(argv, **_):
             if "--version" in argv:
                 return subprocess.CompletedProcess([], 0, f"herdr {version}", "")
