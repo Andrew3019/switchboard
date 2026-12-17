@@ -11,7 +11,7 @@ For each job:
 - `new_agent`: true only when they ask for a new or another agent on an existing task.
 - `blank`: true only when they want an agent with no job yet.
 - `role`: `worker` owns an outcome and changes things. `researcher` only looks and reports. Use it only when the ask is explicitly to look, find out, propose or give an opinion. Unsure is worker. Give the role the message calls for even when the task exists: "ok, build it" on a finished research task is a worker.
-- `title`: the job in a few plain words, up to 70 characters.
+- `title`: what the job is, in a few plain words, up to 70 characters. Leave out how to land it, such as "commit only" or "no PR".
 - `name`: two or three words for the subject.
 - `part`: only when there are several jobs, or one job beside something in `not_work`: the words of the message that are this job's, copied exactly, character for character. Otherwise empty.
 - `model`: only when they named one. Otherwise empty.
