@@ -656,3 +656,9 @@ a.chip:hover { border-color: var(--ink); }
     border: 0;
   }
 }
+@media (min-width: 481px) and (max-width: 1020px) {
+  .app:has(.note-bad) .top .half.end > .note-bad {
+    font-size: 0;
+    gap: 0;
+  }
+}
