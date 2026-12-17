@@ -499,32 +499,36 @@ def _pr_row(db: sqlite3.Connection, url: str) -> Optional[sqlite3.Row]:
 
 def _save_pr(db: sqlite3.Connection, pr: dict, tid: str, *, by: Optional[str], how: str,
              checked_at: Optional[int], ours: Optional[bool], worker: Optional[str] = None,
-             worktree: Optional[str] = None, stage: Optional[str] = None) -> None:
-    """Link a pull request. It takes over the stage of `worker`, the agent it came from."""
+             stage: Optional[str] = None, was: Optional[str] = None) -> None:
+    """Link a pull request. It has its branch's stage, unless `stage` is given with the link.
+
+    `was` is what the branch is called in the worktree it came from, when that is another name.
+    """
     state, ended = _state(pr)
-    took = stages.take_over(db, tid, worker if ours is not False else None, stage=stage,
-                            worktree=worktree)
+    now = stages.opening(db, tid, pr.get("headRefName"), was)
+    if stage and stage != now["stage"]:
+        now.update(stage=stage, at=store.now())
     if ours is False:
-        took["stage"] = None
+        now["stage"] = None
     elif state == "merged":
-        took.update(stage=stages.DONE, assumed=False)
+        now.update(stage=stages.DONE, at=ended)
+    assumed = now["assumed"] and not stage and state != "merged"
     db.execute(
         "INSERT OR REPLACE INTO task_prs (url, task_id, number, branch, title, linked_by, "
         "linked_how, linked_at, state, ended_at, checked_at, ignored, ours, stage, stage_at, "
         "stage_assumed) VALUES (?,?,?,?,?,?,?,?,?,?,?,0,?,?,?,?)",
         (pr["url"], tid, pr["number"], pr.get("headRefName"), pr.get("title"),
          worker or by or HUMAN, how, store.now(), state, ended, checked_at, ours,
-         took["stage"], store.now(), took["assumed"]))
+         now["stage"], now["at"], assumed))
     eid = store.log_event(
         db, kind="pr_linked", agent=by, task_id=tid, commit=False, url=pr["url"], how=how,
-        state=state, ours=ours, stage=took["stage"], took=took["took"], joined=took["joined"],
-        opened_at=_epoch(pr.get("createdAt")), ended_at=ended)
+        state=state, ours=ours, stage=now["stage"], joined=now["joined"], given=bool(stage),
+        opened_at=_epoch(pr.get("createdAt")), ended_at=ended, **({"was": was} if was else {}))
     if state != "open":
         db.execute("UPDATE task_prs SET posted=? WHERE url=?", (eid, pr["url"]))
 
 
-def _claim(db: sqlite3.Connection, was: sqlite3.Row, me: str, *, worktree: str,
-           stage: Optional[str]) -> None:
+def _claim(db: sqlite3.Connection, was: sqlite3.Row, me: str, *, stage: Optional[str]) -> None:
     """An agent links a pull request its task already has."""
     claims = not chooses(db, me) and was["linked_by"] != me and (
         was["linked_how"] == "branch" or was["linked_by"] == HUMAN)
@@ -532,24 +536,15 @@ def _claim(db: sqlite3.Connection, was: sqlite3.Row, me: str, *, worktree: str,
         raise ValueError("somebody else opened that pull request, so it has no stage")
     if was["ours"] == 0 or not (claims or stage):
         return
-    if stage and not (claims or chooses(db, me) or was["linked_by"] == me
-                      or stages.is_main(db, me, was["task_id"])):
-        raise ValueError("only the agent that linked that pull request, or its task's main "
-                         "agent, can set its stage")
     if stage and was["state"] != "open":
         raise ValueError(f"that pull request is already {was['state']}, so its stage is settled")
-    took = stages.take_over(db, was["task_id"], me if claims else None, stage=stage,
-                            worktree=worktree)
-    new = stage or (took["stage"] if took["took"] and was["stage_assumed"]
-                    and was["state"] == "open" else None)
     if claims:
         db.execute("UPDATE task_prs SET linked_by=?, linked_how='command' WHERE url=?",
                    (me, was["url"]))
-    if new:
-        db.execute("UPDATE task_prs SET stage=?, stage_at=?, stage_assumed=? WHERE url=?",
-                   (new, store.now(), took["assumed"], was["url"]))
+    if stage:
+        stages.set_pr(db, was["url"], stage, store.now())
     store.log_event(db, kind="pr_claimed", agent=_by(me), task_id=was["task_id"], commit=False,
-                    url=was["url"], stage=new, took=took["took"], joined=took["joined"])
+                    url=was["url"], stage=stage)
 
 
 def viewer(url: str, cwd) -> Optional[str]:
@@ -581,7 +576,6 @@ def link(db: sqlite3.Connection, target: str, *, me: str, cwd: Path,
         pr = pr or {"url": found[0], "number": found[2]}
         if stage and ours is False:
             raise ValueError("somebody else opened that pull request, so it has no stage")
-        here = str(Path((_git(cwd, "rev-parse", "--show-toplevel") or str(cwd)).strip()).resolve())
         with store.mutation(db):
             was = _pr_row(db, pr["url"])
             if was is not None and was["task_id"] not in (None, tid):
@@ -592,13 +586,13 @@ def link(db: sqlite3.Connection, target: str, *, me: str, cwd: Path,
             if was is None or was["task_id"] is None:
                 worker = me if not chooses(db, me) else _worker(
                     db, tid, pr.get("headRefName"), _checked_out(cwd))
-                at = here if worker == me else _cwd(db, worker)
+                was = _local_name(db, pr, tid, me, cwd) if worker == me else None
                 _save_pr(db, pr, tid, by=_by(me), how="command", checked_at=seen, ours=ours,
-                         worker=worker, worktree=at, stage=stage)
+                         worker=worker, stage=stage, was=was)
                 if _state(pr)[0] == "open":
                     reopen(db, tid, commit=False)
             else:
-                _claim(db, was, me, worktree=here, stage=stage)
+                _claim(db, was, me, stage=stage)
         return {"task": tid, "kind": "pr", "target": pr["url"], "title": pr.get("title"),
                 "stage": stages.shown(_pr_row(db, pr["url"]))["stage"], "error": error}
     if found:
@@ -618,6 +612,23 @@ def link(db: sqlite3.Connection, target: str, *, me: str, cwd: Path,
         store.log_event(db, kind=f"{kind}_linked", agent=_by(me), task_id=tid, target=target)
     db.commit()
     return {"task": tid, "kind": kind, "target": target, "title": title, "error": error}
+
+
+def _local_name(db: sqlite3.Connection, pr: dict, tid: str, me: str, cwd) -> Optional[str]:
+    """What the pull request's branch is called in the worktree of the agent linking it, if it
+    was pushed under another name. Fills in the branch when GitHub did not say."""
+    past = stages.History(db)
+    here, was = stages.place(past, tid, me, cwd)
+    said = pr.setdefault("headRefName", here)
+    if said == here:
+        return was
+    if stages._has_branch(cwd, said) or past.open_prs(past.branch(tid, was or here)):
+        return None
+    head = pr.get("headRefOid")
+    upstream = _git(cwd, "rev-parse", "--abbrev-ref", "@{upstream}") or ""
+    pushed = upstream.strip().partition("/")[2] == said \
+        and _git(cwd, "cat-file", "-e", f"{head}^{{commit}}") is not None
+    return here if pushed or (_git(cwd, "rev-parse", "HEAD") or "").strip() == head else None
 
 
 def ignore(db: sqlite3.Connection, target: str, *, me: str) -> dict:
@@ -889,11 +900,6 @@ def _checked_out(repo) -> dict[Path, str]:
     return out
 
 
-def _cwd(db: sqlite3.Connection, name: Optional[str]) -> Optional[str]:
-    row = name and store.get_agent(db, name)
-    return str(Path(row["cwd"]).resolve()) if row and row["cwd"] else None
-
-
 def _worker(db: sqlite3.Connection, tid: str, branch: Optional[str],
             checked_out: dict[Path, str]) -> Optional[str]:
     """The task's main agent working on this branch, its latest if there are several."""
@@ -961,6 +967,9 @@ def _saw(db: sqlite3.Connection, pr: dict, at: int, asked: Optional[str] = None,
         store.log_event(db, kind="pr_reopened" if state == "open" else f"pr_{state}",
                         task_id=row["task_id"], commit=False, url=pr["url"], ended_at=ended)
         if state == "open":
+            now = stages.opening(db, row["task_id"], pr["headRefName"])
+            if row["ours"] != 0 and not now["assumed"]:
+                stages.set_pr(db, pr["url"], now["stage"], now["at"])
             reopen(db, row["task_id"], commit=False)
 
 
@@ -1012,7 +1021,7 @@ def sync(db: sqlite3.Connection, repo: Path) -> dict:
                 tid = resolve(db, next(iter(owners)))
                 worker = _worker(db, tid["id"], pr["headRefName"], checked_out)
                 _save_pr(db, pr, tid["id"], by=None, how="branch", checked_at=at,
-                         ours=_ours(pr, who), worker=worker, worktree=_cwd(db, worker))
+                         ours=_ours(pr, who), worker=worker)
                 if _epoch(pr["createdAt"]) > (tid["closed_at"] or 0):
                     reopen(db, tid["id"], commit=False)
         stages.settle(db)

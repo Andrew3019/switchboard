@@ -357,7 +357,7 @@ class CliBoundaryTest(unittest.TestCase):
         from switchboard import broker as broker_mod
         sig = inspect.signature(broker_mod.Broker.ask)
         self.assertEqual([p for p in sig.parameters if p != "self"],
-                         ["target", "body", "parts", "me", "task", "stage", "prs"])
+                         ["target", "body", "parts", "me", "task", "stage"])
         self.assertNotIn("timeout", sig.parameters)
 
     def test_agent_lookups_are_checked_too(self):

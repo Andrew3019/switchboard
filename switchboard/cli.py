@@ -164,9 +164,10 @@ def build_parser() -> argparse.ArgumentParser:
     def staged(to: argparse.ArgumentParser, why: str) -> None:
         to.add_argument("--stage", metavar="STAGE",
                         help=f"{', '.join(stages.STAGES)}. {why}")
-        to.add_argument("--pr", dest="prs", action="append", default=[], metavar="URL",
-                        help="the pull request the stage is for (repeatable). sb picks the one "
-                             "for the branch you are on")
+        to.add_argument("--pr", action=_Gone, help=argparse.SUPPRESS,
+                        const="a stage goes on the branch you are on, so leave --pr out. To ask "
+                              "about merging a pull request, link it: --stage \"Merge ready\" "
+                              "--link <url>")
 
     nw = cmd("new", help="start or continue work from your own words (for a person)",
              description="Reads your text once, then starts a new task or continues the one it "
@@ -285,8 +286,8 @@ def build_parser() -> argparse.ArgumentParser:
                         "'new' (a worktree and branch of its own, needs `fork`), or the "
                         "NAME of an existing workspace to join")
     d.add_argument("--model", help=_tier_help())
-    staged(d, "where YOUR work is now, not the child's: In review when you start a reviewer. "
-              "Required from a task's main agent")
+    staged(d, "For the branch the helper works on: yours, or its own new one. Required if your "
+              "branch was made for you")
     # A capability, handed to an agent in your own subtree, for the rest of its life.
     # There is deliberately NO `sb revoke` and no `--ttl`: the agent's lifecycle is the
     # grant's, `cleanup` ends it and `restore` starts a fresh one from the stored seed. A
@@ -401,8 +402,7 @@ def build_parser() -> argparse.ArgumentParser:
                     help="hand your live children up to your own parent as you finish — "
                          "they keep their panes, their checkouts and their work, and "
                          "report to your parent from now on")
-    staged(dn, "Where the work is now. Required from a task's main agent, and from any agent "
-               "with a pull request open")
+    staged(dn, "Where the work on your branch is now. Required if that branch was made for you")
 
     ak = cmd(
         "ask", help="ask a durable question and end your turn",
@@ -448,7 +448,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="the task this is about (see `sb task list`). A dispatcher says "
                          "so; any other agent's question is filed under its own task")
 
-    staged(ak, "Where the work is now. Required when a task's main agent asks the human")
+    staged(ak, "Where the work on your branch is now. At Merge ready, the question is about the "
+               "pull requests you --link. Required for the human if that branch was made for you")
 
     up = cmd("update", help="add a line to your task's timeline, and change its stage",
              description="For news between your questions and your report. Nobody is "
@@ -499,7 +500,8 @@ def build_parser() -> argparse.ArgumentParser:
                     "`sb cleanup <name> --force`.")
     cl.add_argument("summary", nargs="?",
                     help="optional report to your parent; omit for a silent close")
-    staged(cl, "Where the work is now. Required with a summary from a task's main agent")
+    staged(cl, "Where the work on your branch is now. Required with a summary if that branch was "
+               "made for you")
 
     ss = cmd("status", help="the agent tree, with drift and what needs you")
     # ACTIVE IS THE DEFAULT. A finished agent is history the moment its summary is read, and
@@ -658,7 +660,7 @@ def build_parser() -> argparse.ArgumentParser:
                     help="a pull request URL, an issue URL or a file path")
     tn.add_argument("--task", metavar="ID", help="default: your own")
     tn.add_argument("--stage", metavar="STAGE",
-                    help="the pull request's stage. By default it takes over your work's")
+                    help="the pull request's stage. By default it has its branch's")
     tp = tcmd("comment", help="post your summary on a pull request, with its timeline",
               description="Run it again with a new file to replace your summary. It edits the "
                           "same comment and keeps the timeline last.")
@@ -964,8 +966,8 @@ def _validate(args) -> None:
         # the parent, carried as a one-line `[done]` message like `sb done`'s.
         if args.summary is not None:
             args.summary = validate.line(args.summary, "summary")
-        elif args.stage is not None or args.prs:
-            raise validate.Invalid("--stage and --pr go with a summary, and you gave none")
+        elif args.stage is not None:
+            raise validate.Invalid("--stage goes with a summary, and you gave none")
 
     elif cmd == "update":
         args.line = validate.line(args.line, "the line", max_len=validate.MAX_UPDATE_LINE)
@@ -2180,7 +2182,7 @@ def _dispatch(args, b: Broker, db, h: Herdr) -> int:
                           topic=args.name, isolation=args.isolation,
                           model=args.model, with_=args.with_, me=me, handoff=args.handoff,
                           about=args.about, join_task=args.join_task,
-                          stage=args.stage, prs=args.prs, needs_stage=True,
+                          stage=args.stage, needs_stage=True,
                           emit_guidance=not getattr(args, "json", False), **join)
         where = f" (joined workspace '{args.workspace}')" if args.workspace else ""
         # A spawn can end in three places, not two: confirmed, confirmed-nowhere-but-the
@@ -2350,14 +2352,14 @@ def _dispatch(args, b: Broker, db, h: Herdr) -> int:
         return 0
 
     if cmd == "update":
-        landing = b.update(args.line, more=args.more, stage=args.stage, prs=args.prs, me=me)
+        landing = b.update(args.line, more=args.more, stage=args.stage, me=me)
         _emit(args, f"added: {stages.said(landing)}" + _notes(b),
               {"agent": me, "stage": landing.stage, "prs": landing.prs, "notes": landing.notes})
         return 0
 
     if cmd == "done":
         still = b.done(args.summary, me=me, preserve_children=args.preserve_children,
-                       stage=args.stage, prs=args.prs)
+                       stage=args.stage)
         # Legal, and worth saying out loud: the agent is finishing a turn its children
         # have not finished, and their summaries will arrive here after it.
         note = "done" if not still else (
@@ -2416,7 +2418,7 @@ def _dispatch(args, b: Broker, db, h: Herdr) -> int:
         # write and hands back the pane; the emit below is the caller's confirmation, and it
         # has to print while there is still a pane to print into; the second closes that
         # pane and kills the process this is running in, so it is the last thing that runs.
-        r = b.self_close(args.summary, me=me, stage=args.stage, prs=args.prs)
+        r = b.self_close(args.summary, me=me, stage=args.stage)
         # Keyed off the summary, not `reported`: a root self-closing WITH a summary was not
         # mailed to anybody (there is no parent mailbox) but did surface the end of its run
         # to the human, so "reported to the human" is right and `reported` alone would miss
@@ -2431,7 +2433,7 @@ def _dispatch(args, b: Broker, db, h: Herdr) -> int:
 
     if cmd == "ask":
         r = b.ask(args.target, args.question, parts=args.parts, me=me, task=args.task,
-                  stage=args.stage, prs=args.prs)
+                  stage=args.stage)
         if r["target"] == HUMAN:
             # Says WHAT they read, not just that they were told. "The board", not `sb
             # board`: this is read by an agent, and the verb is deliberately not part of an
