@@ -601,7 +601,7 @@ a.chip:hover { border-color: var(--ink); }
 .tl1 b { overflow-wrap: anywhere; }
 .cd:first-child .ct { left: 0; }
 .cd:last-child .ct { right: 0; }
-.th0, .trr { grid-template-columns: minmax(190px, 1.6fr) repeat(6, minmax(96px, 1fr)) 78px 104px; min-width: 948px; }
+.th0, .trr { grid-template-columns: minmax(190px, 1.6fr) repeat(7, minmax(96px, 1fr)) 78px 104px; min-width: 1044px; }
 .tph .wk { display: flex; gap: 12px; padding-inline: 12px; }
 .tabs { overflow-x: auto; scrollbar-width: none; }
 @container (max-width: 880px) {
