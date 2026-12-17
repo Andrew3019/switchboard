@@ -42,6 +42,9 @@ const ANSWER = "sb:answer:";
 
 export const answerKey = (repo: string, question: number) => `${ANSWER}${repo}:${question}`;
 
+/** Where the picked choice is kept, beside the note typed with it. */
+export const pickKey = (repo: string, question: number) => `${answerKey(repo, question)}/pick`;
+
 /** Text kept in the browser until it is sent. */
 export function useDraft(key: string): [string, (text: string) => void] {
   const [text, setText] = useState(() => localStorage.getItem(key) || "");
@@ -82,7 +85,7 @@ export function dropClosedAnswers(repos: RepoState[]) {
   for (const r of repos.filter((r) => !r.error)) {
     const open = new Set([...r.questions, ...r.between].map((q) => answerKey(r.id, q.id)));
     for (const key of Object.keys(localStorage)) {
-      if (key.startsWith(`${ANSWER}${r.id}:`) && !open.has(key)) localStorage.removeItem(key);
+      if (key.startsWith(`${ANSWER}${r.id}:`) && !open.has(key.split("/")[0])) localStorage.removeItem(key);
     }
   }
 }
