@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Question, ago, enc, post, span } from "./api";
-import { answerKey, useDraft } from "./hooks";
+import { answerKey, pickKey, useDraft } from "./hooks";
 import { AgentLink, LinkItem, PullLink, agentHref } from "./parts";
 import { Legend, TreeList } from "./Tree";
 
@@ -12,19 +12,26 @@ export function QuestionCard({
   now: number;
   page: string;
 }) {
-  const [text, setText] = useDraft(answerKey(repo, q.id));
+  const [note, setNote] = useDraft(answerKey(repo, q.id));
+  const [pick, setPick] = useDraft(pickKey(repo, q.id));
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const p = q.parts || {};
   const at = `q-${repo}-${q.id}`;
   const back = `${page}${page.includes("?") ? "&" : "?"}at=${enc(at)}`;
 
-  async function act(verb: "answer" | "resolve", said = text) {
+  const options = (p.options || []).map((o) => (o.detail ? `${o.label}: ${o.detail}` : o.label));
+  const answer = [pick && options[Number(pick)], note.trim()].filter(Boolean).join("\n\n");
+
+  async function act(verb: "answer" | "resolve", said = answer) {
     setBusy(true);
     const r = await post(`/api/q/${enc(repo)}/${q.id}/${verb}`, verb === "answer" ? { text: said } : {});
     setBusy(false);
     setMsg(r.ok ? { ok: true, text: verb === "answer" ? "Answer sent." : "Marked resolved." } : { ok: false, text: r.error || "failed" });
-    if (r.ok) setText("");
+    if (r.ok) {
+      setNote("");
+      setPick("");
+    }
   }
 
   return (
@@ -73,16 +80,17 @@ export function QuestionCard({
 
         {p.options && p.options.length > 0 && (
           <div className="field">
-            <div className="lbl">Pick one, or write your own below</div>
+            <div className="lbl">Pick one, write your own below, or both</div>
             <div className="opts">
               {p.options.map((o, i) => {
-                const full = o.detail ? `${o.label}: ${o.detail}` : o.label;
+                const picked = pick === String(i);
                 return (
                   <button
                     key={i}
-                    className={`opt${o.recommended ? " rec" : ""}${text === full ? " picked" : ""}`}
+                    className={`opt${o.recommended ? " rec" : ""}${picked ? " picked" : ""}`}
+                    aria-pressed={picked}
                     disabled={busy}
-                    onClick={() => (q.request ? act("answer", full) : setText(full))}
+                    onClick={() => (q.request && !note.trim() ? act("answer", options[i]) : setPick(picked ? "" : String(i)))}
                   >
                     <span className="opt-label">{o.label}</span>
                     {o.recommended && <span className="opt-rec">Recommended</span>}
@@ -117,12 +125,12 @@ export function QuestionCard({
           <textarea
             id={`ans-${at}`}
             rows={3}
-            value={text}
+            value={note}
             placeholder="Write as much as you need. New lines are fine."
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => setNote(e.target.value)}
           />
           <div className="row">
-            <button className="btn primary" disabled={busy || !text.trim()} onClick={() => act("answer")}>
+            <button className="btn primary" disabled={busy || !answer} onClick={() => act("answer")}>
               Send answer
             </button>
             <button className="btn" disabled={busy} onClick={() => act("resolve")}>

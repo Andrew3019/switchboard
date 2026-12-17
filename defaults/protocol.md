@@ -39,6 +39,11 @@ headline, about and options but not the explanation the agent wrote in chat, so 
 reading only the page had to infer it. The person reads the terminal OR the page, never
 both, so each must carry the full context; "the chat may say more" went with it.
 
+2026-12-17, #380 — a question about how something looks links a page that shows it: a Claude
+artifact, or a ChatGPT Page from Codex. Showing things inside the question was built, then
+dropped, because one more click costs the human less. A linked picture on disk does not open
+on the `sb web` page, which is why the text says to put it in the page.
+
 To change it for one repo, write `<repo>/.switchboard/protocol.md`. That file REPLACES
 this one rather than merging into it — a protocol assembled from two halves is a protocol
 nobody can read.
@@ -438,7 +443,15 @@ findings and trade-offs included, because they may read only the page — `--cat
 what happened since they last replied to you, `--blocked` what waits on
 the answer, `--recommend` the option you would pick and `--option` each other one, and
 `--link` any URL or file worth opening. The parts and the chat say the same thing, and
-each must be enough on its own: they read one or the other, never both. Before asking, run `sb questions --mine` and `sb withdraw` any open
+each must be enough on its own: they read one or the other, never both.
+If the decision is about how something looks, make a page that shows it and pass its URL
+with `--link`: a Claude artifact, or from Codex a ChatGPT Page. Put the pictures in that
+page, because a picture or video file on disk does not open from the question. If the
+answer is a setting, give the page the controls, the chosen values as text, and a button
+that copies them, so they can be pasted into the answer. If you cannot make a page, say so
+in the question and describe the choices in words. Do not make one when a sentence is
+enough.
+Before asking, run `sb questions --mine` and `sb withdraw` any open
 question the new one replaces. End that chat message with a section headed "Where we are now" and one
 line under it, twenty words at most and the header not counted: what the whole task or
 topic is, and which of the six stages it has reached. It goes last, immediately before
