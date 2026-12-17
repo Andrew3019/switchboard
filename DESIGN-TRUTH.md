@@ -39,13 +39,20 @@ Entry format: one short claim, plus the date it was confirmed.
 
 ## Critical user journeys (CUJs)
 
-**Starting work.** On some terminal in a repo, I call `sb start`. It makes a new bare
-space on main — bare meaning no worktree of its own; forking from `origin/main` is what
-a workspace does. This is a dispatcher, and its home is the repo's main checkout: `sb
-start` lays the space over the directory it was run in, and it is refused anywhere but the
-main checkout, so in practice those are the same place. (The refusal is skipped, never
-guessed, when the main checkout cannot be established at all.) — confirmed 2026-08-09,
-the dispatcher's home confirmed 2026-08-14, corrected against the code 2026-08-14
+**Starting work.** I type what I want in the New task box on `sb web`, or run `sb new "<what
+I want>"` anywhere in the repo. The dispatcher is now one short model call: it reads my text
+once, decides which task it belongs to, and is gone. `sb` then starts an agent in a new
+task, or sends my text to the agent already on that work and brings it back if it was
+closed. If that agent cannot come back, or I ask for another one, a new agent joins the same
+task. The agent gets my exact words. If the text is unclear I get a question, and nothing
+starts until I answer it. With no text, an empty agent starts and waits for my first
+message. Each job has its own Undo for 10 minutes. `sb start` starts nothing now and points
+to `sb new`. — confirmed 2026-08-09, replaced by the New task box and `sb new` 2026-12-17
+
+**A dispatcher opened with `sb start` keeps working until I close it.** It sits in a bare
+space over the repo's main checkout, bare meaning no worktree of its own. Where this file
+gives a dispatcher a space, children or a conversation, it means one of these. — the
+dispatcher's home confirmed 2026-08-14, no new ones 2026-12-17
 
 **How work enters the system.** Research, discussion and advice begin without a plan. A
 clear bounded change is handed to one task-owning lead or worker and runs directly, without
@@ -65,49 +72,54 @@ itself; a worker arranges its own bounded temporary help — chiefly the review 
 change — and stays the owner of the whole job. — confirmed 2026-08-27, that help authority
 made a seeded default rather than an exception 2026-08-31
 
-**Only `sb start` ever creates a TOP — that is the only path.** Being a top is stamped at
-that moment, and `sb delegate` still branches on the stamp: a top's spawn gets a new space
-and worktree, anyone else's gets a tab in the caller's space unless that spawn asks for
-isolation. A bare agent's delegate is refused outright — and since 2026-08-31 no SHIPPED
-role is bare, so that refusal is now for a role a repo declared without `spawn`. That
-stamp, not the prompt, is what decides where an agent's children land by default. What an
-agent may do *itself* is a different question, and the answer to it is no longer the role
-alone: a role is a TEMPLATE that seeds a live per-agent capability set, and that set is
-what every gate reads — see Capabilities and isolation below. Dispatcher and lead are
-still two roles with two prompts, not one role told its scope. — confirmed 2026-08-09, the
-second half confirmed 2026-08-14, corrected against the merged capability and isolation
-code 2026-08-23
+**Nothing creates a TOP any more.** Only `sb start` ever did, so the tops that exist are the
+dispatchers still open. An agent started with `sb new` is not one: it has no parent and no
+stamp. Being a top was stamped at the start, and `sb delegate` still branches on the stamp:
+a top's spawn gets a new space and worktree, and so does anything I start myself. Any other
+agent's spawn gets a tab in the caller's space unless that spawn asks for isolation. A bare
+agent's delegate is refused outright — and since 2026-08-31 no SHIPPED role is bare, so that
+refusal is now for a role a repo declared without `spawn`. That stamp, not the prompt, is
+what decides where an agent's children land by default. What an agent may do *itself* is a
+different question, and the answer to it is no longer the role alone: a role is a TEMPLATE
+that seeds a live per-agent capability set, and that set is what every gate reads — see
+Capabilities and isolation below. Dispatcher and lead are still two roles with two prompts,
+not one role told its scope. — confirmed 2026-08-09, the second half confirmed 2026-08-14,
+corrected against the merged capability and isolation code 2026-08-23, no new tops
+2026-12-17
 
-**The dispatcher ROLE is not gated, and saying "only `sb start` makes a dispatcher" would
-be false.** `dispatcher` is a name `--role` takes like any other, the roles fragment every
-agent gets advertises it, and a lead that types it spawns a child holding the dispatcher
-prompt with no stamp and a parent above it — verified by running it. What stops that is
-the lead prompt saying it is not one of its options, which is the same answer given
-everywhere else here: enforcement of what a dispatcher is and does was rejected, so the
-prompt is the mechanism. The two halves are separate and both true — top-ness is stamped
-and ungettable any other way, and the role that goes with it is only asked for. —
-confirmed 2026-08-14
+**The dispatcher ROLE is not gated, and saying "only a top has the dispatcher role" would be
+false.** `dispatcher` is a name `--role` takes like any other. The list of roles every agent
+gets no longer offers it, but a lead that types it spawns a child holding the dispatcher
+prompt with no stamp and a parent above it — verified by running it. What stops that is the
+lead prompt saying it is not one of its options, which is the same answer given everywhere
+else here: enforcement of what a dispatcher is and does was rejected, so the prompt is the
+mechanism. The two halves are separate and both true — top-ness was stamped by `sb start`
+and nothing gives it now, and the role that goes with it is only asked for. — confirmed
+2026-08-14, the role list and the end of new tops 2026-12-17
 
-**Only a human may create a top; `sb start` is refused for agents.** The refusal is on
-that one command, so what an agent cannot do is create a top — asking for the dispatcher
-role at `sb delegate` is a different act and is not refused, per the entry above. The
-refusal is hardcoded and there is no capability string standing for it, so no grant can
-reach it — see Explicitly rejected. — confirmed 2026-08-11, narrowed to what the refusal
-actually covers 2026-08-14, the non-grantability said out loud 2026-08-23
+**Only a human may run `sb new`; agents are refused.** The refusal is on that one command,
+and an agent that needs another agent uses `sb delegate`. Asking for the dispatcher role
+there is a different act and is not refused, per the entry above. The refusal is hardcoded
+and there is no capability string standing for it, so no grant can reach it — see Explicitly
+rejected. — confirmed 2026-08-11 for `sb start`, narrowed to what the refusal actually covers
+2026-08-14, the non-grantability said out loud 2026-08-23, carried over to `sb new`
+2026-12-17
 
 **A fork that fails refuses the spawn and tells the parent.** It never falls back to
-Andrew's own checkout. `sb start` run inside a worktree is refused too, naming the main
-checkout to run it from. — confirmed 2026-08-09
+Andrew's own checkout. If I started the agent myself, the New task line or `sb new` tells me.
+The old rule was that `sb start` run inside a worktree is refused too, naming the main
+checkout to run it from. `sb new` may be run inside one, and the agent it starts still forks
+from the default branch. — confirmed 2026-08-09, `sb new` 2026-12-17
 
-**Where each spawn lands.** `sb start` = new bare space + dispatcher. A dispatcher spawns
-a bare agent = new worktree/space and agent, and that agent spawns from its own role's
-template — which since 2026-08-31 names `spawn` for every shipped role, so a grant from
-above is no longer what unlocks it. A dispatcher spawns a lead = same thing. A lead
-spawning anything = new tab in the same exact space, unless that spawn asks for isolation.
-So by default a sub-lead a lead spawns is a tab in the lead's space, and its whole subtree
-stays in that one space — but the dispatcher is no longer the only agent that can create
-one. — confirmed 2026-08-09, the grant and isolation exceptions corrected against the
-merged code 2026-08-23
+**Where each spawn lands.** `sb new` starting an agent = new worktree/space and agent, in a
+new task or an existing one. A dispatcher spawns a bare agent = new worktree/space and
+agent, and that agent spawns from its own role's template — which since 2026-08-31 names
+`spawn` for every shipped role, so a grant from above is no longer what unlocks it. A
+dispatcher spawns a lead = same thing. A lead spawning anything = new tab in the same exact
+space, unless that spawn asks for isolation. So by default a sub-lead a lead spawns is a tab
+in the lead's space, and its whole subtree stays in that one space — but the dispatcher is
+no longer the only agent that can create one. — confirmed 2026-08-09, the grant and
+isolation exceptions corrected against the merged code 2026-08-23, `sb new` 2026-12-17
 
 **A worktree belongs to a space, not to an agent.** Everything in a lead's space shares
 that lead's worktree, since a lead's spawns are tabs in it by default. A bare agent gets
@@ -122,8 +134,11 @@ records only what is honestly known, and expands in place through solution desig
 planning and approval. The absence of a plan on direct work is intentional rather than a
 skip. What a plan is, and who writes it, are under Plans below. — confirmed 2026-08-27
 
-**While the work runs.** The dispatcher is just idle. It should not be monitoring. It
-persists until Andrew closes it. — confirmed 2026-08-09
+**While the work runs.** No dispatcher is involved. An agent started with `sb new` has no
+parent, so it asks me and reports to me directly, and the task's page shows its progress,
+questions and pull requests. A dispatcher still open is just idle while its children work. It
+should not be monitoring. It persists until Andrew closes it. — confirmed 2026-08-09, work
+started without one 2026-12-17
 
 **When implementation finishes.** The main agent performs proportionate verification
 against the coherent completed change and fixes ordinary failures. A fresh implementation
@@ -158,10 +173,12 @@ confirmed 2026-09-01
 lands — except a merge it decided on its own standing authority, which stays open until
 whoever is above it has reviewed it. That carve-out applies at every level: a worker's own
 spawned helper, a lead's child, a dispatcher's direct child, a researcher's own spawned
-child. Below that: a lead closes on its own judgment, a dispatcher on Andrew's. Which of the
-two a merge was is decided by WHO DECIDED IT rather than who typed it, and an agent that
-cannot tell from what it was told treats it as the standing one and keeps the child open.
-— confirmed 2026-09-02
+child. Below that: a lead closes on its own judgment, a dispatcher on Andrew's. An agent
+started with `sb new` has nobody above it, so no other agent closes it when its work lands:
+it stays until Andrew closes its task. Which of the two a merge was is decided by WHO
+DECIDED IT rather than who typed it, and an agent that cannot tell from what it was told
+treats it as the standing one and keeps the child open. — confirmed 2026-09-02, agents
+started with `sb new` 2026-12-17
 
 **A throwaway delegatee is the delegator's to close on done, without asking.** An agent
 given a task that delegates a small throwaway piece of it — filing GitHub issues, a short
@@ -381,9 +398,10 @@ does not hold the right to write files git tracks — see the entry on its fixed
 — confirmed 2026-08-09, hierarchy restated 2026-08-14, what a dispatcher spawns being a
 lead or a worker 2026-08-15, the capability half 2026-08-23
 
-**One space per repo, and one space per dispatcher.** That is what the herdr UI should
-show: a single space for each repo, a single space for each dispatcher, and everything
-else nested under a repo. — confirmed 2026-08-14
+**One space per repo, and everything else nested under it.** That is what the herdr UI
+should show. The exception is a dispatcher still open, which has a single space of its own.
+An agent started with `sb new` gets its space under the repo like any other. — confirmed
+2026-08-14, the dispatcher's space narrowed to those still open 2026-12-17
 
 **Where that model can bend, and it is deliberately left bending.** herdr picks one pane
 already sitting in a repo's folder to serve as that repo's group parent. A dispatcher's
@@ -395,16 +413,22 @@ dispatcher, and every worktree agent for the repo, including other dispatchers' 
 would nest inside it. Nothing breaks functionally; the view is muddled. The only real fix
 is a small flag in herdr, which Andrew has chosen not to take; the alternative of moving
 dispatchers outside the repo would mean separating a dispatcher's home from the repo it
-dispatches into, which `sb start` does not support today. So this is a known limitation,
+dispatches into, which `sb start` never supported. So this is a known limitation,
 not pending work. — confirmed 2026-08-14
 
-**A dispatcher relays; it does not interpret the engineering solution.** It preserves
-Andrew's objective, constraints and requested role or model while creating the worktree,
-workspace and initial task owner. It asks only when a missing decision materially changes
-that owner or its authority; otherwise it makes the smallest safe routing choice. Research,
-direct and shaped paths are task-owner judgments after context is gathered, not categories
-Andrew must choose before a context-free dispatcher can act. Choosing a lead or worker picks
-who owns the work, never how that owner must solve or decompose it. — confirmed 2026-08-27
+**A dispatcher only dispatches; it does not interpret the engineering solution.** It decides
+which repo and task the text belongs to, how many jobs it holds, and who owns each. It never
+rewrites Andrew's words, and it passes no questions or reports on, because it is gone before
+the work starts. It asks only when the text could mean two different jobs, continues work it
+cannot find, or belongs in another repo, and never how to do the work. Closing, renaming,
+moving and approving are not done from the box: the answer names the button that does it.
+Research, direct and shaped paths are task-owner judgments after context is gathered, not
+categories Andrew must choose before a context-free dispatcher can act. Choosing who owns
+the work never decides how that owner must solve or decompose it. A dispatcher still open
+does not interpret either. It asks only when a missing decision materially changes the owner
+or its authority, and it does relay: it passes Andrew's words to a child and puts that
+child's first report in front of him. — confirmed 2026-08-27, the single call that relays
+nothing 2026-12-17
 
 **A delegation brief goes to `.switchboard/briefs/<name>/brief.md`.** A task argument
 cannot carry a newline, so a dispatcher or lead relaying an ask longer than one line writes
@@ -421,16 +445,18 @@ receiving agent gathers context, reasons about alternatives and chooses the deta
 Related edits remain one coherent assignment unless isolation, specialization or genuine
 parallelism justifies a split. — confirmed 2026-08-27
 
-**Work that belongs in another repo is a question, not a spawn.** A dispatcher that
-notices it asks Andrew and starts nothing — it never puts an agent in that repo, because
-nothing can (see Open: real cross-repo dispatch does not exist). The handover, when there
-is one, runs through him and not through a spawn: he sets that repo up and starts its own
-dispatcher there, and that tree is not below this one. This is a separate thing from the
+**Work that belongs in another repo is a question first, and one click then starts it there.**
+When the text is clearly about a repo other than the one selected, nothing starts until
+Andrew picks: start it there, start it here, or cancel. Picking the other repo runs `sb new`
+in that repo, so the agent is in that repo's own space and store and can continue a task it
+already has. The box only knows repos `sb` already runs in; setting one up is still his. A
+dispatcher still open asks and starts nothing, because no agent can put an agent in another
+repo (see Open: real cross-repo dispatch does not exist). This is a separate thing from the
 grouping limitation above, and the two should not be run together: here the work was in a
 repo switchboard had never been set up in, and an agent with no way to root a child there
 forked a worktree of *this* repo instead and appeared in this repo's space. Nothing was
-adopted by anything; an agent was simply in the wrong repo. — confirmed 2026-08-14, the
-handover reworded 2026-08-14 so it cannot be read as a spawn the dispatcher performs
+adopted by anything; an agent was simply in the wrong repo. — confirmed 2026-08-14, the one
+click that starts it there 2026-12-17
 
 **Shared placement does not determine decomposition.** Children share a lead's worktree by
 default, so overlapping concurrent writes must be avoided, serialized or isolated. The lead
@@ -439,23 +465,23 @@ disjoint files. `--isolation own` remains the per-child escape hatch when overla
 independent integration justifies it, and `sb merge` folds that branch back. — confirmed
 2026-08-27
 
-**Not every level gets a worktree of its own — the shared model is the one Andrew
-means, and it is what the code already does.** A dispatcher's children each get a
-worktree and a space of their own; below that, a lead's children are tabs sharing the
-lead's worktree and branch, and so is everything under them. He had earlier described
-every level as isolated, and has said plainly that he meant the code's way. Proved live
-and not merely read: a top-level agent spawned a lead, that lead spawned two workers,
-and the lead and both workers ended up with the same workspace, branch and directory —
-one worktree for the whole subtree, differing only by pane. It was ever in doubt because
-everything Andrew had watched was spawned by a top, which forks a worktree per child
-under either model, so observation alone could not tell the two apart. What stays
-genuinely unknown: no collision between siblings editing the same file has ever been
-observed in this repo — that is the record's silence, not a failed attempt to provoke one.
-What has changed is that the fallback named then is now built. A lead may choose an
-isolated worktree for a particular spawn, and that is exactly the shape it was described
-in: a per-spawn escape hatch asked for one child at a time, not an isolated-by-default
-rebuild. Shared is still the default for everyone below the top. — confirmed 2026-08-14,
-the escape hatch built 2026-08-23
+**Not every level gets a worktree of its own — the shared model is the one Andrew means, and
+it is what the code already does.** An agent started with `sb new` and each of a
+dispatcher's children get a worktree and a space of their own; below that, a lead's children
+are tabs sharing the lead's worktree and branch, and so is everything under them. He had
+earlier described every level as isolated, and has said plainly that he meant the code's
+way. Proved live and not merely read: a top-level agent spawned a lead, that lead spawned
+two workers, and the lead and both workers ended up with the same workspace, branch and
+directory — one worktree for the whole subtree, differing only by pane. It was ever in doubt
+because everything Andrew had watched was spawned by a top, which forks a worktree per child
+under either model, so observation alone could not tell the two apart. What stays genuinely
+unknown: no collision between siblings editing the same file has ever been observed in this
+repo — that is the record's silence, not a failed attempt to provoke one. What has changed
+is that the fallback named then is now built. A lead may choose an isolated worktree for a
+particular spawn, and that is exactly the shape it was described in: a per-spawn escape
+hatch asked for one child at a time, not an isolated-by-default rebuild. Below the agents
+that get a space of their own, shared is still the default. — confirmed 2026-08-14, the
+escape hatch built 2026-08-23, `sb new` 2026-12-17
 
 **A lead owns the requested outcome and may perform every ordinary part of it.** It may
 investigate, read and edit the codebase, design, implement, verify, integrate, communicate
@@ -672,10 +698,10 @@ whose work is done but left open: whoever next sees it that way — the plan own
 report, the next agent up — ticks it, or acts on it when the outcome is not complete.
 — confirmed 2026-08-31
 
-**A dispatcher is never involved in a plan.** It does not plan one, own one, tick one or read
-one. It relays work and orchestrates the creation of agents and worktrees, which is the same
-scope as "A dispatcher relays; it does not interpret" above: a plan belongs to a worktree, and
-worktrees are below it. — confirmed 2026-08-18
+**A dispatcher is never involved in a plan.** It does not plan one, own one, tick one or
+read one. It decides who owns the work, which is the same scope as "A dispatcher only
+dispatches; it does not interpret" above: a plan belongs to a worktree, and worktrees are
+below it. — confirmed 2026-08-18, reworded with that entry 2026-12-17
 
 **Every step carries a short display name for the board, and so does the plan.** A step's
 name is a sentence and a board cell is a few columns, so a step named "list every claim the
@@ -743,12 +769,17 @@ under **When the PR opens** in the CUJs above, never in a second comment.
 ### Scope
 
 **Siblings are not invisible to each other; any other dispatcher's entire tree is
-invisible.** Across that boundary agents cannot `sb tell` or anything else. Separating
-two subtrees inside one dispatcher's tree is not something we have to do. —
-confirmed 2026-08-09
+invisible.** Across that boundary agents cannot `sb tell` or anything else. It now applies
+only to dispatchers still open. Everything I start myself in one repo is one group with no
+boundary inside it: every agent started from the New task box or with `sb new`, in any task,
+and everything under them. Those agents can message each other, and a message from an agent
+in another task is labelled with that task. Separating two subtrees inside one dispatcher's
+tree is not something we have to do. — confirmed 2026-08-09, agents I start myself
+2026-12-17
 
 **Only agents have the scope constraints.** The board is shared, and from it Andrew
-crosses freely into any tree. — confirmed 2026-08-09
+crosses freely into any tree. The New task box acts as him, so it reaches any task too. —
+confirmed 2026-08-09, the box 2026-12-17
 
 **Agents the dispatcher spawns directly are owned by it — no other agent owns
 them — and they answer to it.** They can talk to each other, but they should not: keeping
@@ -759,8 +790,9 @@ promote case added 2026-08-23
 
 ### Interface
 
-**Every single view I see that is made by sb — `sb start`, dispatchers, leads, agents,
-etc. — needs to be a split pane with `sb board`.** — confirmed 2026-08-09
+**Every single view I see that is made by sb — `sb new`, dispatchers, leads, agents, etc. —
+needs to be a split pane with `sb board`.** — confirmed 2026-08-09, `sb new` in place of `sb
+start` 2026-12-17
 
 **`sb board` stays as it is right now.** It shows the full tree with its nest structure;
 an archived agent shows collapsed, which it already does. Clicking an agent's name in
@@ -784,9 +816,9 @@ still missing a display or a dep it has not marked deliberate drawn in red. A bo
 ships no such plugin, or a plugin that ships no `board.py`, costs nothing: the seam imports
 neither unless both are there. — confirmed 2026-08-17, display-and-defect clause confirmed 2026-08-19
 
-**`sb start` focuses the pane. Nothing else ever focuses on spawn.** Clicking a name on
-the board is navigation, not a spawn, and does bring that agent into focus. — confirmed
-2026-08-09
+**Nothing focuses on spawn.** `sb start` was the one exception, and it starts nothing now.
+Clicking a name on the board is navigation, not a spawn, and does bring that agent into
+focus. — confirmed 2026-08-09, the exception gone 2026-12-17
 
 **When something needs me, the board shows it, and `sb block`.** (To be explained
 later.) — confirmed 2026-08-09
@@ -795,27 +827,30 @@ later.) — confirmed 2026-08-09
 
 **`sb delegate` works out where a spawn lands, and `--isolation` is the one flag that
 overrides it.** A dispatcher's spawn gets a space and worktree of its own whatever role it
-is given — the code branches on the `is_top` stamp, not on the role. Below the top the
-default is a tab in the caller's space, and `--isolation own` asks for a separate worktree.
-A dispatcher chooses a worker for a clearly bounded outcome and a lead for uncertain shape,
-planning or broader ownership, but neither choice decides whether children will be spawned.
-Both receive the same top-level workspace setup; their role templates differ in authority.
-— confirmed 2026-08-27
+is given — the code branches on the `is_top` stamp, not on the role — and so does anything
+Andrew starts himself. Below those the default is a tab in the caller's space, and
+`--isolation own` asks for a separate worktree. A dispatcher chooses a worker for a clearly
+bounded outcome and a lead for uncertain shape, planning or broader ownership, but neither
+choice decides whether children will be spawned. Both receive the same top-level workspace
+setup; their role templates differ in authority. — confirmed 2026-08-27, what Andrew starts
+himself 2026-12-17
 
-**The lead handles cleanup itself, and it should do this aggressively** — probably
-literally every agent that is done, save the one carve-out below. Cleaning up a lead always
-cleans its children. What stays open below a dispatcher is still decided by the person
-watching the board, and never by the dispatcher sweeping on its own judgement — what changes
-is that the dispatcher carries that decision out. It closes children when Andrew tells it
-to, and when a child reports its task fully done it may ask him to approve closing it. That
-ask is itself excepted for a small throwaway it delegated — filing issues, a short errand,
-nothing worth reviewing or opening — which it closes on done and reports rather than asking,
-stated once under **A throwaway delegatee is the delegator's to close on done, without
-asking** in the CUJs above; the bar against sweeping on its own judgement is untouched,
-because that targeted close is a child it chose to spawn for a throwaway, not a bare sweep.
-For landing work, cleanup follows the recorded landing approval and does not create another
-routine gate, so a finished task owner is not a separate ask — except where the landing was
-the child's own standing-authority merge, which stays open until whoever is above it has
+**The lead handles cleanup itself, and it should do this aggressively** — probably literally
+every agent that is done, save the one carve-out below. Cleaning up a lead always cleans its
+children. An agent started with `sb new` has no dispatcher to close it or to ask about
+closing it: Andrew closes it himself, with Close task on the task's page. What stays open
+below a dispatcher that is still open is decided by the person watching the board, and never
+by the dispatcher sweeping on its own judgement — what changes is that the dispatcher
+carries that decision out. It closes children when Andrew tells it to, and when a child
+reports its task fully done it may ask him to approve closing it. That ask is itself
+excepted for a small throwaway it delegated — filing issues, a short errand, nothing worth
+reviewing or opening — which it closes on done and reports rather than asking, stated once
+under **A throwaway delegatee is the delegator's to close on done, without asking** in the
+CUJs above; the bar against sweeping on its own judgement is untouched, because that
+targeted close is a child it chose to spawn for a throwaway, not a bare sweep. For landing
+work, cleanup follows the recorded landing approval and does not create another routine
+gate, so a finished task owner is not a separate ask — except where the landing was the
+child's own standing-authority merge, which stays open until whoever is above it has
 reviewed it. That carve-out is not a dispatcher speciality and is stated once for every
 level under **Cleanup follows a merge's authority, not who is above it** in the CUJs above.
 The automatic worktree sweep is not an exception to that and not a judgement anybody is
@@ -826,7 +861,7 @@ whole-workspace act and not a decision about any agent. — confirmed 2026-08-09
 dispatcher half 2026-08-15, superseding the 2026-08-14 wording that left closing below a
 dispatcher entirely off it; the sweep's place in it 2026-08-16 and its agent rows
 2026-08-25; landing cleanup authority updated 2026-08-27; the standing-authority carve-out
-2026-09-02
+2026-09-02; agents with no dispatcher above them 2026-12-17
 
 **`sb done` keeps the agent open.** It is just a status update and a message for the
 parent, which then decides whether to close it. It always uses the **when idle**
@@ -1021,10 +1056,9 @@ lifetime: `cleanup` ends the lifetime and `restore` starts a fresh one from the 
 seed. That bound is what makes a grant cheap to give and impossible to forget about. —
 confirmed 2026-08-23
 
-**A grantable `start`.** `sb start` stays a hardcoded, fail-closed, human-only gate and
-`start` is not a capability string at all — a grantable version of it is how a top would
-come to mint a second top. A repo naming it in a role template does not reopen it. —
-confirmed 2026-08-23
+**A grantable `start` or `new`.** `sb new` is a hardcoded, fail-closed, human-only gate, as
+`sb start` was, and neither is a capability string at all. A repo naming `start` in a role
+template does not reopen it. — confirmed 2026-08-23, carried over to `sb new` 2026-12-17
 
 **A capability for topology.** Promote is self-service and there is no topology capability
 string: re-homing your own children onto your own parent takes a right over nobody, and the
@@ -1043,8 +1077,8 @@ for the last child. — confirmed 2026-08-23
 
 **`--no-board`.** Every sb-made view is split with the board. — confirmed 2026-08-09
 
-**Focus as a flag.** Only `sb start` focuses on spawn, and nothing can ask for it. —
-confirmed 2026-08-09
+**Focus as a flag.** Nothing focuses on spawn, and nothing can ask for it. — confirmed
+2026-08-09, `sb start`'s own focus gone 2026-12-17
 
 ---
 
@@ -1062,5 +1096,6 @@ prompts. Both are in Product decisions and neither is open. What follows is.*
 **Real cross-repo dispatch does not exist and is not close.** The store is per repo, so a
 child in another repo would have no parentage, no messaging, no status, no board row and
 no cleanup reaching it — that is a multi-store fleet, not a flag. What ships instead is a
-stopping rule: the dispatcher notices, asks, and starts nothing. Whether the missing thing
-is ever built is undecided. — open 2026-08-14
+question to Andrew, and one click that runs `sb new` in the other repo, where the agent
+belongs to that repo alone. No agent can do it. Whether the missing thing is ever built is
+undecided. — open 2026-08-14, the one click 2026-12-17
