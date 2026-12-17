@@ -758,8 +758,9 @@ stage, or the last work on that branch was already Done.
 A question asked at Merge ready that links pull requests is about those pull requests.
 Approving the merge also answers the question, once nothing else in it waits for approval. `sb
 web` shows one item for each pull request, with the question inside it, and not the question as
-another item. — confirmed 2026-12-17, in place of the stage belonging to the main agent until a
-pull request took it over
+another item. A draft cannot be approved, so there the question stays an item of its own. —
+confirmed 2026-12-17, in place of the stage belonging to the main agent until a pull request
+took it over
 
 The timeline is the dated record of what happened. A task's timeline holds updates, stage
 changes, questions to Andrew with his answers, finish reports, and events `sb` sees itself,
