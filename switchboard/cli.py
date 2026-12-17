@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sqlite3
 import sys
 import time
@@ -35,6 +36,7 @@ from . import panel as panel_mod
 from . import plugins as plugins_mod
 from . import pr_comment
 from . import presets as presets_mod
+from . import pulls
 from . import roles as roles_mod
 from . import stages
 from . import status as status_mod
@@ -665,8 +667,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     tl = tcmd("list", help="the open tasks, and those that finished in the last week")
     tl.add_argument("--all", action="store_true", help="every finished task too")
-    ts = tcmd("show", help="one task in full; your own when no id is given")
-    ts.add_argument("id", nargs="?", metavar="ID")
+    ts = tcmd("show", help="one task in full, your own when no id is given; or one pull "
+                           "request, as GitHub has it now")
+    ts.add_argument("id", nargs="?", metavar="ID|URL")
     tr = tcmd("rename", help="name the task")
     tr.add_argument("title")
     tr.add_argument("--task", metavar="ID", help="default: your own")
@@ -683,6 +686,22 @@ def build_parser() -> argparse.ArgumentParser:
     tp.add_argument("--body-file", required=True, metavar="FILE",
                     help="markdown with three headings: "
                          + ", ".join(f"## {h}" for h in pr_comment.HEADINGS))
+    ta = tcmd("approve", help="tell a pull request's agent to merge one commit of it; only a "
+                              "person can",
+              description="Asks GitHub for the newest commit first, and sends nothing if it is "
+                          "not --head. Never merges anything itself.")
+    ta.add_argument("url", metavar="URL")
+    ta.add_argument("--head", metavar="COMMIT", help="the full commit you looked at")
+    ta.add_argument("--to", metavar="AGENT", help="which of the task's main agents to tell. "
+                                                  "By default, the one it came from")
+    ta.add_argument("--answers", metavar="ID", type=int, action="append", default=[],
+                    help="an open question of that agent's that this also answers")
+    how = ta.add_mutually_exclusive_group()
+    how.add_argument("--again", action="store_true", help="send an approval a second time")
+    how.add_argument("--take-back", action="store_true",
+                     help="tell the agent not to merge that commit after all")
+    how.add_argument("--ask-changes", metavar="TEXT",
+                     help="send the agent this instead, and take back any approval")
     ti = tcmd("ignore", help="stop listing a pull request that belongs to no task")
     ti.add_argument("url", metavar="URL")
     tm = tcmd("move", help="move an agent and everything under it, a pull request, or "
@@ -1039,6 +1058,14 @@ def _validate(args) -> None:
 
     elif cmd == "answer":
         args.answer = validate.text(args.answer, "answer")
+
+    elif cmd == "task" and args.tcmd == "approve":
+        if args.to is not None:
+            args.to = validate.agent_name(args.to)
+        if args.ask_changes is not None:
+            args.ask_changes = validate.text(args.ask_changes, "--ask-changes")
+        elif not re.fullmatch(r"[0-9a-f]{40}", args.head or ""):
+            raise validate.Invalid("--head needs the full commit, 40 characters")
 
     elif cmd == "task" and args.tcmd == "rename":
         args.title = validate.line(args.title, "title", max_len=validate.MAX_ABOUT)
@@ -1545,6 +1572,27 @@ def _task(args, b: Broker, db, h, me: str) -> int:
         _emit(args, f"{len(r['prs'])} open pull request(s), {len(r['no_task'])} of yours "
                     f"with no task" + (f"; not checked: {r['error']}" if r["error"] else "")
                     + "".join(f"\n{said}" for said in r["comments"]), r)
+    elif verb == "show" and (pull := tasks.github_url(args.id or "")) and pull[1] == "pull":
+        r = _pull(b, db, me, pull[0])
+        _emit(args, _pull_text(r), r)
+    elif verb == "approve":
+        if (who := _agent_caller(me)) is not None:
+            raise ValueError(f"only a person can approve a merge, and {who}. Nothing was sent")
+        if args.ask_changes is not None:
+            r = pulls.ask_changes(b, args.url, args.ask_changes, to=args.to)
+            said = f"asked {r['to']} for changes" + (
+                f" and took back your approval of {pulls.short(r['took_back'])}"
+                if r["took_back"] else "")
+        elif args.take_back:
+            r = pulls.take_back(b, args.url, head=args.head)
+            said = f"took back your approval of {pulls.short(r['head'])}" + (
+                f" and told {r['to']}" if r["told"]
+                else f". {r['to']} is closed, so nobody was told")
+        else:
+            r = pulls.approve(b, args.url, head=args.head, to=args.to, answers=args.answers,
+                              again=args.again)
+            said = f"told {r['to']} to merge commit {pulls.short(r['head'])}"
+        _emit(args, said, r)
     elif verb in ("list", "show"):
         synced = tasks.sync(db, b.repo) if verb == "list" else {}
         snap = status_mod.collect(db, h, repo=b.repo)
@@ -1618,6 +1666,51 @@ def _task(args, b: Broker, db, h, me: str) -> int:
         lines.append(f"Nothing has changed. To close it: sb task close {r['task']} --yes")
         _emit(args, "\n".join(lines), r)
     return 0
+
+
+def _pull(b: Broker, db, me: str, url: str) -> dict:
+    """One pull request, from GitHub and from the store, with other trees' agents left out."""
+    got, error = pulls.github(url, Path.cwd(), pulls.saved_comment(db, url))
+    past = stages.History(db)
+    known = pulls.known(db, got["url"] if got else url, past, b.repo)
+    missing = bool(error) and tasks.NOT_THERE in error
+    if known["ours"]:
+        hidden = tasks.outside(past.agents.get(known["task"]["id"], []), b.tree_of(me))
+        known["timeline"] = [x for x in known["timeline"] if x["agent"] not in hidden]
+        known["questions"] = [q for q in known["questions"] if q["asker"] not in hidden]
+        known["choices"] = [n for n in known["choices"] if n not in hidden]
+    return {**known, "github": got, "error": error, "missing": missing}
+
+
+def _pull_text(r: dict) -> str:
+    g, task = r["github"], r["task"]
+    lines = [f"{(g or r).get('title') or r['url']}  {r['url']}"]
+    if task:
+        lines.append(f"  task {tasks.label(task)}" + (f", {r['stage']}" if r.get("stage") else "")
+                     + ("" if r["ours"] else ", linked for reference"))
+    if not g:
+        why = "GitHub has no pull request there that you can see" if r["missing"] \
+            else f"GitHub did not answer: {r['error']}"
+        return "\n".join([*lines, f"  {why}"])
+    lines.append(f"  {'draft' if g['draft'] else g['state']}, newest commit {g['head']}, "
+                 f"{g['files']} file(s), +{g['added']} -{g['removed']}, "
+                 + {"MERGEABLE": "no conflicts", "CONFLICTING": f"conflicts with {g['base']}"}
+                 .get(g["mergeable"], "conflicts not worked out yet"))
+    lines += [f"  check {c['name']}: {c['result']}" for c in g["checks"]]
+    if r.get("stage") == "Merge ready":
+        late = sum(at > (r["stage_at"] or 0) for at in g["commits"])
+        lines += [f"  {late} commit(s) added since it was marked Merge ready"] if late else []
+    if r.get("approval"):
+        a = r["approval"]
+        lines.append(f"  approved for commit {a['head']}, sent to {a['to']}"
+                     + ("" if a["read"] else ", not read yet"))
+    lines += [f"  question {q['id']} from {q['asker']}: {q['body']}"
+              for q in r.get("questions", ())]
+    if g["comment"]:
+        lines += ["", g["comment"]["text"]]
+    elif g["comment_error"]:
+        lines.append(f"  {g['comment_error']}")
+    return "\n".join(lines)
 
 
 def _notes(b: Broker) -> str:

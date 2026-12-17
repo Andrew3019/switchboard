@@ -384,7 +384,8 @@ What is gated is the MERGE, not the push or the PR: your parent's instruction is
 authority on landing, or Andrew's where you are the sole owner with no parent to grant it.
 Once it is granted, merge with `gh pr merge <PR> --match-head-commit <reviewed sha>` plus
 the repo's merge method, giving the full sha. If GitHub refuses because the head moved,
-verify and review what moved before you try again; never drop the flag.
+verify and review what moved before you try again; never drop the flag. An approval that names
+a commit covers that commit only: if the pull request has moved on, do not merge, and ask again.
 While a PR waits on that merge, a main that has moved below it is
 not yours to chase or keep reporting: re-verify only when your own edit changed the inputs —
 never because main moved or a review happened.

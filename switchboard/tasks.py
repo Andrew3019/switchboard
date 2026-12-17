@@ -28,13 +28,14 @@ HISTORY_READ = "task_history_read"
 SPAWN_WINDOW = 600
 GH_TIMEOUT = 20
 OPEN_LIMIT = 100
+NOT_THERE = "Could not resolve to a"
 OK_AT, TRIED_AT = "tasks:github_ok_at", "tasks:github_tried_at"
 
 ID = re.compile(r"t\d+\Z")
 _GITHUB = re.compile(r"(https?://[^/\s?#]+/[^/\s?#]+/[^/\s?#]+/(pull|issues)/(\d+))(?:[/?#]\S*)?\Z",
                      re.I)
 _LIST_FIELDS = ("number,title,url,headRefName,reviewDecision,isDraft,createdAt,"
-                "statusCheckRollup,isCrossRepository,author")
+                "statusCheckRollup,isCrossRepository,author,headRefOid")
 _VIEW_FIELDS = _LIST_FIELDS + ",state,mergedAt,closedAt"
 
 
@@ -422,11 +423,17 @@ def files(db: sqlite3.Connection, task: dict) -> list[dict]:
     return list(out.values())
 
 
-def view(db: sqlite3.Connection, status: dict[str, dict],
-         prs: Iterable[dict] = ()) -> list[dict]:
+def approved_at(past: "stages.History", url: str, head: Optional[str]) -> Optional[int]:
+    """When a person approved merging this pull request, unless `head` is another commit."""
+    said = past.approvals.get(url.lower())
+    return said["at"] if said and head in (None, said["head"]) else None
+
+
+def view(db: sqlite3.Connection, status: dict[str, dict], prs: Iterable[dict] = (),
+         past: Optional["stages.History"] = None) -> list[dict]:
     """Every task as a readout shows it. `prs` is `sync`'s, for checks and review."""
     live = {p["url"]: p for p in prs}
-    past = stages.History(db) if stages.ready(db) else None
+    past = past or (stages.History(db) if stages.ready(db) else None)
     out = []
     for t in load(db):
         out.append({
@@ -438,6 +445,8 @@ def view(db: sqlite3.Connection, status: dict[str, dict],
                                           "ended_at", "unchecked")},
                      **(live.get(p["url"]) or {}),
                      **(stages.shown(p) if past else {}),
+                     "approved_at": approved_at(past, p["url"], (live.get(p["url"]) or {}).get(
+                         "head")) if past else None,
                      "no_summary": p["state"] == "open" and p.get("summary") == ""
                      and not p.get("summary_next")} for p in t["prs"]],
             "issues": [{"target": x["target"], "title": x["title"]}
@@ -565,7 +574,7 @@ def link(db: sqlite3.Connection, target: str, *, me: str, cwd: Path,
         raise ValueError("--stage is for a pull request, and that is not one")
     if found and found[1] == "pull":
         pr, error = _view(found[0], cwd)
-        if error and "Could not resolve to a" in error:
+        if error and NOT_THERE in error:
             raise ValueError(f"GitHub has no pull request at {found[0]} that you can see")
         seen = store.now() if pr else None
         ours = _ours(pr, viewer(pr["url"], cwd)) if pr else None
@@ -827,25 +836,26 @@ def _state(pr: dict) -> tuple[str, Optional[int]]:
     return state, _epoch(pr.get("mergedAt") or pr.get("closedAt")) if state != "open" else None
 
 
+def check_result(check: dict) -> str:
+    """`passing`, `failing`, `skipped` or `running`, for one check GitHub reports."""
+    said = check.get("conclusion") or check.get("state") or check.get("status")
+    if said in ("FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED",
+                "STARTUP_FAILURE"):
+        return "failing"
+    return {"SUCCESS": "passing", "NEUTRAL": "skipped", "SKIPPED": "skipped"}.get(said, "running")
+
+
 def pr_line(pr: dict) -> dict:
     """What a readout shows of an open pull request."""
     review = {"APPROVED": "approved", "CHANGES_REQUESTED": "changes requested",
               "REVIEW_REQUIRED": "review pending"}.get(pr.get("reviewDecision") or "",
                                                       "no review yet")
-    checks = [c.get("conclusion") or c.get("state") or c.get("status")
-              for c in pr.get("statusCheckRollup") or []]
-    if not checks:
-        check = None
-    elif any(c in ("FAILURE", "ERROR", "TIMED_OUT", "CANCELLED") for c in checks):
-        check = "checks failing"
-    elif all(c in ("SUCCESS", "NEUTRAL", "SKIPPED") for c in checks):
-        check = "checks passing"
-    else:
-        check = "checks running"
+    checks = {check_result(c) for c in pr.get("statusCheckRollup") or []}
+    check = None if not checks else "checks failing" if "failing" in checks \
+        else "checks running" if "running" in checks else "checks passing"
     return {"number": pr["number"], "title": pr["title"], "url": pr["url"],
             "branch": pr["headRefName"], "draft": bool(pr["isDraft"]), "review": review,
-            "checks": check, "created_at": pr["createdAt"],
-            "waiting_merge": review == "approved"}
+            "checks": check, "created_at": pr["createdAt"], "head": pr.get("headRefOid")}
 
 
 def _checked_out(repo) -> dict[Path, str]:
@@ -867,12 +877,19 @@ def _cwd(db: sqlite3.Connection, name: Optional[str]) -> Optional[str]:
 def _worker(db: sqlite3.Connection, tid: str, branch: Optional[str],
             checked_out: dict[Path, str]) -> Optional[str]:
     """The task's main agent working on this branch, its latest if there are several."""
-    found = members(db).get(tid, [])
-    lead = stages.mains(found)
-    on = [m["name"] for m in found if branch and not m["closed"]
-          and (m["name"], m["spawn"]) in lead
-          and branch in (m["branch"], checked_out.get(Path(m["cwd"] or "/").resolve()))]
+    on = on_branch(open_mains(members(db).get(tid, [])), branch, checked_out)
     return on[-1] if on else None
+
+
+def open_mains(found: list[dict]) -> list[dict]:
+    """The main agents among a task's members that are not closed, oldest first."""
+    lead = stages.mains(found)
+    return [m for m in found if not m["closed"] and (m["name"], m["spawn"]) in lead]
+
+
+def on_branch(found: list[dict], branch: Optional[str], checked_out: dict[Path, str]) -> list[str]:
+    return [m["name"] for m in found if branch
+            and branch in (m["branch"], checked_out.get(Path(m["cwd"] or "/").resolve()))]
 
 
 def _branches(db: sqlite3.Connection, repo: Path,

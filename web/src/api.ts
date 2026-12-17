@@ -26,6 +26,7 @@ export type Node = {
   question: { id: number; target: string; body: string; created_at: number } | null;
   done: { text: string | null; at: number } | null;
   closed?: boolean;
+  deleted?: boolean;
 };
 
 export type PR = {
@@ -37,8 +38,9 @@ export type PR = {
   review: string;
   checks: string | null;
   created_at: string;
-  waiting_merge: boolean;
 };
+
+export type PRName = { url: string; title: string | null; number: number };
 
 export type Question = {
   id: number;
@@ -52,6 +54,7 @@ export type Question = {
   parts: Parts | null;
   task_id: string | null;
   task_title: string | null;
+  prs: PRName[];
   tree: Node[];
 };
 
@@ -66,7 +69,7 @@ export type Entry = {
   stage: Stage | null;
   answer: string | null;
   helper: boolean;
-  pr: { url: string; title: string | null; number: number } | null;
+  pr: PRName | null;
   agent: string | null;
   named: boolean;
 };
@@ -82,6 +85,7 @@ export type TaskPR = Partial<PR> & {
   stage_at?: number | null;
   stage_assumed?: boolean;
   no_summary: boolean;
+  approved_at?: number | null;
 };
 
 export type Task = {
@@ -92,22 +96,70 @@ export type Task = {
   finished_at: number | null;
   unchecked: boolean;
   activity: "needs you" | "working" | "stuck" | "idle" | "finished";
-  nodes: Node[];
-  roots: string[];
   prs: TaskPR[];
-  issues: { target: string; title: string | null }[];
-  files: { target: string; title: string | null }[];
-  questions: { id: number; asker: string; target: string; body: string }[];
+  asking: number;
+  newest: Entry | null;
   stage: {
     stage: Stage | null;
     at: number | null;
     assumed: boolean;
     counts: { stage: Stage; n: number }[];
   } | null;
-  timeline: Entry[];
-  entries: number;
-  helper_reports: number;
 };
+
+export type FullTask = Omit<Task, "asking" | "newest"> & {
+  nodes: Node[];
+  mains: string[];
+  issues: { target: string; title: string | null }[];
+  files: { target: string; title: string | null }[];
+  questions: Question[];
+  timeline: Entry[];
+  older: number;
+};
+
+export type Pull = {
+  url: string;
+  number?: number;
+  title?: string | null;
+  state?: "open" | "merged" | "closed";
+  ended_at?: number | null;
+  task: { id: string; title: string | null } | null;
+  ours: boolean;
+  stage?: Stage | null;
+  stage_at?: number | null;
+  stage_assumed?: boolean;
+  timeline?: Entry[];
+  to?: string | null;
+  choices?: string[];
+  questions: Question[];
+  approval?: { at: number; head: string; to: string; read: boolean } | null;
+  agent: Node | null;
+  others: TaskPR[];
+};
+
+export type GitHub = {
+  number: number;
+  title: string;
+  url: string;
+  state: "open" | "merged" | "closed";
+  ended_at: number | null;
+  draft: boolean;
+  author: string | null;
+  branch: string;
+  base: string;
+  head: string;
+  files: number;
+  added: number;
+  removed: number;
+  mergeable: string;
+  checks: { name: string; result: "passing" | "failing" | "skipped" | "running"; url: string | null }[];
+  comment: { text: string; url: string } | null;
+  comment_error: string | null;
+  body: string;
+  commits: number[];
+};
+
+export type GitHubRead = { github: GitHub | null; at: number | null; error: string | null; missing: boolean };
 
 export type Stuck = {
   name: string;
@@ -130,17 +182,22 @@ export type RepoState = {
   questions: Question[];
   between: Question[];
   stuck: Stuck[];
-  prs: PR[];
 };
 
 export type State = { now: number; repos: RepoState[] };
 
 export type Result = { ok: boolean; error?: string | null; result?: unknown };
 
+export class HttpError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+
 export async function getJSON<T>(url: string): Promise<T> {
   const r = await fetch(url, { credentials: "same-origin" });
   const body = await r.json().catch(() => ({ error: `HTTP ${r.status}` }));
-  if (!r.ok) throw new Error(body.error || `HTTP ${r.status}`);
+  if (!r.ok) throw new HttpError(r.status, body.error || `HTTP ${r.status}`);
   return body as T;
 }
 
@@ -161,6 +218,12 @@ export async function post(url: string, body: object = {}): Promise<Result> {
 }
 
 export const enc = encodeURIComponent;
+
+export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+export const taskHref = (repo: string, id: string) => `#/task?repo=${enc(repo)}&id=${enc(id)}`;
+
+export const pullHref = (repo: string, url: string) => `#/pr?repo=${enc(repo)}&url=${enc(url)}`;
 
 export function taskName(t: { id: string; title: string | null }): string {
   return t.title || `Untitled task ${t.id}`;

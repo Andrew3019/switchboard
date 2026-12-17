@@ -1,4 +1,5 @@
 import { Node, ago, span } from "./api";
+import { AgentActions } from "./Agent";
 
 export function dotColor(n: Node): string {
   if (n.question?.target === "human") return "var(--amber)";
@@ -26,11 +27,13 @@ export function TreeList({
   highlight,
   now,
   detail,
+  repo,
 }: {
   nodes: Node[];
   highlight?: string;
   now: number;
   detail: boolean;
+  repo?: string;
 }) {
   const base = Math.min(...nodes.map((n) => n.depth));
   return (
@@ -48,6 +51,7 @@ export function TreeList({
               <span className={`mono${n.finished ? " muted" : ""}`}>{n.name}</span>
             </div>
             {detail && <div className="node-say">{say(n, now)}</div>}
+            {repo && !n.deleted && <div className="row node-acts"><AgentActions repo={repo} name={n.name} small /></div>}
           </div>
         );
       })}

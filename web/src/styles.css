@@ -216,11 +216,17 @@ textarea, select, form input {
 .stuck { display: flex; gap: 10px; align-items: flex-start; }
 
 .activity { display: flex; flex-direction: column; gap: 32px; }
-.task { padding: 20px 24px; display: flex; flex-direction: column; gap: 14px; }
-.agents { background: var(--soft); border-radius: 8px; padding: 10px 14px; }
-.agents summary { cursor: pointer; font-size: 14px; }
-.agents[open] summary { margin-bottom: 8px; }
-.agents .node.root { background: var(--card); outline: 1px solid var(--line); }
+.task-row { padding: 14px 20px; display: flex; flex-direction: column; gap: 4px; font-size: 14px; line-height: 1.5; }
+.task-row.asking { border-left: 4px solid var(--amber); }
+.one { display: flex; flex-direction: column; gap: 14px; }
+.ptitle { margin: 0; font-size: 26px; font-weight: 700; overflow-wrap: anywhere; min-width: 0; }
+.cols { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
+.col-main { flex: 999 1 600px; min-width: 0; display: flex; flex-direction: column; gap: 20px; }
+.col-side { flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 20px; }
+.node-acts { padding: 4px 0 0 16px; }
+.facts { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 14px; }
+.day { display: flex; flex-direction: column; gap: 8px; }
+.seen { font-size: 12px; font-weight: 600; color: var(--accent); border-top: 2px solid var(--accent); padding-top: 4px; }
 .ttitle { margin: 0; font-size: 18px; font-weight: 600; }
 .pill { font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 12px; background: #e2eef0; text-decoration: none; }
 .pill.amber { background: var(--amber); color: var(--ink); }
@@ -239,7 +245,7 @@ textarea, select, form input {
 .stage.in-review { background: #5a4b8a; }
 .stage.merge-ready { background: var(--accent); }
 .stage.done { background: #dfe5df; color: #2b3a32; }
-.entry { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 2px 14px; font-size: 14px; line-height: 1.5; }
+.entry { display: grid; grid-template-columns: 70px minmax(0, 1fr); gap: 2px 14px; font-size: 14px; line-height: 1.5; }
 .entry .more { white-space: pre-wrap; }
 .helpers summary { cursor: pointer; font-size: 14px; }
 .helpers[open] { display: flex; flex-direction: column; gap: 6px; }
@@ -253,10 +259,14 @@ textarea, select, form input {
   gap: 10px;
   font-size: 14px;
 }
+.confirm.calm { border-color: var(--accent); background: var(--accent-soft); }
 .confirm ul { margin: 0; padding-left: 18px; line-height: 1.5; display: flex; flex-direction: column; gap: 2px; }
 
 .reader { max-width: 1100px; display: flex; flex-direction: column; gap: 16px; }
 .md { padding: 36px 48px; font-size: 16px; line-height: 1.65; overflow-wrap: anywhere; }
+.md.from-github { padding: 0; font-size: 15px; line-height: 1.55; }
+.md.from-github h1, .md.from-github h2, .md.from-github h3 { font-size: 15px; margin: 14px 0 4px; }
+.md.from-github > :first-child { margin-top: 0; }
 .md h1 { font-weight: 600; }
 .md table { border-collapse: collapse; }
 .md th, .md td { border: 1px solid var(--line); padding: 6px 10px; text-align: left; }
@@ -271,4 +281,6 @@ textarea, select, form input {
   .md { padding: 20px 16px; }
   .qtree { border-radius: 0 0 10px 10px; border-left: none; border-right: none; }
   .entry { grid-template-columns: minmax(0, 1fr); }
+  .first-on-phone { order: -1; }
+  .col-main, .col-side { flex-basis: 100%; }
 }
