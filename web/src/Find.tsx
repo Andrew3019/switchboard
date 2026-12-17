@@ -1,5 +1,5 @@
 import { KeyboardEvent, ReactNode, useEffect, useRef, useState } from "react";
-import { State, getJSON, pullHref, taskHref, taskName } from "./api";
+import { State, ago, enc, getJSON, pullHref, taskHref, taskName } from "./api";
 import { runs, useTerminals } from "./Agent";
 import { ACTIVITY, Glyph, Icon } from "./marks";
 import { agentHref, pullName, readerHref, terminalHref } from "./parts";
@@ -14,11 +14,16 @@ type Found = {
     files: (InTask & { target: string; title: string | null })[];
   }[];
 };
-type Hit = { key: string; href: string; mark: ReactNode; text: string; mono?: boolean; say: string; also?: string };
+type Hit = { key: string; href?: string; run?: () => void; lines?: string; mark: ReactNode; text: string; mono?: boolean; say: string; also?: string };
+
+type Said = {
+  found: { repo: string; name: string; created_at: number; closed: boolean; task: InTask["task"]; id: string; at: number | null; text: string; count: number }[];
+};
 
 const FEW = 4;
+const SEARCH_FROM = 3;
 
-/** Find a task, pull request, agent, terminal or file by name or number, and go to it. */
+/** Find a task, pull request, agent, terminal or file by name or number, or a conversation by what was said in it. */
 export function Find({ state, back, onClose }: { state: State; back: string; onClose: () => void }) {
   const [text, setText] = useState("");
   const [at, setAt] = useState(0);
@@ -31,6 +36,21 @@ export function Find({ state, back, onClose }: { state: State; back: string; onC
     getJSON<Found>("/api/find").then(setFound, (e) => setError(e.message));
   }, []);
   const q = text.trim().toLowerCase();
+  const [said, setSaid] = useState<{ q: string; data?: Said; error?: string } | null>(null);
+  const search = () => {
+    const words = text.trim();
+    setSaid({ q });
+    getJSON<Said>(`/api/search?q=${enc(words)}&repo=${enc(repo)}`).then((data) => ({ q, data }), (e) => ({ q, error: e.message as string }))
+      .then((got) => setSaid((was) => (was?.q === q ? got : was)));
+  };
+  const asked = said?.q === q ? said : null;
+  const conversations: Hit[] = asked?.data
+    ? asked.data.found.map((x) => ({
+      key: `said ${x.repo} ${x.name} ${x.created_at}`, href: agentHref(x.repo, x.name, x.created_at, undefined, x.task.id, undefined, x.id), mono: true,
+      mark: <Glyph mark={x.closed ? "done" : "idle"} />, text: x.name, lines: x.text,
+      say: `${taskName(x.task)}, ${ago(state.now, x.at)}${x.count > 1 ? `, ${x.count} messages` : ""}`,
+    }))
+    : !asked && q.length >= SEARCH_FROM ? [{ key: "search", run: search, mark: <Icon name="find" />, text: `Search conversations for "${text.trim()}"`, say: "" }] : [];
   const ok = (h: Hit) => `${h.text} ${h.also ?? ""}`.toLowerCase().includes(q);
   const tasks = state.repos.flatMap((r) => r.tasks.map((t) => ({ r, t }))).sort((a, b) => Number(a.t.finished) - Number(b.t.finished));
   const groups: [string, Hit[]][] = [
@@ -58,14 +78,16 @@ export function Find({ state, back, onClose }: { state: State; back: string; onC
     })))],
   ];
   const shown = groups.map(([name, hits]) => [name, q ? hits.filter(ok) : hits.slice(0, FEW)] as const).filter(([, hits]) => hits.length);
+  if (conversations.length) shown.push(["Conversations", conversations]);
   const all = shown.flatMap(([, hits]) => hits);
   const here = Math.min(at, all.length - 1);
   useEffect(() => {
     list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
   }, [here, q]);
   const open = (h: Hit) => {
+    if (h.run) return h.run();
     onClose();
-    go(h.href);
+    go(h.href!);
   };
   const key = (e: KeyboardEvent) => {
     const by = { ArrowDown: 1, ArrowUp: -1 }[e.key];
@@ -87,7 +109,7 @@ export function Find({ state, back, onClose }: { state: State; back: string; onC
         aria-activedescendant={all[here] ? `hit-${here}` : undefined}
         aria-label="Find"
         autoComplete="off"
-        placeholder="Find a task, pull request, agent, terminal or file"
+        placeholder="Find a name, or something that was said"
         value={text}
         onChange={(e) => {
           setText(e.target.value);
@@ -104,16 +126,24 @@ export function Find({ state, back, onClose }: { state: State; back: string; onC
               return (
                 <div key={h.key} id={`hit-${n}`} role="option" aria-selected={n === here} className={`agr${n === here ? " on" : ""}`} title={h.text} onClick={() => open(h)} onPointerMove={() => n !== here && setAt(n)}>
                   {h.mark || <span className="gap" />}
-                  <span className={`el${h.mono ? " m" : ""}`}>{h.text}</span>
-                  <span className="sp" />
-                  <span className="q el">{h.say}</span>
+                  {h.lines ? (
+                    <span className="said-in"><span className="l"><span className="el m">{h.text}</span><span className="sp" /><span className="q el">{h.say}</span></span><span className="q lines">{h.lines}</span></span>
+                  ) : (
+                    <>
+                      <span className={`el${h.mono ? " m" : ""}`}>{h.text}</span>
+                      <span className="sp" />
+                      <span className="q el">{h.say}</span>
+                    </>
+                  )}
                 </div>
               );
             })}
           </div>
         ))}
         {error && <p className="bad note">Agents and files could not be read: {error}</p>}
-        {!all.length && <p className="q note">{found || error ? "Nothing is called that." : "Looking"}</p>}
+        {asked && !asked.data && <p className={`note ${asked.error ? "bad" : "q"}`} role="status">{asked.error ? `Conversations could not be searched: ${asked.error}` : "Searching conversations"}</p>}
+        {asked?.data && !conversations.length && <p className="q note" role="status">Nobody said that in a conversation.</p>}
+        {!all.length && !asked && <p className="q note">{found || error ? "Nothing is called that." : "Looking"}</p>}
       </div>
     </Dialog>
   );

@@ -249,8 +249,8 @@ function MessageBox({ url, repo, agent, box, toTerminal, sent, changes, endChang
 const Loading = () => <div className="cv q">Loading</div>;
 
 /** One agent: its conversation or its terminal, and what you can do with it. */
-export function AgentBody({ repo, name, at, view, setView, full, asksHere, changes, endChanges, sendChanges, pickTo }: {
-  repo: string; name: string; at: number | null; view: View; setView: (view: View) => void;
+export function AgentBody({ repo, name, at, say, view, setView, full, asksHere, changes, endChanges, sendChanges, pickTo }: {
+  repo: string; name: string; at: number | null; say?: string; view: View; setView: (view: View) => void;
   full: boolean; asksHere: boolean;
   changes: Changes | null; endChanges: () => void; sendChanges: (text: string, to: string) => Promise<string | null>; pickTo: (name: string) => void;
 }) {
@@ -277,7 +277,7 @@ export function AgentBody({ repo, name, at, view, setView, full, asksHere, chang
           />
         </Suspense>
       ) : (
-        <Conversation key={a.created_at} repo={repo} agent={a} task={data.task?.id} terminal={live ? () => setView("terminal") : null} />
+        <Conversation key={`${a.created_at} ${say}`} say={say} repo={repo} agent={a} task={data.task?.id} terminal={live ? () => setView("terminal") : null} />
       )}
       <div className="cmp">
         {asksHere && asked && (

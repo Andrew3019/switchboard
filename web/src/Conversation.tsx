@@ -141,10 +141,12 @@ const Line = memo(function Line({
 
 /** What the agent has saved, newest at the bottom, and what you sent that it has not read. */
 export function Conversation({
-  repo, agent, terminal, task,
+  repo, agent, terminal, task, say = "",
 }: {
   repo: string;
   agent: AgentFull;
+  /** The entry to open at, in place of the newest. */
+  say?: string;
   task?: string;
   terminal: (() => void) | null;
 }) {
@@ -153,7 +155,8 @@ export function Conversation({
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const box = useRef<HTMLDivElement>(null);
-  const follow = useRef(true);
+  const follow = useRef(!say);
+  const shown = useRef(false);
   const kept = useRef<number | null>(null);
   const now = useRef<Page | null>(null);
   now.current = page;
@@ -169,7 +172,7 @@ export function Conversation({
       busy = true;
       try {
         const had = now.current;
-        const got = await getJSON<Page>(had?.file ? `${base}&since=${had.end}` : base);
+        const got = await getJSON<Page>(had?.file ? `${base}&since=${had.end}` : say ? `${base}&around=${say.split(".")[0]}` : base);
         if (!alive) return;
         setError(null);
         if (!had?.file) setPage(got);
@@ -201,13 +204,19 @@ export function Conversation({
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
-    if (kept.current !== null) {
+    const target = say && !shown.current && el.querySelector(".found-here");
+    if (target) {
+      shown.current = true;
+      el.scrollTop += target.getBoundingClientRect().top - el.getBoundingClientRect().top - el.clientHeight / 3;
+    } else if (kept.current !== null) {
       el.scrollTop += el.scrollHeight - kept.current;
       kept.current = null;
     } else if (follow.current) el.scrollTop = el.scrollHeight;
   }, [entries, waiting.length, agent.herdr]);
 
-  const line = (x: Talk) => <Line key={x.id} x={x} result={results.get(x.step)} repo={repo} me={agent.name} terminal={open} task={task} />;
+  const line = (x: Talk) => x.id === say
+    ? <div key={x.id} className="found-here"><Line x={x} repo={repo} me={agent.name} terminal={open} task={task} /></div>
+    : <Line key={x.id} x={x} result={results.get(x.step)} repo={repo} me={agent.name} terminal={open} task={task} />;
   const runs = useMemo(() => inRuns(entries.filter((x) => x.kind !== "result")), [entries]);
   const stillFollows = () => {
     const el = box.current;

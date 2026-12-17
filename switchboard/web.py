@@ -31,8 +31,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Optional
 
-from . import (agentpage, codex, collector, config, limits, newtask, pictures, pulls, stages,
-               store, tasks, terminals, usage, validate, web_stats, websocket)
+from . import (agentpage, codex, collector, config, conversation, limits, newtask, pictures,
+               pulls, stages, store, tasks, terminals, usage, validate, web_stats, websocket)
 from .herdr import EVERY_LINE, PANE_ENV, Herdr, HerdrError
 
 HOST = "127.0.0.1"
@@ -53,6 +53,8 @@ MAX_BODY = 200_000
 NOT_STARTED = 10                # seconds until text `sb new` has not saved is given back
 ENTRIES_SHOWN = 50
 MAX_ENTRIES = 100_000
+SEARCH_FROM = 3
+SEARCH_SHOWN = 50
 FEEDBACK_LABEL = "sb-web"
 FEEDBACK_TITLE = 120
 HUMAN = "human"
@@ -591,6 +593,33 @@ def find_page(cache: Cache) -> dict:
     return {"repos": repos}
 
 
+def search_page(cache: Cache, words: str, repo_id: str) -> dict:
+    """The agents of one repo whose conversation has `words` in what was said, the latest first."""
+    found = []
+    for repo in cache.discovery.repos.values():
+        if repo.id != repo_id:
+            continue
+        try:
+            in_tasks = _read_repo(repo, cache)["tasks"]
+            db = store.connect(path=repo.db_path, readonly=True)
+        except (sqlite3.Error, OSError):
+            continue
+        try:
+            for t in in_tasks:
+                for n in t["nodes"]:
+                    a = agentpage.life(db, n["name"], n["created_at"])
+                    path = a and agentpage.transcript(a, repo.checkout)
+                    hit = path and conversation.search(
+                        path, conversation.Mail(db, n["name"]), words)
+                    if hit:
+                        found.append({**hit, "repo": repo.id, "name": n["name"],
+                                      "created_at": n["created_at"], "closed": n["closed"],
+                                      "task": {"id": t["id"], "title": t["title"]}})
+        finally:
+            db.close()
+    return {"found": sorted(found, key=lambda x: x["at"] or 0, reverse=True)[:SEARCH_SHOWN]}
+
+
 def _join_sent(repos: list[dict], known: dict[str, Repo]) -> None:
     """Keep a link at the origin when a forwarded request arrives."""
     shown = {x["id"] for r in repos for x in r["requests"]}
@@ -758,13 +787,15 @@ def agent_page(repo: Repo, cache: Cache, name: str, at: Optional[int]) -> tuple[
 
 
 def conversation_page(repo: Repo, name: str, at: Optional[int], before: Optional[int],
-                      since: Optional[int]) -> tuple[int, dict]:
+                      since: Optional[int],
+                      around: Optional[int] = None) -> tuple[int, dict]:
     db = store.connect(path=repo.db_path, readonly=True)
     try:
         a = agentpage.life(db, name, at)
         if a is None:
             return 404, {"error": f"no agent {name}"}
-        return 200, agentpage.read(db, a, repo.checkout, before=before, since=since)
+        return 200, agentpage.read(db, a, repo.checkout, before=before, since=since,
+                                   around=around)
     finally:
         db.close()
 
@@ -1001,7 +1032,7 @@ class Handler(BaseHTTPRequestHandler):
             repo, name = self._repo(parts[2]), self._name(parts[3])
             if repo and name and parts[4:]:
                 self._json(*conversation_page(repo, name, number("at"), number("before"),
-                                              number("since")))
+                                              number("since"), number("around")))
             elif repo and name:
                 self._json(*agent_page(repo, self.server.cache, name, number("at")))
             return
@@ -1025,6 +1056,11 @@ class Handler(BaseHTTPRequestHandler):
             if path is None:
                 return self._json(404, {"error": "that picture is gone"})
             return self._send(200, path.read_bytes(), mimetypes.guess_type(path.name)[0])
+        if url.path == "/api/search":
+            words = q.get("q", [""])[0].strip()
+            if len(words) < SEARCH_FROM:
+                return self._json(400, {"error": f"type at least {SEARCH_FROM} characters"})
+            return self._json(200, search_page(self.server.cache, words, q.get("repo", [""])[0]))
         if url.path == "/api/repos":
             return self._json(200, {"near": near_repos(self.server.cache)})
         if len(parts) == 5 and parts[:2] == ["api", "screen"]:
