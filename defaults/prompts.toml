@@ -328,16 +328,24 @@ no_reply = "[no reply expected] Do not reply unless something is actually wrong 
 preset = "[preset: {name}] You applied this to your own session — it is part of your instructions from here on, not something to reply to. {text}"
 
 # A person's approval to merge, from `sb task approve` or the button on `sb web`. It names one
-# commit, and the agent does the merging.
+# commit, and `sb` does the merging.
 #   {title} {url} the pull request    {head} the full commit    {short} its first characters
-approved = "Merge approved: \"{title}\" {url}, for commit {head} and nothing newer. Merge it with `gh pr merge {url} --match-head-commit {head}` plus the repo's merge method. If the newest commit is no longer {short}, this approval does not cover it: do not merge, and ask again with `sb ask human`. Fixing a conflict makes a new commit, so that needs a new approval too. If the code changed after review in a way your pull request comment does not mention, do not merge, and say so with `sb ask human` instead."
-
-# The answer to an agent that asked to merge a pull request another agent was told to merge.
-approved_elsewhere = "Merge approved, for commit {short}. {who} was told to merge it, so leave that to them."
+approved = "Merge approved: \"{title}\" {url}, for commit {head} and nothing newer. sb merges it once its checks pass, so do not merge it yourself and do not push to it. You are told if it cannot be merged. If the code changed after review in a way your pull request comment does not mention, say so with `sb ask human` now. If nothing else is left to do, report with `sb done`."
 
 # The same approval, taken back or given to another agent.
 #   {title} {url} {head} as above
-approval_taken_back = "Approval taken back: do not merge \"{title}\" {url} at commit {head}. The approval you were sent for that commit no longer holds. If it is already merged, leave it and say so with `sb ask human`."
+approval_taken_back = "Approval taken back: sb is not merging \"{title}\" {url} at commit {head}. The approval for that commit no longer holds. If it is already merged, leave it and say so with `sb ask human`."
+
+# `sb` gave up on a merge. Nothing was merged.
+#   {title} {url} {head} {short} as above    {why} the reason, in words
+merge_stopped = "Not merged: \"{title}\" {url} at commit {short}, because {why}. The approval is used up and the stage is Building. Fix it, have what you changed reviewed, then ask again at Merge ready. If it needs no new commit, ask again and say what happened."
+
+# A pull request merged and its task stays open.
+#   {title} {url} as above
+merged = "Merged: \"{title}\" {url}. If nothing else is left to do, report with `sb done`."
+
+# Added under a person's typed answer to a question about merging.
+not_yet = "This answer is in words, so it means not yet and approves no merge. Do what it asks, then ask again at Merge ready. Only the Approve button approves this one."
 
 # A capability grant, told to the agent that received it (`sb grant`, §2.1). Written in
 # the grant's own transaction, so this message exists exactly when the capability row does.

@@ -89,7 +89,7 @@ export type Request = {
   question: { id: number; body: string } | null;
 };
 
-export type Stage = "Clarifying" | "Investigating" | "Building" | "In review" | "Merge ready" | "Done";
+export type Stage = "Clarifying" | "Investigating" | "Building" | "In review" | "Merge ready" | "Merging" | "Done";
 
 export type Entry = {
   id: number;
@@ -193,6 +193,8 @@ export type Pull = {
   choices?: string[];
   questions: Question[];
   approval?: { at: number; head: string; to: string; read: boolean } | null;
+  /** The merge `sb` is making now, or waiting on checks for. */
+  merging?: { at: number; head: string; by: string; to: string } | null;
   agent: Node | null;
   others: TaskPR[];
 };
@@ -219,7 +221,11 @@ export type GitHub = {
   commits: number[];
 };
 
-export type GitHubRead = { github: GitHub | null; at: number | null; error: string | null; missing: boolean };
+export type GitHubRead = {
+  github: GitHub | null; at: number | null; error: string | null; missing: boolean;
+  /** What would keep the task open after this merge. Empty when nothing would. */
+  closing?: { in_the_way: string[]; last: boolean } | null;
+};
 
 export type TaskName = Pick<Task, "id" | "title" | "finished" | "stage" | "activity">;
 

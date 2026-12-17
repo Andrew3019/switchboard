@@ -1,7 +1,7 @@
 """One pull request: what GitHub says about it, what the store knows, and a person's approval.
 
-GitHub is only read here. An approval is an `events` row and a message to one agent, which
-does the merging.
+GitHub is only read here. An approval is an `events` row and a message to one agent, and it
+starts the merge, which `merging` does.
 """
 
 from __future__ import annotations
@@ -10,7 +10,7 @@ import sqlite3
 from pathlib import Path
 from typing import Optional, Sequence
 
-from . import pr_comment, stages, store, tasks
+from . import merging, pr_comment, stages, store, tasks
 
 HUMAN = tasks.HUMAN
 _FIELDS = ("number,title,url,state,isDraft,author,body,headRefName,headRefOid,baseRefName,"
@@ -74,6 +74,7 @@ def known(db: sqlite3.Connection, url: str, past: stages.History, repo) -> dict:
             "choices": list(_can(db, past, row)),
             "questions": [{k: q[k] for k in ("id", "asker", "body")}
                           for q in _landed(db, past, row["url"])],
+            "merging": past.merging.get(url.lower()),
             "approval": said and {**{k: said[k] for k in ("at", "head", "to")},
                                   "read": message is not None and message["read_at"] is not None}}
 
@@ -160,38 +161,82 @@ def _pick(db: sqlite3.Connection, past: stages.History, row: sqlite3.Row, checke
 class _Letters:
     """The messages one decision sends, written in its transaction and rung for after it."""
 
-    def __init__(self, b, row: sqlite3.Row):
-        self.b, self.db, self.row, self.to = b, b.db, row, []
+    def __init__(self, b, row: sqlite3.Row, by: str = HUMAN):
+        self.b, self.db, self.row, self.by, self.to = b, b.db, row, by, []
 
-    def say(self, key: str, head: str) -> str:
+    def say(self, key: str, head: str, **more) -> str:
         return self.b._say(f"notify.{key}", title=self.row["title"] or self.row["url"],
-                           url=self.row["url"], head=head, short=short(head))
+                           url=self.row["url"], head=head, short=short(head), **more)
 
     def write(self, to: str, body: str) -> int:
         self.to.append(to)
-        return store.put_message(self.db, from_agent=HUMAN, to_agent=to, kind="tell", body=body,
+        return store.put_message(self.db, from_agent=self.by, to_agent=to, kind="tell", body=body,
                                  commit=False)
 
-    def log(self, kind: str, **payload) -> None:
-        store.log_event(self.db, kind=kind, task_id=self.row["task_id"], commit=False,
+    def log(self, kind: str, *, agent: Optional[str] = None, **payload) -> None:
+        store.log_event(self.db, kind=kind, agent=agent, task_id=self.row["task_id"], commit=False,
                         url=self.row["url"], **payload)
 
     def withdraw(self, past: stages.History, said: dict) -> None:
-        """Tell the agent that holds an approval not to merge, if it is still the same one."""
+        """Take an approval back, and tell the agent that was told of it if it is the same one."""
         holds = any((m["name"], m["spawn"]) == (said["to"], said["spawn"]) and not m["closed"]
                     for m in past.agents.get(self.row["task_id"], []))
         mid = self.write(said["to"], self.say("approval_taken_back", said["head"])) \
             if holds else None
-        self.log(stages.TAKEN_BACK, head=said["head"], to=said["to"], message=mid)
+        self.take_back(past, said, mid)
+
+    def take_back(self, past: stages.History, said: dict, mid: Optional[int]) -> None:
+        was = {"stage": stages.MERGE_READY} if self.row["url"].lower() in past.merging else {}
+        if was:
+            self.db.execute("UPDATE task_prs SET stage=?, stage_at=? WHERE url=?",
+                            (stages.MERGE_READY, store.now(), self.row["url"]))
+        self.log(stages.TAKEN_BACK, head=said["head"], to=said["to"], message=mid, **was)
 
     def ring(self) -> None:
         for to in self.to:
-            self.b.ring_mail(to, by=HUMAN, answer=True)
+            self.b.ring_mail(to, by=self.by, answer=True)
+
+
+def _ready(url: str, head: str, cwd) -> None:
+    """Refuse to start a merge that could not end in one."""
+    got, error = merging.view(url, cwd)
+    if error:
+        raise Refused(f"GitHub did not answer, so nothing was started: {error}")
+    what, why = merging.judge(got, head)
+    if what in ("merged", "stop"):
+        raise Refused(f"nothing was started: {why}")
+
+
+def _not_yet(past: stages.History, row: sqlite3.Row, head: str) -> None:
+    if (now := past.merging.get(row["url"].lower())) and now["head"] == head:
+        raise Refused(f"nothing was started: sb is already merging {short(head)}")
+
+
+def merge(b, url: str, *, head: str, me: str, last: bool = False) -> dict:
+    """An agent starts the merge of its own pull request, which somebody else authorised."""
+    row = _row(stages.History(b.db), url)
+    tid = tasks.of_agent(b.db, me)
+    main = stages.is_main(b.db, me, tid)
+    if row["task_id"] != tid or not (main or row["linked_by"] == me):
+        raise Refused(f"nothing was started: {row['url']} is another agent's to merge")
+    if last and not main:
+        raise Refused("only the task's main agent can say --last. Nothing was started")
+    _ready(row["url"], head, b.repo)
+    with store.mutation(b.db):
+        past = stages.History(b.db)
+        row = _row(past, url)
+        _not_yet(past, row, head)
+        who = next(m for m in past.agents[tid] if m["name"] == me and not m["deleted"])
+        merging.begin(_Letters(b, row), head, by=me, to=who, close=last or None)
+    merging.wake(b.db, b.repo)
+    return {"url": row["url"], "head": head, "to": me}
 
 
 def approve(b, url: str, *, head: str, to: Optional[str] = None, answers: Sequence[int] = (),
-            again: bool = False) -> dict:
-    """Tell the pull request's agent to merge exactly `head`, if GitHub still has it newest.
+            close: bool = False) -> dict:
+    """Start merging exactly `head`, if GitHub still has it newest, and tell its agent.
+
+    `close` also closes the task once it has merged and nothing is left to do in it.
 
     It answers a question that asks to merge this pull request, once every other one that
     question links is approved or no longer open. `answers` are other open questions of that
@@ -199,30 +244,14 @@ def approve(b, url: str, *, head: str, to: Optional[str] = None, answers: Sequen
     """
     db = b.db
     row = _row(stages.History(db), url)
-    got, error = tasks._gh(["pr", "view", row["url"], "--json", "headRefOid,state,isDraft"],
-                           Path.cwd())
-    if error:
-        raise Refused(f"GitHub did not answer, so nothing was sent: {error}")
-    if got["state"] != "OPEN":
-        raise Refused(f"nothing was sent: that pull request is already {got['state'].lower()}")
-    if got["isDraft"]:
-        raise Refused("nothing was sent: that pull request is a draft")
-    if got["headRefOid"] != head:
-        raise Refused(f"nothing was sent: the newest commit is now {short(got['headRefOid'])}, "
-                      f"not {short(head)}")
+    _ready(row["url"], head, b.repo)
     checked_out = tasks._checked_out(b.repo)
     with store.mutation(db):
         past = stages.History(db)
         row = _row(past, url)
         said = past.approvals.get(row["url"].lower())
-        same = said is not None and said["head"] == head
-        if same and not again:
-            raise Refused(f"nothing was sent: you already approved {short(head)}, and "
-                          f"{said['to']} was told. Use --again to send it again")
-        if again and not same:
-            raise Refused(f"nothing was sent: there is no approval of {short(head)} to send "
-                          f"again")
-        who = _pick(db, past, row, checked_out, to, before=said["to"] if same else None)
+        _not_yet(past, row, head)
+        who = _pick(db, past, row, checked_out, to)
         questions = [q for q in _landed(db, past, row["url"])
                      if q["id"] in answers and q["asker"] == who["name"]]
         if len(questions) != len(set(answers)):
@@ -241,21 +270,28 @@ def approve(b, url: str, *, head: str, to: Optional[str] = None, answers: Sequen
         for q in {q["id"]: q for q in questions + settled}.values():
             b.record_answer(q, f"Merge approved, for commit {head}", by=HUMAN, commit=False)
             if q["asker"] != who["name"]:
-                out.write(q["asker"], f"answer to {b.asked(q)}: " + b._say(
-                    "notify.approved_elsewhere", who=who["name"], short=short(head)))
+                out.write(q["asker"], f"answer to {b.asked(q)}: {out.say('approved', head)}")
         mid = out.write(who["name"], body)
         out.log(stages.APPROVED, head=head, to=who["name"], spawn=who["spawn"], message=mid,
-                again=again, answers=list(answers))
+                answers=list(answers))
+        merging.begin(out, head, by=HUMAN, to=who, close=close)
+    merging.wake(db, b.repo)
     out.ring()
     return {"url": row["url"], "head": head, "to": who["name"], "message": mid}
 
 
+def _held(past: stages.History, row: sqlite3.Row) -> Optional[dict]:
+    """The merge that is running, or an approval without one."""
+    url = row["url"].lower()
+    return past.merging.get(url) or past.approvals.get(url)
+
+
 def take_back(b, url: str, *, head: str) -> dict:
-    """Tell the agent that holds the approval of `head` not to merge it."""
+    """Stop merging `head`, and tell the agent that was told of the approval."""
     with store.mutation(b.db):
         past = stages.History(b.db)
         row = _row(past, url)
-        said = past.approvals.get(row["url"].lower())
+        said = _held(past, row)
         if said is None or said["head"] != head:
             raise Refused(f"there is no approval of {short(head)} to take back")
         out = _Letters(b, row)
@@ -272,14 +308,14 @@ def ask_changes(b, url: str, text: str, *, to: Optional[str] = None) -> dict:
         row = _row(past, url)
         if row["state"] != "open":
             raise Refused(f"nothing was sent: that pull request is already {row['state']}")
-        said = past.approvals.get(row["url"].lower())
-        who = _pick(db, past, row, checked_out, to, before=said["to"] if said else None)
+        said = _held(past, row)
+        who = _pick(b.db, past, row, checked_out, to, before=said["to"] if said else None)
         out = _Letters(b, row)
         body = f"Changes asked for on \"{row['title'] or row['url']}\" {row['url']}:\n\n{text}"
         if said and (said["to"], said["spawn"]) == (who["name"], who["spawn"]):
             mid = out.write(who["name"],
                             f"{out.say('approval_taken_back', said['head'])}\n\n{body}")
-            out.log(stages.TAKEN_BACK, head=said["head"], to=said["to"], message=mid)
+            out.take_back(past, said, mid)
         else:
             if said:
                 out.withdraw(past, said)

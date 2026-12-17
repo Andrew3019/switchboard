@@ -23,21 +23,27 @@ STAGES = {
     "Building": "Making the change and checking it.",
     "In review": "A fresh agent is reading it.",
     "Merge ready": "Review passed. Only Andrew's checks and Andrew's yes are left.",
+    "Merging": "sb is merging it, or waits for its checks. Only sb sets this.",
     "Done": "Merged, or the report was delivered.",
 }
 RANK = {s: n for n, s in enumerate(STAGES)}
-FIRST, ASSUMED, MERGE_READY, DONE = "Clarifying", "Building", "Merge ready", "Done"
+FIRST, ASSUMED, MERGE_READY = "Clarifying", "Building", "Merge ready"
+MERGING, DONE = "Merging", "Done"
+NAMED = [s for s in STAGES if s != MERGING]     # the ones an agent can set
 
 STARTED = "stage_started"       # an agent began on a branch, or was handed one with `after`
 SPAWNED = "stage_set"           # the stage named when a helper was started, for its branch
 UPDATE = "update"
 YOU_ASKED = "you_asked"         # the text a person typed to `sb new`, as it reached a task
 APPROVED, TAKEN_BACK = "merge_approved", "merge_taken_back"
+BEGAN, STOPPED = "merge_started", "merge_stopped"      # `sb` merging one commit, and giving up
+HELPED, CLEANED = "merge_helpers_closed", "merge_cleaned"
+_MERGE = (APPROVED, TAKEN_BACK, BEGAN, STOPPED, HELPED, CLEANED)
 _SETS = (UPDATE, SPAWNED, "question_asked", "done", "done_repeated")
 _READ = _SETS + (STARTED, "question_escalated", "question_answered", "pr_linked",
                  "pr_claimed", "pr_renamed", "pr_merged", "pr_closed", "pr_reopened",
                  "task_closed", "task_reopened", "question_withdrawn", "question_resolved",
-                 APPROVED, TAKEN_BACK, YOU_ASKED)
+                 YOU_ASKED) + _MERGE
 _ENDED = {store.Q_OPEN: "waiting", store.Q_RESOLVED: "answered", store.Q_WITHDRAWN: "withdrawn"}
 SENTENCE_MAX = 300
 
@@ -49,15 +55,17 @@ class Refused(ValueError):
 def parse(value: str) -> str:
     """The stage somebody typed, in its one spelling."""
     said = re.sub(r"[\s_-]+", " ", value).strip().lower()
-    for stage in STAGES:
+    for stage in NAMED:
         if stage.lower() == said:
             return stage
-    raise Refused(f"there is no stage {value!r}. Nothing was sent, saved or started. {_six()}")
+    why = "only sb sets Merging, when it merges a pull request" if said == MERGING.lower() \
+        else f"there is no stage {value!r}"
+    raise Refused(f"{why}. Nothing was sent, saved or started. {_named()}")
 
 
-def _six() -> str:
-    return ("Name one of these six with --stage, for example --stage \"In review\":\n"
-            + "\n".join(f"  {s:14} {what}" for s, what in STAGES.items()))
+def _named() -> str:
+    return ("Name one of these with --stage, for example --stage \"In review\":\n"
+            + "\n".join(f"  {s:14} {STAGES[s]}" for s in NAMED))
 
 
 def ready(db: sqlite3.Connection) -> bool:
@@ -124,6 +132,12 @@ class History:
         self.merges: dict[int, list[str]] = {}
         self.linkers: dict[str, Optional[tuple]] = {}
         self.approvals: dict[str, dict] = {}
+        # What `sb` is merging now, and what each merge is to do with the task after it.
+        self.merging: dict[str, dict] = {}
+        self.closes: dict[str, bool] = {}
+        # The main agent that called a pull request its task's last, when it asked to merge it.
+        self.last: dict[str, tuple] = {}
+        self.heads: dict[str, Optional[str]] = {}       # the commit that was merged
         self._task: dict[str, list[dict]] = {}
         self._pr: dict[str, list[dict]] = {}
         # `(task, branch)` to the agent whose branch it is, and to the entry that made it.
@@ -185,6 +199,8 @@ class History:
         now_at = {p["was"].lower(): p["url"].lower() for e, p in events
                   if e["kind"] == "pr_renamed"}
 
+        self.renamed = now_at
+
         def key(url: str) -> str:
             url = url.lower()
             while url in now_at:
@@ -217,12 +233,14 @@ class History:
             if kind.startswith("pr_"):
                 self._pull(kind, e, p, key(p["url"]), row, stage_of)
                 continue
-            if kind in (APPROVED, TAKEN_BACK):
-                self._decided(kind, e, p, key(p["url"]), row)
+            if kind in _MERGE:
+                self._decided(kind, e, p, key(p["url"]), row, stage_of)
                 continue
             if kind.startswith("task_"):
                 self._add(self._where(e["task_id"]), None, {
-                    **row, "text": "Task closed" if kind == "task_closed" else "Task reopened"})
+                    **row, "text": "Task reopened" if kind == "task_reopened"
+                    else "Task closed, because its last pull request merged"
+                    if p.get("by") == tasks.BY_SB else "Task closed"})
                 continue
             if kind == YOU_ASKED:
                 tid = e["task_id"]
@@ -262,7 +280,7 @@ class History:
             if kind in ("question_answered", "question_withdrawn", "question_resolved"):
                 if p.get("question") in asked:
                     asked[p["question"]]["touched"] = e["id"]
-                    if kind == "question_answered":
+                    if kind == "question_answered" and p.get("by") != tasks.BY_SB:
                         asked[p["question"]]["answer"] = p.get("text")
                 continue
             life = self.life(agent, e["id"])
@@ -311,6 +329,10 @@ class History:
                 self.asked_on[p["question"]] = urls
                 if p.get("merge"):
                     self.merges[p["question"]] = urls
+                    for u in urls:
+                        self.last.pop(u, None)
+                        if p.get("last"):
+                            self.last[u] = life
             if kind in ("question_asked", "question_escalated"):
                 if kind == "question_escalated" or p.get("target") == tasks.HUMAN:
                     full = {**row, "kind": "question", "question": p["question"], "stage": stage,
@@ -337,18 +359,43 @@ class History:
                 if u in self.prs and self.prs[u]["task_id"] != home:
                     self._add(self.prs[u]["task_id"], u, bare)
 
-    def _decided(self, kind: str, e, p: dict, url: str, row: dict) -> None:
+    def _decided(self, kind: str, e, p: dict, url: str, row: dict, stage_of: dict) -> None:
+        if kind in (HELPED, CLEANED):
+            if kind == HELPED and url in self.merging:
+                self.merging[url]["helped"] = True
+            text = f"Closed {', '.join(p['closed'])}, finished with this pull request" \
+                if p.get("closed") else "Task left open after the merge. " + "; ".join(p["left"]) \
+                if p.get("left") else None
+            if text and url in self.prs:
+                self._add(self.prs[url]["task_id"], url, {**row, "text": text, "private": True})
+            return
         commit = f"commit {p['head'][:7]}"
+        said = {"at": e["created_at"], "head": p["head"], "to": p.get("to"),
+                "spawn": p.get("spawn")}
         if kind == APPROVED:
             text = f"You sent your approval to merge {commit} again" if p.get("again") \
                 else f"You approved merging {commit}"
-            self.approvals[url] = {"at": e["created_at"], "head": p["head"], "to": p["to"],
-                                   "spawn": p["spawn"], "message": p["message"]}
+            self.approvals[url] = {**said, "message": p["message"]}
+        elif kind == BEGAN:
+            text = f"sb is merging {commit}"
+            self.merging[url] = {**said, "id": e["id"], "by": p["by"], "helped": False}
+            if p["close"] is not None:
+                self.closes[url] = p["close"]
+                if p["close"] and p["by"] != tasks.HUMAN:
+                    self.last[url] = (p["by"], p["spawn"])
         else:
-            text = f"You took back your approval to merge {commit}"
-            self.approvals.pop(url, None)
+            text = f"Not merged: {p['why']}" if kind == STOPPED \
+                else f"You took back your approval to merge {commit}"
+            for known in (self.approvals, self.merging, self.closes):
+                known.pop(url, None)
+        if p.get("stage"):
+            stage_of[url] = p["stage"]
+            row = {**row, "stage": p["stage"]}
+        if kind in (BEGAN, STOPPED):
+            self._pr.setdefault(url, []).append({**row, "text": text})
         if url in self.prs:
-            self._add(self.prs[url]["task_id"], url, {**row, "text": text, "private": True})
+            self._add(self.prs[url]["task_id"], url, {
+                **row, "text": text, "private": kind not in (BEGAN, STOPPED)})
 
     def _pull(self, kind: str, e, p: dict, url: str, row: dict, stage_of: dict) -> None:
         if p.get("took"):                           # an older `sb`: whatever its branch was
@@ -376,6 +423,9 @@ class History:
         elif kind == "pr_claimed" and url in self.prs \
                 and self.prs[url]["linked_by"] == e["agent"]:
             self.linkers[url] = self.life(e["agent"], e["id"])
+        if kind == "pr_merged":
+            self.merging.pop(url, None)
+            self.heads[url] = p.get("head")
         if kind in ("pr_claimed", "pr_renamed"):
             if p.get("stage") and stage_of.get(url) != p["stage"]:
                 stage_of[url] = p["stage"]
@@ -622,6 +672,7 @@ class Landing:
     prs: list[str] = field(default_factory=list)
     own: bool = False
     merge: bool = False                 # a question about merging exactly `prs`
+    last: bool = False                  # and the asker says they are the task's last
     titles: list[str] = field(default_factory=list)
     branch: Optional[str] = None
     was: Optional[str] = None           # what the branch was called before
@@ -637,7 +688,8 @@ class Landing:
         if not self.stage:
             return {}
         out = {"stage": self.stage, "prs": self.prs, "own": self.own}
-        return {**out, "merge": True} if self.merge else {**out, **self.place()}
+        return {**out, "merge": True, "last": self.last} if self.merge \
+            else {**out, **self.place()}
 
 
 def is_main(db: sqlite3.Connection, name: str, tid: Optional[str]) -> bool:
@@ -699,23 +751,30 @@ def made_for(db: sqlite3.Connection, name: str) -> bool:
             "SELECT payload FROM events WHERE kind=?", (STARTED,))))
 
 
+_LAST = ("--last goes with a question about merging an open pull request of your task: "
+         "--stage \"Merge ready\" --link <url>. Nothing was sent")
+
+
 def plan(db: sqlite3.Connection, me: str, *, stage: Optional[str], cwd: Path,
          must: bool = False, line: bool = False, links: Sequence[str] = (),
-         tid: Optional[str] = None) -> Landing:
+         tid: Optional[str] = None, last: bool = False) -> Landing:
     """Work out what a command sets, and refuse it here if it may not run. Saves nothing.
 
     `must` says the command needs a stage from the agent the branch was made for. `line` is an
     update, which has a place even without a stage. `links` are what a question links: at Merge
     ready it is about the open pull requests among them. `tid` is the task of a caller in none.
+    `last` says those are the task's last, which only its main agent knows.
     """
     stage = parse(stage) if stage is not None else None
     tid = (tasks.of_agent(db, me) or tid) if ready(db) else None
     if tid is None:
         return Landing(notes=["you are in no task, so there is no stage to set"] if stage
                        else [])
+    if last and stage != MERGE_READY:
+        raise Refused(_LAST)
     if must and stage is None and made_for(db, me):
         raise Refused(f"say what stage the work is at. Nothing was sent, saved or started. "
-                      f"{_six()}")
+                      f"{_named()}")
     if stage is None and not line:
         return Landing()
     past = History(db)
@@ -723,7 +782,12 @@ def plan(db: sqlite3.Connection, me: str, *, stage: Optional[str], cwd: Path,
         if stage == MERGE_READY else set()
     rows = [r for url, r in past.prs.items() if url in about and r["task_id"] == tid
             and r["state"] == "open" and counts(r)]
-    out = Landing(stage=stage, merge=bool(rows))
+    out = Landing(stage=stage, merge=bool(rows), last=last)
+    if last and not rows:
+        raise Refused(_LAST)
+    if last and past.life(me, 2 ** 62) not in past.mains:
+        raise Refused("only the task's main agent can say --last. Leave it out, and nothing "
+                      "else changes. Nothing was sent")
     if not rows and tasks.of_agent(db, me) is None:
         return Landing(notes=["you are in no task, so there is no stage to set"])
     if not rows:
@@ -733,6 +797,11 @@ def plan(db: sqlite3.Connection, me: str, *, stage: Optional[str], cwd: Path,
     out.prs = [r["url"] for r in rows]
     out.titles = [r["title"] or r["url"] for r in rows]
     out.own = not rows
+    if stage and (held := [r["url"] for r in rows if r["stage"] == MERGING]):
+        out.notes.append(f"sb is merging {' and '.join(held)}, so that stage stays Merging")
+        out.prs = [u for u in out.prs if u not in held] or out.prs
+        if set(out.prs) <= set(held):
+            out.stage, out.merge = None, False
     return out
 
 
@@ -747,7 +816,8 @@ def save(db: sqlite3.Connection, landing: Landing) -> dict:
 def set_pr(db: sqlite3.Connection, url: str, stage: str, at: int) -> None:
     """Save the stage of an open pull request. The same one again keeps its age."""
     db.execute("UPDATE task_prs SET stage_at=CASE WHEN stage=? THEN stage_at ELSE ? END, "
-               "stage=?, stage_assumed=0 WHERE url=? AND state='open'", (stage, at, stage, url))
+               "stage=?, stage_assumed=0 WHERE url=? AND state='open' "
+               "AND COALESCE(stage, '')!=?", (stage, at, stage, url, MERGING))
 
 
 def others(db: sqlite3.Connection, me: str, landing: Landing) -> list[str]:

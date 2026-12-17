@@ -83,7 +83,7 @@ export function Grow({ box, send, ...rest }: TextareaHTMLAttributes<HTMLTextArea
 
 export const typed = (x: { by: string | null }) => (x.by ? `${x.by} wrote` : "You typed");
 
-const ORDER = ["Clarifying", "Investigating", "Building", "In review", "Merge ready", "Done"];
+const ORDER = ["Clarifying", "Investigating", "Building", "In review", "Merge ready", "Merging", "Done"];
 
 /** Furthest behind first, then merged and closed ones. */
 export function inOrder(prs: TaskPR[]): TaskPR[] {
