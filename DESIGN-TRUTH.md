@@ -134,10 +134,11 @@ issue remains. — confirmed 2026-08-27
 
 **When the PR opens.** One authoritative comment begins with exactly what Andrew must do:
 only decisions or manual checks agents could not cover, or an explicit statement that none
-remain. Intent, solution, reviewed commit, evidence and risks follow; detailed plan and
-execution history are secondary. Andrew's landing approval applies to the current reviewed
-head. The task owner remains the channel for this review rather than handing it back through
-an idle dispatcher. — confirmed 2026-08-27
+remain. Intent, solution, reviewed commit, evidence and risks follow, and the pull request's
+timeline (see Stages below) comes last; detailed plan and execution history are secondary.
+Andrew's landing approval applies to the current reviewed head. The task owner remains the
+channel for this review rather than handing it back through an idle dispatcher. — confirmed
+2026-08-27, the timeline's place 2026-12-16
 
 **When the work lands.** Landing compares the expected and current target once. If approval
 and evidence still apply, it merges without automatically rerunning tests, builds, reviews
@@ -324,10 +325,11 @@ into a ritual paragraph. — confirmed 2026-08-14
 
 **A message that ends in a block closes with "Where we are now".** Its own header, one line
 under it, twenty words at most and the header not counted: what the overall task or topic
-is, and what stage that topic is at — investigating, designing, waiting on a decision,
-implementing, verifying. It is a different job from the restatement above, which says what
-was asked and not where the work stands, and it sits at the end because that is the last
-thing read before the turn ends. — confirmed 2026-08-16
+is, and which of the six stages it is at — Clarifying, Investigating, Building, In review,
+Merge ready or Done. What each one means is under Stages below. It is a different job from
+the restatement above, which says what was asked and not where the work stands, and it sits
+at the end because that is the last thing read before the turn ends. — confirmed 2026-08-16,
+the six stage names 2026-12-16
 
 **Compression is checked for meaning, not only for size.** A real failure: "a child forks
 from the branch its parent is on" was shortened to "only when the parent has its own
@@ -709,6 +711,32 @@ rendering rule is worse than the rendering; and the board draws the defect red.
 Completeness is never a whole-file refusal — that is `_check`'s job and it stays
 structure-only. — confirmed 2026-08-19, the deliberate second root confirmed 2026-08-20,
 restated 2026-08-21 for the going of `dep` and `add-step`
+
+### Stages
+
+**Six stages say how far along a task or a pull request is, and agents set them.** —
+confirmed 2026-12-16
+
+- **Clarifying.** Working out what is being asked.
+- **Investigating.** Reading, measuring or designing. Waiting for a design to be approved
+  counts.
+- **Building.** Making the change and checking it.
+- **In review.** A fresh agent is reading it.
+- **Merge ready.** The review passed, and only Andrew's checks and his yes are left.
+- **Done.** Merged, or the report was delivered.
+
+A stage blocks nothing, and Merge ready is not permission to merge. A task's main agent, the
+one whose parent is not in the same task, must name the stage when it asks Andrew something,
+finishes, or starts a helper, and the command is refused without one. Between those,
+`sb update` adds a line to the timeline and can change the stage. A pull request merged on
+GitHub becomes Done by itself. Each pull request has its own stage, and the task shows the
+one furthest behind among its open pull requests and any work that has no pull request yet.
+
+The timeline is the dated record of what happened. A task's holds updates, stage changes,
+questions to Andrew with his answers, finish reports, and events `sb` sees itself, such as a
+merge. A pull request's holds only its updates, its stage changes, and when it was opened,
+merged or closed. It sits at the bottom of the one comment described under **When the PR
+opens** in the CUJs above, never in a second comment.
 
 ### Scope
 
