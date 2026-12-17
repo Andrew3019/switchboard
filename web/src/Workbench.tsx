@@ -29,7 +29,7 @@ const replace = (hash: string) => window.location.replace(hash);
 
 /** Read a task, pull request, agent or terminal address, and show its task. */
 export function Workbench(props: {
-  state: State; where: Where; rows: Need[]; panel: boolean; setPanel: (open: boolean) => void; back: string;
+  state: State; where: Where; rows: Need[]; panel: boolean; setPanel: (open: boolean) => void; back: string; up: string;
 }) {
   const { state, where } = props;
   const { view, get } = where;
@@ -92,8 +92,8 @@ function useSeen(key: string, now: number): number | null {
   return seen;
 }
 
-function TaskView({ state, where, rows, panel, setPanel, repo, id, url, pull, read, reload }: {
-  state: State; where: Where; rows: Need[]; panel: boolean; setPanel: (open: boolean) => void;
+function TaskView({ state, where, rows, panel, setPanel, up, repo, id, url, pull, read, reload }: {
+  state: State; where: Where; rows: Need[]; panel: boolean; setPanel: (open: boolean) => void; up: string;
   repo: RepoState; id: string; url: string; pull: Pull | null; read: GitHubRead | null; reload: () => Promise<unknown>;
 }) {
   const { get } = where;
@@ -229,7 +229,7 @@ function TaskView({ state, where, rows, panel, setPanel, repo, id, url, pull, re
   const header = (
     <header className="hdr">
       <div className="l1">
-        {phone && <a className="ex" href="#/activity" aria-label="Back to the list"><Icon name="back" /></a>}
+        {phone && <a className="ex" href={up} aria-label="Back to the list"><Icon name="back" /></a>}
         {url && <><a className="up el" href={taskHref(repo.id, id)}>{taskName(task)}</a><span className="up slash">/</span></>}
         <h3 className="el" title={url ? pullTitle : taskName(task)}>{url ? pullTitle : taskName(task)}</h3>
         {url && is === "closed" ? <span className="q">Closed, not merged</span> : <StageBar stage={stage} assumed={url ? pull?.stage_assumed : task.stage?.assumed} bar={phone} />}

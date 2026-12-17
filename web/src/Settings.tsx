@@ -37,7 +37,7 @@ function Colour({ name, hint, value, onPick }: {
 
 /** The theme and the four colours a person picks. The page changes while they drag. */
 export function Settings({ look, setLook, mode, resetSizes }: {
-  look: Look; setLook: (look: Look) => void; mode: Mode; resetSizes: () => void;
+  look: Look; setLook: (look: Look) => void; mode: Mode; resetSizes?: () => void;
 }) {
   const picks = look.picks[mode];
   const { moved } = derive(picks, mode);
@@ -66,10 +66,12 @@ export function Settings({ look, setLook, mode, resetSizes }: {
           <button className="b" onClick={() => setPicks(ORIGINAL[mode])}>Back to the original colours</button>
         )}
       </div>
-      <div>
-        <h4>Panels</h4>
-        <button className="b" onClick={resetSizes}>Put sizes back to normal</button>
-      </div>
+      {resetSizes && (
+        <div>
+          <h4>Panels</h4>
+          <button className="b" onClick={resetSizes}>Put sizes back to normal</button>
+        </div>
+      )}
     </>
   );
 }

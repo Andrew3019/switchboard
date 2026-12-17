@@ -29,8 +29,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Optional
 
-from . import (agentpage, codex, collector, config, newtask, pulls, stages, store, tasks, terminals,
-               usage, validate, websocket)
+from . import (agentpage, codex, collector, config, limits, newtask, pulls, stages, store, tasks,
+               terminals, usage, validate, websocket)
 from .herdr import EVERY_LINE, PANE_ENV, Herdr, HerdrError
 
 HOST = "127.0.0.1"
@@ -76,6 +76,14 @@ def child_env(*, poll: bool = False) -> dict:
         env.pop(k, None)
     if poll:
         env["SB_BOARD_POLL"] = "1"
+    return env
+
+
+def _own_env() -> dict:
+    """`child_env`, with the person's own Codex login and never an agent's private one."""
+    env = child_env()
+    if f"/{_STORE_DIRNAME}/" in env.get("CODEX_HOME", ""):
+        del env["CODEX_HOME"]
     return env
 
 
@@ -205,6 +213,7 @@ class Cache:
         self.lock = threading.Lock()
         self.terminal_lock = threading.Lock()
         self.terminals: tuple[float, list[dict]] = (0.0, [])
+        self.limits = limits.Limits(_own_env)
 
     def tick(self) -> None:
         self._boot()
@@ -512,6 +521,24 @@ def state(cache: Cache) -> dict:
                           "stuck": [], "menus": [], "dispatchers": []})
     _join_sent(repos, cache.discovery.repos)
     return {"now": int(time.time()), "repos": repos, "herdr": cache.restart()}
+
+
+def find_page(cache: Cache) -> dict:
+    """What Find can open and `state` does not carry: every agent of a task, and its files."""
+    repos = []
+    for repo in cache.discovery.repos.values():
+        try:
+            found = _read_repo(repo, cache)["tasks"]
+        except (sqlite3.Error, OSError):
+            continue
+        repos.append({
+            "id": repo.id,
+            "agents": [{**{k: n[k] for k in ("name", "created_at", "closed", "role")},
+                        "task": {"id": t["id"], "title": t["title"]}}
+                       for t in found for n in t["nodes"]],
+            "files": [{**f, "task": {"id": t["id"], "title": t["title"]}}
+                      for t in found for f in t["files"]]})
+    return {"repos": repos}
 
 
 def _join_sent(repos: list[dict], known: dict[str, Repo]) -> None:
@@ -900,6 +927,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, {"terminals": self.server.cache.list_terminals()})
             except HerdrError as e:
                 return self._json(503, {"error": e.message})
+        if url.path == "/api/limits":
+            return self._json(200, self.server.cache.limits.get("fresh" in q))
+        if url.path == "/api/find":
+            return self._json(200, find_page(self.server.cache))
         if url.path == "/api/repos":
             return self._json(200, {"near": near_repos(self.server.cache)})
         if len(parts) == 5 and parts[:2] == ["api", "screen"]:

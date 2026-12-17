@@ -1,7 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { State, getJSON, taskHref } from "./api";
+import { Find } from "./Find";
 import { HerdrNote } from "./Herdr";
 import { dropClosedAnswers, useLook, useStored } from "./hooks";
+import { Limits } from "./Limits";
 import { Icon, Logo } from "./marks";
 import { NeedsCard, needs } from "./Needs";
 import { From, NewTask } from "./NewTask";
@@ -13,10 +15,12 @@ import { Settings } from "./Settings";
 import { Edge, OVERLAY, PHONE, SizesContext, useSizes, useWidth } from "./sizes";
 import { Tab, TasksCard } from "./Tasks";
 import { FreeTerminal, OpenRepo, TerminalsView } from "./Terminals";
+import { TrackView } from "./Track";
 import { Popup } from "./Window";
 import { LooseQuestion, Workbench, questionAt } from "./Workbench";
 
 const POLL_MS = 2000;
+const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 
 function useServer() {
   const [state, setState] = useState<State | null>(null);
@@ -72,6 +76,7 @@ export function App() {
   const [panel, setPanel] = useStored("sb:panel", true);
   const [over, setOver] = useState(false);
   const [repoWindow, setRepoWindow] = useState(false);
+  const [finding, setFinding] = useState(false);
   const [last, setLast] = useStored<{ hash: string; from: From }>("sb:last", { hash: "", from: null });
 
   const question = questionAt(under.get("at"));
@@ -80,8 +85,8 @@ export function App() {
   const first = order.groups.flatMap((g) => g.tasks.map((t) => taskHref(g.repo.id, t.id)))[0];
   const home = there(last.from) ? last.hash : first ?? "";
   const loose = under.view === "pr" ? state?.repos.flatMap((r) => r.no_task.map((p) => ({ r, p }))).find((x) => x.p.url.toLowerCase() === under.get("url").toLowerCase()) : undefined;
-  const where = (list || loose) && home ? parse(home) : under;
-  const at = (list || loose) && !home ? null : taskAt(state, where);
+  const where = !phone && (list || loose) && home ? parse(home) : under;
+  const at = (list || loose) && (phone || !home) ? null : taskAt(state, where);
   useEffect(() => {
     if (!list && !loose && at) setLast({ hash: under.hash, from: at });
   }, [under.hash, at?.repo, at?.task]);
@@ -90,68 +95,113 @@ export function App() {
   useEffect(() => {
     if (focus) setLeft(true);
   }, [focus]);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== "k" || !(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
+      if ((e.target as HTMLElement).closest?.(".screen.held") || document.querySelector("dialog[open]")) return;
+      e.preventDefault();
+      setFinding(true);
+    };
+    document.addEventListener("keydown", key);
+    return () => document.removeEventListener("keydown", key);
+  }, []);
   const rows = state ? needs(state) : [];
   const count = rows.filter((n) => !n.approved).length;
   const terminals = where.view === "terminals" || (where.view === "terminal" && !where.get("task"));
-  const bench = !terminals;
+  const track = where.view === "track";
+  const bench = !terminals && !track;
   const wide = width > OVERLAY;
   const shown = wide ? panel : over;
   const showPanel = (open: boolean) => (wide ? setPanel(open) : setOver(open));
   const beside = bench && ["task", "pr"].includes(where.view) && !where.get("tab") && !questionAt(where.get("at"));
 
+  const onList = phone && !question ? (focus ? "new" : list || track ? under.view : null) : null;
+  const up = useRef("#/activity");
+  if (onList) up.current = under.hash || "#/needs";
+
   const right = () => {
     if (!state) return null;
     if (question) return <LooseQuestion key={under.hash} state={state} repo={question.repo} id={question.id} rows={rows} back={home || "#/terminals"} />;
+    if (track) return <TrackView state={state} order={order} phone={phone} />;
     if (where.view === "terminals") return <TerminalsView state={state} openRepo={() => setRepoWindow(true)} />;
     if (terminals) return <FreeTerminal key={where.hash} where={where} />;
-    if (!where.get("repo")) return <Nothing phone={phone} />;
-    return <Workbench state={state} where={where} rows={rows} panel={shown} setPanel={showPanel} back={home || "#/needs"} />;
+    if (!where.get("repo") || loose) return <Nothing phone={phone} />;
+    return <Workbench state={state} where={where} rows={rows} panel={shown} setPanel={showPanel} back={home || "#/needs"} up={up.current} />;
   };
   const { needs: high } = sizes.sizes;
+  const needsCard = state && (
+    <NeedsCard state={state} rows={rows} hash={where.hash}>
+      {!phone && <Edge of="needs" side="bottom" label="Height of Needs you" />}
+    </NeedsCard>
+  );
+  const tasksCard = state && (
+    <TasksCard state={state} order={order} at={bench ? at : null} tab={keepTab(where)} openRepo={() => setRepoWindow(true)} terminals={phone} />
+  );
+  const newTask = state && <NewTask state={state} from={at ?? last.from} focus={focus} />;
   return (
     <SizesContext.Provider value={sizes}>
-      <div className={`app${order.dragging ? " dragging" : ""}`}>
+      <div className={`app${order.dragging ? " dragging" : ""}${phone ? " phone" : ""}`}>
         <header className="top">
-          <span className="logo"><Logo />switchboard</span>
-          <nav className="seg" aria-label="View">
-            <a href={home || "#/needs"} aria-current={bench ? "page" : undefined}>Workbench</a>
-            <a href="#/terminals" aria-current={terminals ? "page" : undefined}>Terminals</a>
-          </nav>
+          <span className="logo"><Logo />{!phone && "switchboard"}</span>
+          {!phone && (
+            <nav className="seg" aria-label="View">
+              <a href={home || "#/needs"} aria-current={bench ? "page" : undefined}>Workbench</a>
+              <a href="#/track" aria-current={track ? "page" : undefined}>Track</a>
+              <a href="#/terminals" aria-current={terminals ? "page" : undefined}>Terminals</a>
+            </nav>
+          )}
           <span className="sp" />
-          {!left && (
+          {phone
+            ? <button className="tb" aria-label="Find" onClick={() => setFinding(true)}><Icon name="find" /></button>
+            : <button className="tb jump" onClick={() => setFinding(true)}><span className="el">Find a task, agent or file</span><kbd>{MAC ? "\u2318K" : "Ctrl K"}</kbd></button>}
+          {!phone && <span className="sp half" />}
+          {!left && !phone && (
             <>
               <button className="tb" onClick={() => setLeft(true)}>Needs you <span className="cnt">{count}</span></button>
               <button className="tb" onClick={() => { setLeft(true); setTimeout(() => document.getElementById("new-task")?.focus()); }}>New task</button>
             </>
           )}
           {state && <HerdrNote state={state} away={Boolean(error)} phone={phone} />}
-          <button className="tb" aria-pressed={left} aria-label="Show or hide the left side" title="Left side" onClick={() => setLeft(!left)}><Icon name="left" /></button>
-          {beside
-            ? <button className="tb" aria-pressed={shown} aria-label="Show or hide the agent" title="Agent" onClick={() => showPanel(!shown)}><Icon name="right" /></button>
-            : <span className="hold" />}
+          {!phone && (
+            <>
+              <button className="tb" aria-pressed={left} aria-label="Show or hide the left side" title="Left side" onClick={() => setLeft(!left)}><Icon name="left" /></button>
+              {beside
+                ? <button className="tb" aria-pressed={shown} aria-label="Show or hide the agent" title="Agent" onClick={() => showPanel(!shown)}><Icon name="right" /></button>
+                : <span className="hold" />}
+            </>
+          )}
+          <Limits />
           <Popup label={<Icon name="settings" />} title="Settings" at="set">
-            {() => <Settings {...look} resetSizes={sizes.reset} />}
+            {() => <Settings {...look} resetSizes={phone ? undefined : sizes.reset} />}
           </Popup>
         </header>
         {!state && <p className="pad">{error ? `sb web is not answering: ${error}` : "Loading"}</p>}
-        {state && (
+        {state && !phone && (
           <div className="cols" style={{ gridTemplateColumns: `${left ? `${sizes.sizes.left}px ` : ""}minmax(0, 1fr)` }}>
             {left && (
               <div className="side" style={{ gridTemplateRows: `minmax(112px, ${high ? `${high}px` : "min(372px, 41%)"}) minmax(200px, 1fr) auto` }}>
-                <NeedsCard state={state} rows={rows} hash={where.hash}>
-                  <Edge of="needs" side="bottom" label="Height of Needs you" />
-                </NeedsCard>
-                <TasksCard state={state} order={order} at={bench ? at : null} tab={keepTab(where)} openRepo={() => setRepoWindow(true)} />
-                <NewTask state={state} from={at ?? last.from} focus={focus} />
+                {needsCard}{tasksCard}{newTask}
                 <Edge of="left" side="right" label="Width of the left side" />
               </div>
             )}
             {right()}
           </div>
         )}
+        {state && phone && (
+          <>
+            <div className="cols">{onList === "needs" ? needsCard : onList === "activity" ? tasksCard : onList === "new" ? newTask : right()}</div>
+            <nav className="ptabs" aria-label="Parts of the page">
+              <a href="#/needs" aria-current={onList === "needs" ? "page" : undefined}>Needs you{count > 0 && <span className="cnt">{count}</span>}</a>
+              <a href="#/activity" aria-current={onList === "activity" ? "page" : undefined}>Tasks</a>
+              <a href="#/track" aria-current={onList === "track" ? "page" : undefined}>Track</a>
+              <a href="#/activity?new=1" aria-current={onList === "new" ? "page" : undefined}>New task</a>
+            </nav>
+          </>
+        )}
         {state && asked.view === "read" && <Reader repo={asked.get("repo")} path={asked.get("path")} back={asked.get("back")} now={state.now} />}
-        {loose && <LoosePull repo={loose.r} url={loose.p.url} title={loose.p.title} onClose={() => go(home || "#/needs")} />}
+        {loose && <LoosePull repo={loose.r} url={loose.p.url} title={loose.p.title} onClose={() => go(phone ? up.current : home || "#/needs")} />}
         {repoWindow && <OpenRepo onClose={() => setRepoWindow(false)} />}
+        {state && finding && <Find state={state} back={(asked.view === "read" ? under.hash : where.hash).replace(/^#\//, "")} onClose={() => setFinding(false)} />}
       </div>
     </SizesContext.Provider>
   );

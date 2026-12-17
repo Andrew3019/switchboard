@@ -32,8 +32,8 @@ const troubles = (r: RepoState) => [
   ...(r.comment_errors ?? []),
 ].filter((x): x is string => Boolean(x));
 
-export function TasksCard({ state, order, at, tab, openRepo }: {
-  state: State; order: Ordering; at: { repo: string; task: string } | null; tab?: Tab; openRepo: () => void;
+export function TasksCard({ state, order, at, tab, openRepo, terminals }: {
+  state: State; order: Ordering; at: { repo: string; task: string } | null; tab?: Tab; openRepo: () => void; terminals: boolean;
 }) {
   const [finished, setFinished] = useState(false);
   const [loose, setLoose] = useState(false);
@@ -69,6 +69,7 @@ export function TasksCard({ state, order, at, tab, openRepo }: {
             </div>
           );
         })}
+        {terminals && <div className="lab"><a className="lk" href="#/terminals">Terminals</a></div>}
         {free.length > 0 && <div className="lab"><button className="lk" onClick={() => setLoose(true)}>{plural(free.length, "pull request")} with no task</button></div>}
         {over.length > 0 && (
           <div className="lab">

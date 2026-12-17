@@ -3,8 +3,8 @@ import { useDismiss } from "./hooks";
 import { Icon } from "./marks";
 
 /** A window over the page. Esc, the cross and a click beside it close it. */
-export function Dialog({ title, onClose, foot, wide, children }: {
-  title: string; onClose: () => void; foot?: ReactNode; wide?: boolean; children: ReactNode;
+export function Dialog({ title, onClose, foot, wide, bare, children }: {
+  title: string; onClose: () => void; foot?: ReactNode; wide?: boolean; bare?: boolean; children: ReactNode;
 }) {
   const box = useRef<HTMLDialogElement>(null);
   const close = useRef(onClose);
@@ -18,7 +18,7 @@ export function Dialog({ title, onClose, foot, wide, children }: {
     };
     el.addEventListener("cancel", cancel);
     el.showModal();
-    (el.querySelector<HTMLElement>(".db input, .db select") ?? el.querySelector<HTMLElement>(".df .b:not(.del):not(:disabled)"))?.focus();
+    (el.querySelector<HTMLElement>("input, select") ?? el.querySelector<HTMLElement>(".df .b:not(.del):not(:disabled)"))?.focus();
     return () => {
       el.removeEventListener("cancel", cancel);
       el.close();
@@ -26,30 +26,45 @@ export function Dialog({ title, onClose, foot, wide, children }: {
     };
   }, []);
   return (
-    <dialog ref={box} className={`dlg${wide ? " wide" : ""}`} aria-label={title} onClick={(e) => e.target === box.current && onClose()}>
+    <dialog ref={box} className={`dlg${wide ? " wide" : ""}${bare ? " bare" : ""}`} aria-label={title} onClick={(e) => e.target === box.current && onClose()}>
       <div className="dw">
-        <div className="dh">
-          <h3>{title}</h3>
-          <span className="sp" />
-          <button className="ex" onClick={onClose} aria-label="Close"><Icon name="close" /></button>
-        </div>
-        <div className="db scr">{children}</div>
+        {!bare && (
+          <div className="dh">
+            <h3>{title}</h3>
+            <span className="sp" />
+            <button className="ex" onClick={onClose} aria-label="Close"><Icon name="close" /></button>
+          </div>
+        )}
+        {bare ? children : <div className="db scr">{children}</div>}
         {foot && <div className="df">{foot}</div>}
       </div>
     </dialog>
   );
 }
 
-/** A button that opens something small under it. `children` gets a way to close it. */
-export function Popup({ label, title, className = "tb", at = "", children }: {
-  label: ReactNode; title?: string; className?: string; at?: string; children: (close: () => void) => ReactNode;
+/** A button that opens something small under it. With `hover`, pointing at it is enough, and a click keeps it. */
+export function Popup({ label, title, className = "tb", at = "", hover, onOpen, children }: {
+  label: ReactNode; title?: string; className?: string; at?: string; hover?: boolean; onOpen?: (open: boolean) => void;
+  children: (close: () => void) => ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
+  const [kept, setKept] = useState(false);
+  const [over, setOver] = useState(false);
   const box = useRef<HTMLSpanElement>(null);
+  const open = kept || over;
+  const close = () => {
+    setKept(false);
+    setOver(false);
+  };
+  useEffect(() => onOpen?.(open), [open]);
   return (
-    <span ref={box} className="pw">
-      <button className={className} aria-expanded={open} aria-label={title} title={title} onClick={() => setOpen(!open)}>{label}</button>
-      {open && <Popped box={box} at={at} close={() => setOpen(false)}>{children}</Popped>}
+    <span
+      ref={box}
+      className="pw"
+      onPointerEnter={(e) => hover && e.pointerType === "mouse" && setOver(true)}
+      onPointerLeave={() => setOver(false)}
+    >
+      <button className={className} aria-expanded={open} aria-label={title} title={hover ? undefined : title} onClick={() => setKept(!kept)}>{label}</button>
+      {open && <Popped box={box} at={at} close={close}>{children}</Popped>}
     </span>
   );
 }
