@@ -2465,21 +2465,10 @@ def _dispatch(args, b: Broker, db, h: Herdr) -> int:
         lines = []
         payload = []
         for m in msgs:
-            full = getattr(args, "full", False) or m["kind"] == "request"
-            item = dict(m)
-            if not full and isinstance(item.get("body"), str):
-                item["body"] = status_mod.clip(item["body"], 240)
-            payload.append(item)
-            if full:
-                # Full preserves the pre-v2 multiline inbox rendering.
-                lines.append(f"[{m['id']}] {b.tag_for(m['from_agent'], me)} {m['body']}")
-                if _no_reply(m):
-                    lines.append("    " + config.prompt("notify.no_reply", b.repo))
-            else:
-                lines.append(f"[{m['id']}] {b.tag_for(m['from_agent'], me)} "
-                             f"{status_mod.clip(m['body'], 240)}")
-                if _no_reply(m):
-                    lines.append("    " + config.prompt("notify.no_reply", b.repo))
+            payload.append(dict(m))
+            lines.append(f"[{m['id']}] {b.tag_for(m['from_agent'], me)} {m['body']}")
+            if _no_reply(m):
+                lines.append("    " + config.prompt("notify.no_reply", b.repo))
             if _needs_reply(m):
                 lines.append("    " + config.prompt("notify.needs_reply", b.repo,
                                                     who=m["from_agent"]))
