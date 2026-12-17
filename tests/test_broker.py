@@ -3515,8 +3515,15 @@ class BrokerTest(unittest.TestCase):
         self.assertNotIn("w1:p2", self.h.closed)        # and so does the child's
         self.assertEqual(self.b.cleanup(me="orch"), [])  # a plain sweep takes neither
 
-    def test_naming_a_finished_agent_takes_its_finished_children_or_stays_open(self):
+    def test_naming_an_agent_closes_it_and_its_finished_children_or_none_of_them(self):
         self._family(child_state="done")
+        store.set_state(self.db, "lead", "working")
+        for dry_run in (True, False):
+            r = self.b.cleanup(["lead"], me="orch", dry_run=dry_run)
+            self.assertEqual(list(r), [])
+            self.assertIn("not finished", dict(r.refused)["lead"])
+        self.assertEqual(self.h.closed, [])
+        store.set_state(self.db, "lead", "done")
         store.create_agent(self.db, name="helper", role="worker", parent="worker",
                            pane_id="w1:p3")
         self.b.ask(HUMAN, "which branch?", parts=HUMAN_PARTS, me="helper")

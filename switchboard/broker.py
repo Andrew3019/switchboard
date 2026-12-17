@@ -7663,7 +7663,8 @@ class Broker:
         and the on-disk transcript all survive, and `sb restore` brings the agent back.
 
         Naming an agent closes the subtree under it too, leaves first, with every row held
-        to the gates below. An agent stays open when one under it does.
+        to the gates below. If one of them has to stay open, so does the rest of that
+        subtree, except an agent that was named as well and has nothing held under it.
 
         Four gates, and which of them a caller may lift is the whole design:
 
@@ -7764,6 +7765,8 @@ class Broker:
             )
 
         closed = CleanupResult(terminals=list(without))
+        stays = ({} if force or dry_run or not names else
+                 dict(self.cleanup(names, dry_run=True, me=me).refused))
 
         def refuse(a, reason: str, *, log: bool = True, expected: bool = False) -> None:
             """Say why this candidate stays. The one exit every gate now takes.
@@ -7929,12 +7932,6 @@ class Broker:
                 refuse(a, "still working underneath: " + ", ".join(held[a["name"]]),
                        log=False)
                 continue                      # the invariant; see the docstring
-            if names and not force and (
-                    left := [k for k in self.pane_holding_descendants(a["name"])
-                             if k not in closed]):
-                refuse(a, "still open underneath: " + ", ".join(left)
-                          + " — --force closes them too")
-                continue
             gave_up = False        # per candidate; only ever asked of an unfinished row
             if not force:
                 gave_up = a["state"] not in FINISHED and given_up_on(a)
@@ -8026,6 +8023,15 @@ class Broker:
             target, wrong = self._close_target(a)
             if wrong is not None:
                 refuse(a, wrong)
+                continue
+            if names and not force and (
+                    left := [k for k in self.pane_holding_descendants(a["name"])
+                             if k not in closed]):
+                refuse(a, "still open underneath: " + ", ".join(left)
+                          + " — --force closes them too")
+                continue
+            if a["name"] in stays:
+                refuse(a, stays[a["name"]])
                 continue
             if dry_run:
                 closed.append(a["name"]); continue
@@ -8141,6 +8147,16 @@ class Broker:
                       f"below it still hold a pane: {', '.join(still)}. Close them and "
                       f"the row goes with them.", file=sys.stderr)
             closed.append(a["name"])
+        if dry_run and names and not force:
+            refused = {n for n, _ in closed.refused}
+            held_by = {n: [k for k in (*kids, n) if k in refused]
+                       for n, kids in under.items()}
+            goes = {k for n, kids in under.items() if not held_by[n] for k in (*kids, n)}
+            for n, kids in under.items():
+                for k in (*kids, n):
+                    if k in closed and k not in goes:
+                        closed.remove(k)
+                        refuse(by_name[k], "stays open with " + ", ".join(held_by[n]))
         # One event per row the operator actually typed, naming what went with it. The
         # per-descendant `cleanup` events say each pane closed and `cleanup_forced_live`
         # says which were mid-turn; neither says "these came down because somebody forced
