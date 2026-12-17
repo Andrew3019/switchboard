@@ -415,7 +415,7 @@ End that chat message with a section headed "Where we are now" and one line unde
 words at most: what the whole task is, and which of the six stages it has reached. It is not the
 restatement that opens the message: that one says what you were asked, this one says where the
 work has got to.
-Asking ends your turn. You are poked the moment somebody answers with `sb answer`, and nothing
+Asking ends your turn, so stop. You are poked the moment somebody answers with `sb answer`, and nothing
 else answers it: a plain `sb tell`, even from the human, resolves nothing. If the answer arrives
 some other way or stops mattering, close your own question with `sb withdraw <id>`.
 If the decision is about how something looks, pass `--link` a page that shows it: a Claude
