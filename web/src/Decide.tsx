@@ -89,7 +89,7 @@ export function QuestionView({ q, repo, now, back, others, closed, onSent }: {
           {q.prs.map((x) => <a key={x.url} className="b" href={pullHref(repo, x.url)}>{pullName(x)}</a>)}
         </div>
       )}
-      {p.catch_up && <p className="q since">Since your last reply, {ago(now, q.last_reply_at)}: {p.catch_up}</p>}
+      {p.catch_up && <p className="q since">{q.last_reply_at ? `Since your last reply, ${ago(now, q.last_reply_at)}` : "So far"}: {p.catch_up}</p>}
       {!q.parts && !q.request && (
         <p className="q">The agent's own chat has the full message. <a className="lk" href={agentHref(repo, q.asker, q.created_at, undefined, q.task_id ?? undefined)}>Open it</a></p>
       )}
