@@ -10,7 +10,7 @@ import { LinkItem, NotThere, Outside, agentHref, inOrder, pullName, setWhen, ter
 import { GitHubAge, LoosePull, PullRow, PullSummary } from "./Pull";
 import { Where, go } from "./route";
 import { Edge, OVERLAY, PHONE, SizesContext, useWidth } from "./sizes";
-import { Tab } from "./Tasks";
+import { TABS, Tab } from "./Tasks";
 import { CloseTask, MoveTask, Rename } from "./TaskWindows";
 import { FreeAgent } from "./Terminals";
 import { Timeline } from "./Timeline";
@@ -109,7 +109,7 @@ function TaskView({ state, where, rows, panel, setPanel, up, repo, id, url, pull
 
   const inAgent = where.view === "agent" || where.view === "terminal";
   const old = questionAt(get("at"));
-  const tab: Tab | "" = inAgent ? "agent" : where.view === "task" && old ? "decision" : (get("tab") as Tab);
+  const tab: Tab | "" = inAgent ? "agent" : where.view === "task" && old ? "decision" : TABS.find((x) => x === get("tab")) ?? "";
   const here = (to?: Tab) => (url ? pullHref(repo.id, url, to) : taskHref(repo.id, id, to));
 
   const scope = url || "task";

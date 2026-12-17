@@ -324,6 +324,10 @@ export function TerminalBody({ t, full, after, onClosed }: { t: Term; full: bool
   const [running, setRunning] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const first = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const gone = msg?.ok ? setTimeout(() => setMsg(null), 4000) : 0;
+    return () => clearTimeout(gone);
+  }, [msg]);
   async function close(sure: string | null) {
     const r = await post(`${url}/close`, { running: sure });
     setRunning(r.running ?? null);
@@ -346,10 +350,10 @@ export function TerminalBody({ t, full, after, onClosed }: { t: Term; full: bool
         <Screen key={t.id} kind="terminal" repo={t.repo || ""} id={t.id} agent={!!t.agent} take={full} onLeave={() => first.current?.focus()} />
       </Suspense>
       <div className="cmp">
+        {msg && <div className={`told small ${msg.ok ? "" : "bad"}`} role="status">{msg.text}</div>}
         <div className="bs fixed">
           {!t.agent && <button ref={first} className="b" onClick={copy}>Copy all</button>}
           <button ref={t.agent ? first : undefined} className="tb" onClick={() => setNaming(true)}>Rename</button>
-          {msg && <span className={`el small ${msg.ok ? "q" : "bad"}`} role="status" title={msg.text}>{msg.text}</span>}
           <span className="sp" />
           <button className="tb" onClick={() => close(null)}>Close{full ? " terminal" : ""}</button>
           <button className="b intr" disabled={!t.running && !t.agent} title="Sends Control and C" onClick={interrupt}><Icon name="stop" />Interrupt</button>

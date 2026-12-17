@@ -96,7 +96,7 @@ export function TrackView({ state, order, phone }: { state: State; order: Orderi
         </div>
       </header>
       <section className="card">
-        <div className="scr" data-list>
+        <div className="scr track" data-list>
           <div className="th0">
             <span>Task</span>
             {STAGES.map((s) => <span key={s}>{s}<span className="q">{count(s) || "None"}</span></span>)}

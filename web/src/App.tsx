@@ -142,38 +142,39 @@ export function App() {
     <SizesContext.Provider value={sizes}>
       <div className={`app${order.dragging ? " dragging" : ""}${phone ? " phone" : ""}`}>
         <header className="top">
-          <span className="logo"><Logo />{!phone && "switchboard"}</span>
-          {!phone && (
-            <nav className="seg" aria-label="View">
-              <a href={home || "#/needs"} aria-current={bench ? "page" : undefined}>Workbench</a>
-              <a href="#/track" aria-current={track ? "page" : undefined}>Track</a>
-              <a href="#/terminals" aria-current={terminals ? "page" : undefined}>Terminals</a>
-            </nav>
-          )}
-          <span className="sp" />
-          {phone
-            ? <button className="tb" aria-label="Find" onClick={() => setFinding(true)}><Icon name="find" /></button>
-            : <button className="tb jump" onClick={() => setFinding(true)}><span className="el">Find a task, agent or file</span><kbd>{MAC ? "\u2318K" : "Ctrl K"}</kbd></button>}
-          {!phone && <span className="sp half" />}
-          {!left && !phone && (
-            <>
-              <button className="tb" onClick={() => setLeft(true)}>Needs you <span className="cnt">{count}</span></button>
-              <button className="tb" onClick={() => { setLeft(true); setTimeout(() => document.getElementById("new-task")?.focus()); }}>New task</button>
-            </>
-          )}
-          {state && <HerdrNote state={state} away={Boolean(error)} phone={phone} />}
-          {!phone && (
-            <>
-              <button className="tb" aria-pressed={left} aria-label="Show or hide the left side" title="Left side" onClick={() => setLeft(!left)}><Icon name="left" /></button>
-              {beside
-                ? <button className="tb" aria-pressed={shown} aria-label="Show or hide the agent" title="Agent" onClick={() => showPanel(!shown)}><Icon name="right" /></button>
-                : <span className="hold" />}
-            </>
-          )}
-          <Limits />
-          <Popup label={<Icon name="settings" />} title="Settings" at="set">
-            {() => <Settings {...look} resetSizes={phone ? undefined : sizes.reset} />}
-          </Popup>
+          <div className="half">
+            <span className="logo"><Logo />{!phone && "switchboard"}</span>
+            {!phone && (
+              <nav className="seg" aria-label="View">
+                <a href={home || "#/needs"} aria-current={bench ? "page" : undefined}>Workbench</a>
+                <a href="#/track" aria-current={track ? "page" : undefined}>Track</a>
+                <a href="#/terminals" aria-current={terminals ? "page" : undefined}>Terminals</a>
+              </nav>
+            )}
+          </div>
+          {!phone && <button className="tb jump" onClick={() => setFinding(true)}><span className="el">Find a task, agent or file</span><kbd>{MAC ? "\u2318K" : "Ctrl K"}</kbd></button>}
+          <div className="half end">
+            {phone && <button className="tb" aria-label="Find" onClick={() => setFinding(true)}><Icon name="find" /></button>}
+            {!left && !phone && (
+              <>
+                <button className="tb" onClick={() => setLeft(true)}>Needs you <span className="cnt">{count}</span></button>
+                <button className="tb" onClick={() => { setLeft(true); setTimeout(() => document.getElementById("new-task")?.focus()); }}>New task</button>
+              </>
+            )}
+            {state && <HerdrNote state={state} away={Boolean(error)} phone={phone} />}
+            {!phone && (
+              <>
+                <button className="tb" aria-pressed={left} aria-label="Show or hide the left side" title="Left side" onClick={() => setLeft(!left)}><Icon name="left" /></button>
+                {beside
+                  ? <button className="tb" aria-pressed={shown} aria-label="Show or hide the agent" title="Agent" onClick={() => showPanel(!shown)}><Icon name="right" /></button>
+                  : <span className="hold" />}
+              </>
+            )}
+            <Limits />
+            <Popup label={<Icon name="settings" />} title="Settings" at="set">
+              {() => <Settings {...look} resetSizes={phone ? undefined : sizes.reset} />}
+            </Popup>
+          </div>
         </header>
         {!state && <p className="pad">{error ? `sb web is not answering: ${error}` : "Loading"}</p>}
         {state && !phone && (

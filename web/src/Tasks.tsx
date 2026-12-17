@@ -7,7 +7,8 @@ import { Dialog } from "./Window";
 
 export const changedAt = (t: Task) => t.newest?.at ?? t.created_at;
 
-export type Tab = "decision" | "pulls" | "timeline" | "files" | "agent";
+export const TABS = ["decision", "pulls", "timeline", "files", "agent"] as const;
+export type Tab = (typeof TABS)[number];
 
 function TaskRow({ repo, t, now, on, tab, drag }: {
   repo: RepoState; t: Task; now: number; on: boolean; tab?: Tab; drag?: ReturnType<Ordering["row"]>;
