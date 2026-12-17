@@ -641,11 +641,13 @@ class CodexAgentPageTest(unittest.TestCase):
                          [("Error", "The model is not supported.")])
 
     def test_stop_ends_the_turn_of_a_terminal_that_is_scrolled_up(self):
-        for screen, keys in (("row 9\n   ↓ Back to bottom · esc\n› Ask Codex", 2),
-                             ("row 9\n› Ask Codex", 1)):
+        scrolled, bottom = "row 9\n   ↓ Back to bottom · esc\n› Ask Codex", "row 9\n› Ask Codex"
+        for agent, screen, keys in (("codex", scrolled, 2), ("codex", bottom, 1),
+                                    ("claude", scrolled, 1)):
             h = mock.Mock()
-            h.list_agents.return_value = [mock.Mock(pane_id="w1:p1", state=WORKING)]
-            h.read_pane.return_value = screen
+            h.list_agents.return_value = [
+                mock.Mock(pane_id="w1:p1", state=WORKING, raw={"agent": agent})]
+            h.read_pane.side_effect = lambda pane, source: {"visible": screen}[source]
             self.assertTrue(agentpage.stop(h, "w1:p1"))
             self.assertEqual(h.pane_keys.call_args_list, [mock.call("w1:p1", "esc")] * keys)
 

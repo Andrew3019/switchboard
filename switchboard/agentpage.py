@@ -86,9 +86,11 @@ def stop(h: Herdr, pane: str) -> bool:
 
     In a Codex terminal that is scrolled up, the first Esc only goes back to the bottom.
     """
-    if not any(a.pane_id == pane and a.state == WORKING for a in h.list_agents()):
+    a = next((a for a in h.list_agents() if a.pane_id == pane and a.state == WORKING), None)
+    if a is None:
         return False
-    if CODEX_SCROLLED in h.read_pane(pane, source="visible"):
+    if a.raw.get("agent") == codex.PROVIDER \
+            and CODEX_SCROLLED in h.read_pane(pane, source="visible"):
         h.pane_keys(pane, "esc")
     h.pane_keys(pane, "esc")
     return True
