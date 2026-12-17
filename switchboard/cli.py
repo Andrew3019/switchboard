@@ -1608,7 +1608,7 @@ def _pull(b: Broker, db, me: str, url: str) -> dict:
         known["questions"] = [q for q in known["questions"] if q["asker"] not in hidden]
         known["choices"] = [n for n in known["choices"] if n not in hidden]
         if me == HUMAN and got and got["state"] == "open":
-            known["closing"] = merging.closing(b, known["url"])
+            known["closing"] = merging.closing(b, known["url"], got["head"])
     return {**known, "github": got, "error": error, "missing": missing}
 
 

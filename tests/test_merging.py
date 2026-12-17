@@ -17,6 +17,7 @@ class MergeTest(PullCase):
         super().setUp()
         self.merged, self.shells, self.git = [], [], {}
         for p in (mock.patch.object(merging, "_merge", self.merge),
+                  mock.patch.object(merging, "method", lambda *a: ("merge", None)),
                   mock.patch.object(terminals, "closing",
                                     lambda *a: {"close": self.shells, "keep": [], "other": []}),
                   mock.patch.object(tasks, "_git", self.run_git),
@@ -26,7 +27,7 @@ class MergeTest(PullCase):
             p.start()
             self.addCleanup(p.stop)
 
-    def merge(self, url, head, repo):
+    def merge(self, url, head, how, repo):
         self.merged.append(head)
         self.said = MERGED
 
@@ -60,6 +61,10 @@ class MergeTest(PullCase):
 
     def task(self):
         return next(t for t in tasks.load(self.db) if t["id"] == self.tid)
+
+    def left(self):
+        return next(x["text"] for x in stages.History(self.db).timeline(self.tid)
+                    if (x["text"] or "").startswith("Task left open"))
 
     def said_last(self):
         self.ask("Merge it?", merge=True, last=True)
@@ -136,6 +141,44 @@ class MergeTest(PullCase):
         self.assertIsNone(self.task()["closed_at"])
         self.assertIn("Merged:", self.mail("lead")[-1])
 
+    def test_the_persons_tick_does_not_stand_in_for_the_last_one(self):
+        pulls.approve(self.b, URL, head=OLD, close=True)
+        self.look()
+        self.assertIsNone(self.task()["closed_at"])
+        self.assertIn(merging.NOT_LAST, self.left())
+
+    def test_unfinished_work_of_a_closed_agent_counts_until_its_branch_has_landed(self):
+        self.helper("second", state="working")
+        store.update_agent(self.db, "second", branch="two")
+        store.log_event(self.db, kind=stages.UPDATE, agent="second", task_id=self.tid,
+                        text="x", stage="Building", branch="two", own=True)
+        self.cleanup(["second"])
+        self.said_last()
+        way = merging.in_the_way(self.b, URL, OLD)
+        self.assertEqual(way, ["The work on two is at Building"])
+        with mock.patch.object(merging, "_landed", lambda *a: True):
+            self.assertEqual(merging.in_the_way(self.b, URL, OLD), [])
+
+    def test_a_merge_it_cannot_follow_is_given_back_after_an_hour(self):
+        for broken in (lambda *a: (None, "HTTP 401"), mock.Mock(side_effect=OSError("no gh"))):
+            with self.subTest(broken):
+                pulls.approve(self.b, URL, head=OLD)
+                with mock.patch.object(merging, "view", broken):
+                    self.look(3)
+                    self.assertEqual(self.stage(), "Merging")
+                    now = store.now() + merging.LOST_FOR
+                    with mock.patch.object(store, "now", lambda: now):
+                        self.look()
+                self.assertEqual(self.stage(), "Building")
+                self.assertIn("could not go on for an hour", self.mail("lead")[-1])
+
+    def test_a_running_merge_stops_even_with_an_older_approval_left(self):
+        pulls.approve(self.b, URL, head=OLD)
+        self.said = {"headRefOid": NEW}
+        pulls.merge(self.b, URL, head=NEW, me="lead")
+        pulls.take_back(self.b, URL, head=NEW)
+        self.assertEqual(self.stage(), "Merge ready")
+
     def test_anything_left_to_lose_keeps_the_task_open_and_is_named(self):
         self.helper("second", state="working")
         self.git = {("second", "status"): " M a.py\n", ("second", "rev-list"): "2\n"}
@@ -144,8 +187,7 @@ class MergeTest(PullCase):
         self.ask("Which wording?")
         self.look()
         self.assertIsNone(self.task()["closed_at"])
-        why = next(x["text"] for x in stages.History(self.db).timeline(self.tid)
-                   if x["text"].startswith("Task left open"))
+        why = self.left()
         for part in ("second has not finished", "Which wording?", "1 uncommitted",
                      "2 unpushed", "npm start"):
             self.assertIn(part, why)

@@ -166,21 +166,21 @@ the checks in the background and merges exactly the approved commit, without rer
 builds, reviews or manual checks. It works on any repo and uses only what GitHub reports. No
 checks means it merges at once. The merge method is the one per-repo setting, and GitHub's
 auto-merge is not used. A failed or cancelled check, a conflict or a new commit sends the work
-back to the agent with the reason. Isolated child branches are folded in before the assembled
-branch is pushed. — confirmed 2026-08-27, the two landing authorities 2026-09-01, `sb` merging
-2026-12-17
+back to the agent with the reason. Unresolved major review state remains visible and
+unfinished. Isolated child branches are folded in before the assembled branch is pushed. —
+confirmed 2026-08-27, the two landing authorities 2026-09-01, `sb` merging 2026-12-17
 
 **Helpers close when merging starts, and `sb` closes a finished task itself.** When a merge
 starts, `sb` closes the finished helpers on that pull request's branch, such as reviewers. The
 main agent stays open, and so does the worker that owns the pull request. A helper with running
 children or uncommitted work stays too. After the merge `sb` closes the task, but only when the
-main agent said it was the last pull request, or Andrew ticked the box to close it, and all of
-these hold: no other open pull request, no other branch short of Done, no helper working, no
-other open question, no uncommitted or unpushed work, and no terminal with something running.
-It checks them again after the merge. If one fails, the task stays open and says why. A failed
-merge closes nothing. Removing the agents and worktrees is fine and nothing is saved first,
-because the branch is still there. A merge Andrew clicks on GitHub gets the same cleanup. —
-confirmed 2026-12-17
+main agent said it was the last pull request when it asked to merge, and all of these hold: no
+other open pull request, no other branch short of Done, no helper working, no other open
+question, no uncommitted or unpushed work, and no terminal with something running. It checks
+them again after the merge. If one fails, the task stays open and says why. A failed merge
+closes nothing. Removing the agents and worktrees is fine and nothing is saved first, because
+the branch is still there. A merge Andrew clicks on GitHub gets the same cleanup. — confirmed
+2026-12-17
 
 **Cleanup follows a merge's authority, not who is above it.** Apart from the helpers `sb`
 closes itself, in the entry above, a child closes when its work lands — except a merge it
@@ -632,8 +632,8 @@ collapsed into it: `--preserve-children` re-homes the researcher's own EXISTING 
 its parent as the researcher drops out of the chain, whereas here the parent spawns a NEW
 agent and no child moves. The first shape is the one promote is written for, and may well end
 in one. A researcher that simply finishes stays open by default, for follow-up, with no
-staleness rule and nothing that expires: Andrew closes it when he wants it gone. — confirmed
-2026-09-02
+staleness rule and nothing that expires: Andrew closes it when he wants it gone, or `sb` does as
+a finished helper or with its finished task. — confirmed 2026-09-02, `sb` closing it 2026-12-17
 
 **Guidance is a ledger of situational rules, delivered at the turn they apply to.** A rule
 is data — `defaults/guidance.toml`, joined with a repo's own and re-read every turn, so an

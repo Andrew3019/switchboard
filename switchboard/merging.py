@@ -26,6 +26,7 @@ TRIES = 3                       # refusals of a merge GitHub had called ready
 BLOCKED_FOR = 120               # seconds GitHub may call it blocked after its checks ended
 QUEUED_FOR = 3600               # seconds in the repo's own merge queue
 QUIET_FOR = 300                 # seconds a close waits for agents to end their turn
+LOST_FOR = 3600                 # seconds of failed looks before a merge is given back
 UNSEEN_FOR = 600                # seconds without a look at GitHub while a merge is asked for
 METHODS = {"MERGE": "merge", "SQUASH": "squash", "REBASE": "rebase"}
 NOT_LAST = "The main agent has not said this is the task's last pull request"
@@ -82,11 +83,8 @@ def method(url: str, repo) -> tuple[Optional[str], Optional[str]]:
     return (None, error) if error else (METHODS[got["viewerDefaultMergeMethod"]], None)
 
 
-def _merge(url: str, head: str, repo) -> Optional[str]:
+def _merge(url: str, head: str, how: str, repo) -> Optional[str]:
     """Ask GitHub to merge this one commit. -> why it did not."""
-    how, error = method(url, repo)
-    if error:
-        return error
     try:
         p = subprocess.run(["gh", "pr", "merge", url, f"--{how}", "--match-head-commit", head],
                            cwd=str(repo), capture_output=True, text=True,
@@ -164,18 +162,24 @@ def _close_helpers(b, row: sqlite3.Row, to: Optional[str] = None) -> list[str]:
     return closed
 
 
-def in_the_way(b, url: str) -> list[str]:
-    """What keeps the task open once this pull request is merged, in words."""
+def in_the_way(b, url: str, head: Optional[str]) -> list[str]:
+    """What keeps the task open once `head` of this pull request is merged, in words."""
     db, past = b.db, stages.History(b.db)
     row = past.prs[url.lower()]
     tid, url = row["task_id"], row["url"].lower()
     found = past.agents.get(tid, [])
     live = [m for m in found if not m["closed"]]
-    out = [f"Another pull request is open: {p['title'] or p['url']}" for u, p in past.prs.items()
+    out = [] if url in past.last else [NOT_LAST]
+    out += [f"Another pull request is open: {p['title'] or p['url']}" for u, p in past.prs.items()
            if p["task_id"] == tid and p["state"] == "open" and u != url]
     here = {past.branch(tid, past.on[(m["name"], m["spawn"])]) for m in live}
-    out += [f"The work on {key[1]} is at {x['stage']}" for key, x in past.work.items()
-            if key in here and x["stage"] != stages.DONE and (x["given"] or x["assumed"])]
+    own = past._pr_key(url)
+    names = {past.branch(tid, name): name for name in past.on.values()} | {own: row["branch"]}
+    out += [f"The work on {key[1] or 'no branch'} is at {x['stage']}"
+            for key, x in past.work.items()
+            if key[0] == tid and x["stage"] != stages.DONE and (x["given"] or x["assumed"])
+            and not ((key == own or key not in here) and _landed(
+                b.repo, names.get(key, key[1]), head))]
     mains = [m for m in live if (m["name"], m["spawn"]) in past.mains]
     asked = {past.last.get(url), past.linkers.get(url)}
     for m in live:
@@ -190,13 +194,19 @@ def in_the_way(b, url: str) -> list[str]:
     main = Path(b._primary_checkout()).resolve()
     for cwd in sorted({str(Path(m["cwd"]).resolve()) for m in found if m["cwd"]}):
         if Path(cwd) != main and Path(cwd).is_dir():
-            out += _unsaved(cwd, past.heads.get(url))
+            out += _unsaved(cwd, head)
     try:
         shells = terminals.closing(b.h, db, main, tid)["close"]
     except HerdrError as e:
         return [*out, f"herdr did not say what its terminals run: {e.message}"]
     return out + [f"The terminal {x['name']} is running {x['running'] or x['agent']}"
                   for x in shells if x["running"] or x["agent"]]
+
+
+def _landed(repo, branch: Optional[str], head: Optional[str]) -> bool:
+    """Whether everything on `branch` is in the merged commit."""
+    return bool(branch and head) and tasks._git(
+        repo, "merge-base", "--is-ancestor", f"refs/heads/{branch}", head) is not None
 
 
 def _unsaved(cwd: str, merged: Optional[str]) -> list[str]:
@@ -212,10 +222,9 @@ def _unsaved(cwd: str, merged: Optional[str]) -> list[str]:
         if n]
 
 
-def closing(b, url: str) -> dict:
+def closing(b, url: str, head: str) -> dict:
     """What the page says about closing the task after this merge."""
-    said = url.lower() in stages.History(b.db).last
-    return {"in_the_way": ([] if said else [NOT_LAST]) + in_the_way(b, url)}
+    return {"in_the_way": in_the_way(b, url, head)}
 
 
 def _clean(b, merge: sqlite3.Row) -> None:
@@ -241,7 +250,8 @@ def _clean(b, merge: sqlite3.Row) -> None:
         past.prs[u]["state"] != "open" for u in past.merges[q["id"]] if u in past.prs)]
     for q in asked:
         b.record_answer(q, "Merged", by=tasks.BY_SB)
-    left = in_the_way(b, url) + [f"{n} is still working" for n in busy] if closes else []
+    left = in_the_way(b, url, past.heads.get(url)) if closes else []
+    left += [f"{n} is still working" for n in busy]
     closed = False
     if closes and not left:
         try:
@@ -286,11 +296,28 @@ def pending(db: sqlite3.Connection) -> bool:
 
 
 def _step(b, url: str, seen: dict) -> None:
-    """Look at one merge once, and do what can be done now. `seen` is kept between looks."""
+    """Look at one merge once, and give it back when the looks have failed for too long."""
+    said = stages.History(b.db).merging.get(url.lower())
+    if said is None:
+        return
+    try:
+        error = _look(b, url, seen)
+    except Exception as e:                      # noqa: BLE001 — counted, and given back below
+        error = str(e) or type(e).__name__
+        store.log_event(b.db, kind="merge_failed", error=error, url=url)
+    lost = seen.setdefault("lost", {})
+    if error is None:
+        lost.pop(said["id"], None)
+    elif store.now() - lost.setdefault(said["id"], store.now()) >= LOST_FOR:
+        stop(b, url, said, f"sb could not go on for an hour: {error}")
+
+
+def _look(b, url: str, seen: dict) -> Optional[str]:
+    """Do what can be done now for one merge. `seen` is kept between looks. -> what failed."""
     past = stages.History(b.db)
     said = past.merging.get(url.lower())
     if said is None:
-        return
+        return None
     if not said["helped"]:
         closed = _close_helpers(b, past.prs[url.lower()], said["to"])
         store.log_event(b.db, kind=stages.HELPED, task_id=past.prs[url.lower()]["task_id"],
@@ -300,21 +327,23 @@ def _step(b, url: str, seen: dict) -> None:
     if error:
         if tasks.NOT_THERE in error:
             stop(b, url, said, "GitHub has no such pull request any more")
-        return
+            return None
+        return error
     what, why = judge(got, said["head"])
     if what == "blocked":
         mine["blocked"] = mine["blocked"] or store.now()
         if store.now() - mine["blocked"] >= BLOCKED_FOR:
             stop(b, url, said, why)
-        return
+        return None
     mine["blocked"] = None
     if what == "go":
+        how, error = method(url, b.repo)
         if (stages.History(b.db).merging.get(url.lower()) or {}).get("id") != said["id"]:
-            return
-        error = _merge(url, said["head"], b.repo)
+            return None
+        error = error or _merge(url, said["head"], how, b.repo)
         got, unread = view(url, b.repo)
         if unread:
-            return
+            return unread
         if got["state"] != "MERGED":
             if error is None:
                 mine["queued"] = mine["queued"] or store.now()
@@ -324,13 +353,14 @@ def _step(b, url: str, seen: dict) -> None:
                 mine["refused"] += 1
                 if mine["refused"] >= TRIES:
                     stop(b, url, said, f"GitHub refused: {error}")
-            return
+            return None
         what = "merged"
     if what == "stop":
         stop(b, url, said, why)
     elif what == "merged":
         with store.mutation(b.db):
             tasks._saw(b.db, got, store.now(), asked=url)
+    return None
 
 
 @contextlib.contextmanager
@@ -366,6 +396,8 @@ def watch(b) -> None:
                         store.log_event(b.db, kind=stages.CLEANED, merge=e["id"],
                                         url=json.loads(e["payload"])["url"],
                                         left=["the cleanup failed, and `sb log` says why"])
+                if not Path(__file__).exists():
+                    return                      # run from a worktree that is gone by now
                 if pending(b.db):
                     time.sleep(EVERY)
                 now = collector.source_signature()

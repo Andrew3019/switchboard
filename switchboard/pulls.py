@@ -281,9 +281,9 @@ def approve(b, url: str, *, head: str, to: Optional[str] = None, answers: Sequen
 
 
 def _held(past: stages.History, row: sqlite3.Row) -> Optional[dict]:
-    """The approval that stands, or the merge an agent started."""
+    """The merge that is running, or an approval without one."""
     url = row["url"].lower()
-    return past.approvals.get(url) or past.merging.get(url)
+    return past.merging.get(url) or past.approvals.get(url)
 
 
 def take_back(b, url: str, *, head: str) -> dict:

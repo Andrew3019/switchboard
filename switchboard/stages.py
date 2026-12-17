@@ -348,11 +348,15 @@ class History:
             self.merging[url] = {**said, "id": e["id"], "by": p["by"], "helped": False}
             if p["close"] is not None:
                 self.closes[url] = p["close"]
+                if p["close"] and p["by"] != tasks.HUMAN:
+                    self.last[url] = (p["by"], p["spawn"])
         else:
             text = f"Not merged: {p['why']}" if kind == STOPPED \
                 else f"You took back your approval to merge {commit}"
             for known in (self.approvals, self.merging, self.closes):
                 known.pop(url, None)
+            if kind == STOPPED:
+                self.last.pop(url, None)
         if p.get("stage"):
             stage_of[url] = p["stage"]
             row = {**row, "stage": p["stage"]}
