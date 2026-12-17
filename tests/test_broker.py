@@ -3524,20 +3524,20 @@ class BrokerTest(unittest.TestCase):
             self.assertIn("not finished", dict(r.refused)["lead"])
         self.assertEqual(self.h.closed, [])
         store.set_state(self.db, "lead", "done")
-        store.create_agent(self.db, name="helper", role="worker", parent="worker",
-                           pane_id="w1:p3")
-        self.b.ask(HUMAN, "which branch?", parts=HUMAN_PARTS, me="helper")
-        store.set_state(self.db, "helper", "done")
-        r = self.b.cleanup(["lead"], me="orch")
-        self.assertEqual(list(r), [])
-        self.assertEqual([n for n, _ in r.refused], ["helper", "worker", "lead"])
-        self.assertEqual(self.h.closed, [])
+        self.assertEqual(list(self.b.cleanup(["lead"], me="orch")), ["worker", "lead"])
+        self.assertEqual(self.h.closed, ["w1:p2", "w1:p1"])
 
-        self.b.withdraw(store.open_questions(self.db, asker="helper")[0]["id"], me="helper")
-        store.set_state(self.db, "helper", "done")
-        self.assertEqual(list(self.b.cleanup(["lead"], me="orch")),
-                         ["helper", "worker", "lead"])
-        self.assertEqual(self.h.closed, ["w1:p3", "w1:p2", "w1:p1"])
+    def test_a_child_that_must_stay_open_is_skipped_and_the_rest_close(self):
+        self._family(child_state="done")
+        store.create_agent(self.db, name="asker", role="worker", parent="lead",
+                           pane_id="w1:p3")
+        self.b.ask(HUMAN, "which branch?", parts=HUMAN_PARTS, me="asker")
+        store.set_state(self.db, "asker", "done")
+        for dry_run in (True, False):
+            r = self.b.cleanup(["lead"], me="orch", dry_run=dry_run)
+            self.assertEqual(list(r), ["worker", "lead"])
+            self.assertEqual([n for n, _ in r.refused], ["asker"])
+        self.assertEqual(self.h.closed, ["w1:p2", "w1:p1"])
 
     def test_force_clears_an_already_closed_row_the_board_still_draws(self):
         """Issue #53 end to end, in the shape it was actually filed in.

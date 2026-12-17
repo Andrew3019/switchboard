@@ -7663,8 +7663,9 @@ class Broker:
         and the on-disk transcript all survive, and `sb restore` brings the agent back.
 
         Naming an agent closes the subtree under it too, leaves first, with every row held
-        to the gates below. If one of them has to stay open, so does the rest of that
-        subtree, except an agent that was named as well and has nothing held under it.
+        to the gates below. One that has to stay open is skipped and the rest still close.
+        If the named agent itself has to stay open, nothing under it closes unless it was
+        named as well.
 
         Four gates, and which of them a caller may lift is the whole design:
 
@@ -8024,12 +8025,6 @@ class Broker:
             if wrong is not None:
                 refuse(a, wrong)
                 continue
-            if names and not force and (
-                    left := [k for k in self.pane_holding_descendants(a["name"])
-                             if k not in closed]):
-                refuse(a, "still open underneath: " + ", ".join(left)
-                          + " — --force closes them too")
-                continue
             if a["name"] in stays:
                 refuse(a, stays[a["name"]])
                 continue
@@ -8138,7 +8133,7 @@ class Broker:
             # closed` refusal spells out, said at the moment it is created rather than
             # the next time somebody trips over it. Asked AFTER the close, which costs
             # nothing — closing this pane does not touch a descendant's — and is what
-            # makes a named close silent here: `_leaves_up` closed the subtree first, so the
+            # makes `--force` silent here: `_leaves_up` closed the subtree first, so the
             # set is empty by the time the parent is reached, correctly.
             if still := self.pane_holding_descendants(a["name"]):
                 store.log_event(self.db, kind="cleanup_still_drawn", agent=a["name"],
@@ -8149,14 +8144,12 @@ class Broker:
             closed.append(a["name"])
         if dry_run and names and not force:
             refused = {n for n, _ in closed.refused}
-            held_by = {n: [k for k in (*kids, n) if k in refused]
-                       for n, kids in under.items()}
-            goes = {k for n, kids in under.items() if not held_by[n] for k in (*kids, n)}
+            goes = {k for n, kids in under.items() if n not in refused for k in (*kids, n)}
             for n, kids in under.items():
-                for k in (*kids, n):
-                    if k in closed and k not in goes:
+                for k in kids:
+                    if n in refused and k in closed and k not in goes and k not in names:
                         closed.remove(k)
-                        refuse(by_name[k], "stays open with " + ", ".join(held_by[n]))
+                        refuse(by_name[k], f"stays open with {n}")
         # One event per row the operator actually typed, naming what went with it. The
         # per-descendant `cleanup` events say each pane closed and `cleanup_forced_live`
         # says which were mid-turn; neither says "these came down because somebody forced
@@ -8748,21 +8741,20 @@ class Broker:
         """Descendants that still hold a pane — why a closed row is still on the board.
 
         The wider question than `live_descendants`, and a different one: that predicate is
-        "still working" and gates a close before it starts; this is "still drawn". A
+        "still working" and gates a close; this is "still drawn" and gates nothing. A
         descendant that has reported `done` and not yet been closed is dead to the first
         and alive to the second, and that gap is the whole of the disagreement an operator
         sees when `sb cleanup` says `already closed` about a row `sb status` lists.
 
-        Three callers. A named close keeps a row open while one below it could not be
-        closed. The `already closed` refusal explains a disagreement somebody has already
-        tripped over, and the close itself (`cleanup_still_drawn`) says the same thing at
-        the moment it is created so the shape is countable instead of only
-        reconstructable.
+        Two callers, both after the fact and neither a gate: the `already closed` refusal,
+        which explains a disagreement somebody has already tripped over, and the close
+        itself (`cleanup_still_drawn`), which says the same thing at the moment it is
+        created so the shape is countable instead of only reconstructable.
 
         THE STORE ONLY, for the same reason `live_descendants` is — an absence from
         `agent list` reads identically whether the pane went or herdr hiccupped. The risk
-        is the opposite way round here, though: a stale `pane_id` costs one over-helpful
-        sentence or a refusal `--force` lifts, and never a close that should not have
+        is the opposite way round here, though: this decides nothing, so a stale
+        `pane_id` costs one over-helpful sentence and never a close that should not have
         happened. `pane_id` is switchboard's own record of a pane it opened and has not
         closed (the close path clears it), which is as close to "what the board is
         drawing" as anything the store can answer.

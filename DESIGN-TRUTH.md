@@ -718,8 +718,9 @@ overrides it.** The rules are under **Where each spawn lands** in the CUJs above
 literally every agent that is done, with the exceptions under **Cleanup follows a merge's
 authority, not who is above it** and **A throwaway delegatee is the delegator's to close on done,
 without asking** in the CUJs above. Cleaning up an agent always cleans its children. `sb
-cleanup <name>` closes the finished ones with it. If the agent or one under it has to stay open,
-because it is still working for example, none of them close unless `--force` is given.
+cleanup <name>` closes the finished ones with it. A finished child that has to stay open, because of an
+open question for example, is skipped and named, and the rest still close. If the agent itself has
+to stay open or a child is still working, nothing closes unless `--force` is given.
 An agent started with `sb new` has nobody above it: Andrew closes it himself, or closes its task. A
 dispatcher still open never sweeps on its own judgement. It closes children when Andrew tells it
 to, and when a child reports its task fully done it may ask him to approve closing it. Work he
