@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Optional
 
 from . import codex, conversation, store, tasks
-from .herdr import WORKING, Herdr, HerdrError
+from .herdr import BLOCKED, WORKING, Herdr, HerdrError
 
 CODEX_SCROLLED = "↓ Back to bottom · esc"
 _KEPT = ("name", "session_id", "cwd", "created_at", "role", "parent", "branch", "workspace",
@@ -81,12 +81,13 @@ def under(agents: list[dict], name: str) -> list[str]:
     return [n for n in out if n in panes]
 
 
-def stop(h: Herdr, pane: str) -> bool:
-    """Press Esc if a turn is running in this pane. -> whether it was.
+def stop(h: Herdr, pane: str, stuck: bool = False) -> bool:
+    """Press Esc if this pane is working, at a menu, or `stuck`. -> whether it was pressed.
 
     In a Codex terminal that is scrolled up, the first Esc only goes back to the bottom.
     """
-    a = next((a for a in h.list_agents() if a.pane_id == pane and a.state == WORKING), None)
+    a = next((a for a in h.list_agents() if a.pane_id == pane
+              and (stuck or a.state in (WORKING, BLOCKED))), None)
     if a is None:
         return False
     if a.raw.get("agent") == codex.PROVIDER \

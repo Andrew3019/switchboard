@@ -651,6 +651,15 @@ class CodexAgentPageTest(unittest.TestCase):
             self.assertTrue(agentpage.stop(h, "w1:p1"))
             self.assertEqual(h.pane_keys.call_args_list, [mock.call("w1:p1", "esc")] * keys)
 
+    def test_stop_reaches_an_agent_at_a_menu_or_stuck_and_leaves_an_idle_one_alone(self):
+        for state, stuck, pressed in (("blocked", False, True), ("idle", True, True),
+                                      ("idle", False, False)):
+            h = mock.Mock()
+            h.list_agents.return_value = [
+                mock.Mock(pane_id="w1:p1", state=state, raw={"agent": "claude"})]
+            self.assertEqual(agentpage.stop(h, "w1:p1", stuck), pressed)
+            self.assertEqual(h.pane_keys.called, pressed)
+
 
 class CodexSpawnTest(unittest.TestCase):
     """What `agent start` is actually handed for a codex tier."""

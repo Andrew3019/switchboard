@@ -1,0 +1,60 @@
+import { Stage, Task } from "./api";
+
+const SHAPES = {
+  stop: <rect x="4" y="4" width="8" height="8" rx="1.5" fill="currentColor" />,
+  terminal: <path d="m3 4.5 3.5 3.5L3 11.5M8 12h5" />,
+  left: <><rect x="1.5" y="2.5" width="13" height="11" rx="2" /><path d="M6 2.5v11" /></>,
+  right: <><rect x="1.5" y="2.5" width="13" height="11" rx="2" /><path d="M10 2.5v11" /></>,
+  out: <path d="M6.5 3.5h-3v9h9v-3M9 3h4v4M13 3 7.5 8.5" />,
+  expand: <path d="M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9" />,
+  shrink: <path d="M13 7H9V3M9 7l4.5-4.5M3 9h4v4M7 9l-4.5 4.5" />,
+  more: <path d="M3.5 8h.01M8 8h.01M12.5 8h.01" strokeWidth="2.4" />,
+  down: <path d="m4.5 6.5 3.5 3.5 3.5-3.5" />,
+  tick: <path d="m3.5 8.5 3 3 6-7" />,
+  close: <path d="m4 4 8 8M12 4l-8 8" />,
+  back: <path d="M9.5 3.5 5 8l4.5 4.5" />,
+  find: <><circle cx="7" cy="7" r="4.2" /><path d="m10.2 10.2 3.3 3.3" /></>,
+  settings: <><path d="M2 4.5h6M12 4.5h2M2 11.5h2M8 11.5h6" /><circle cx="10" cy="4.5" r="1.8" /><circle cx="6" cy="11.5" r="1.8" /></>,
+};
+
+export const Icon = ({ name }: { name: keyof typeof SHAPES }) => (
+  <svg className="i" viewBox="0 0 16 16" aria-hidden="true">{SHAPES[name]}</svg>
+);
+
+export const Logo = () => (
+  <svg className="i logo-mark" viewBox="0 0 18 18" aria-hidden="true">
+    <circle cx="4" cy="4" r="2.2" /><circle cx="14" cy="9" r="2.2" /><circle cx="4" cy="14" r="2.2" />
+    <path d="M6 4.8 12 8M6 13.2l6-3.2" />
+  </svg>
+);
+
+const SAYS = {
+  you: "Needs you", merge: "Ready to merge", working: "Working", stuck: "Stuck", idle: "Idle",
+  open: "Done, still open", done: "Closed",
+};
+export type Mark = keyof typeof SAYS;
+
+/** A state as a shape. No two share one, so none is told by its colour alone. */
+export const Glyph = ({ mark }: { mark: Mark }) => <span className={`gl ${mark}`} role="img" aria-label={SAYS[mark]} />;
+
+export const ACTIVITY: Record<Task["activity"], { mark: Mark; say: string }> = {
+  "needs you": { mark: "you", say: "Needs you" },
+  working: { mark: "working", say: "Working" },
+  stuck: { mark: "stuck", say: "Stuck" },
+  idle: { mark: "idle", say: "Idle" },
+  finished: { mark: "done", say: "Finished" },
+};
+
+export const STAGES: Stage[] = ["Clarifying", "Investigating", "Building", "In review", "Merge ready", "Done"];
+
+/** How far the work is: a bar of six, then the word. */
+export function StageBar({ stage, assumed }: { stage: Stage | null | undefined; assumed?: boolean }) {
+  if (!stage) return null;
+  const at = STAGES.indexOf(stage);
+  return (
+    <span className={`st${stage === "Merge ready" ? " rdy" : ""}`}>
+      <i aria-hidden="true">{STAGES.map((s, i) => <b key={s} className={i < at ? "on" : i === at ? "now" : ""} />)}</i>
+      <span>{stage}{assumed && <span className="q"> assumed</span>}</span>
+    </span>
+  );
+}

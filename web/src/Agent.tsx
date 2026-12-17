@@ -1,14 +1,19 @@
-import { Suspense, lazy, useEffect, useState } from "react";
-import { AgentFull, Node, RepoState, State, TaskName, ago, enc, plural, post, taskHref, taskName } from "./api";
+import { RefObject, Suspense, lazy, useEffect, useRef, useState } from "react";
+import { AgentFull, FullTask, Node, RepoState, TaskName, Term, ago, enc, plural, post } from "./api";
 import { Conversation } from "./Conversation";
-import { isCommand, takeTyped, useDraft, usePoll, useStored, useTitle } from "./hooks";
-import { NotThere, StageTag } from "./parts";
-import { QuestionCard } from "./Question";
-import { TaskNav } from "./Terminals";
+import { PickAgent } from "./Decide";
+import { isCommand, useDraft, usePoll } from "./hooks";
+import { Glyph, Icon, Mark } from "./marks";
+import { questionHref } from "./Needs";
+import { Grow } from "./parts";
+import { Edge } from "./sizes";
+import { Rename } from "./TaskWindows";
+import { Dialog, Popup } from "./Window";
 
-export const Screen = lazy(() => import("./Screen"));
+const Screen = lazy(() => import("./Screen"));
 
-type View = "conversation" | "terminal";
+export type View = "conversation" | "terminal";
+export type Sel = { agent: string; at: number | null } | { terminal: string };
 type Page = { now: number; agent: AgentFull; task: TaskName | null; nodes: Node[]; questions: RepoState["questions"] };
 type Preview = {
   helpers: string[];
@@ -25,229 +30,477 @@ type Preview = {
   codex: boolean;
 };
 
-function doing(a: AgentFull, now: number): string {
-  if (a.closed) return a.closed_at ? `Closed ${ago(now, a.closed_at)}` : "Closed";
-  if (a.gone) return "Its pane is gone";
-  if (a.menu) return "Waiting in its terminal";
-  if (a.herdr === "working") return "Working";
-  if (a.finished) return "Finished";
-  const said = a.derived === "working" ? "idle" : a.derived || "idle";
-  return said.charAt(0).toUpperCase() + said.slice(1);
+export const useTerminals = () => usePoll<{ terminals: Term[] }>("/api/terminals", 5000);
+
+export const runs = (t: Term) =>
+  t.agent ? `${t.agent}, started by hand, ${t.state === "working" ? "working" : t.state === "blocked" ? "waiting for you" : "idle"}` : t.running || "idle";
+
+export function nodeMark(n: Pick<Node, "closed" | "deleted" | "menu" | "gone" | "derived" | "finished" | "herdr"> & { question?: Node["question"] }): Mark {
+  if (n.closed || n.deleted) return "done";
+  if (n.question?.target === "human" || n.menu) return "you";
+  if (n.gone || n.derived === "stalled") return "stuck";
+  if (n.herdr === "working") return "working";
+  return n.finished ? "open" : "idle";
 }
 
-function CloseAgent({ url, name, onDone }: { url: string; name: string; onDone: () => void }) {
-  const [preview, setPreview] = useState<Preview | null>(null);
+function say(n: Node, now: number): string {
+  if (n.question) return n.question.target === "human" ? `Waiting on you: ${n.question.body}` : `Waiting on ${n.question.target}`;
+  if (n.menu) return "Waiting in its terminal";
+  if (n.closed) return n.done?.text ? `Closed: ${n.done.text}` : "Closed";
+  if (n.finished) return n.done?.text ? `Done, still open: ${n.done.text}` : "Done, still open";
+  if (n.gone) return "Its pane is gone";
+  return n.last_activity ? `Last active ${ago(now, n.last_activity)}` : "Open";
+}
+
+const shut = (n: Node) => Boolean(n.closed || n.deleted);
+
+/** The task's agents as a tree, then its terminals. Closed agents are folded. */
+export function Picker({ repo, task, nodes, now, sel, terminals, onSel }: {
+  repo: string; task: FullTask; nodes: Node[]; now: number; sel: Sel | null; terminals: Term[]; onSel: (sel: Sel) => void;
+}) {
+  const [all, setAll] = useState(false);
+  const [choosing, setChoosing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    post(`${url}/preview`).then((r) =>
-      r.ok ? setPreview(r.result as Preview) : setError(r.error || "the check failed"));
-  }, [url]);
-  const p = preview;
-  const unread = p ? Object.entries(p.unread) : [];
+  const open = nodes.filter((n) => !shut(n));
+  const closed = open.length ? nodes.filter(shut) : [];
+  const base = Math.min(...nodes.map((n) => n.depth));
+  const row = (n: Node) => (
+    <button
+      key={`${n.name}-${n.created_at}`}
+      className={`agr${sel && "agent" in sel && sel.agent === n.name && (sel.at === null || sel.at === n.created_at) ? " on" : ""}`}
+      style={{ paddingLeft: 6 + (n.depth - base) * 18 }}
+      title={[n.about, say(n, now)].filter(Boolean).join("\n")}
+      onClick={() => onSel({ agent: n.name, at: n.created_at })}
+    >
+      <Glyph mark={nodeMark(n)} />
+      <span className="m el">{n.name}</span>
+      {n.finished && !shut(n) && <><span className="sp" /><span className="q">Done, still open</span></>}
+    </button>
+  );
+  const own = sel && "agent" in sel && nodes.find((n) => n.name === sel.agent && !shut(n))?.folder;
+  const folders = own ? [own] : [...new Set([...nodes].sort((a, b) => b.created_at - a.created_at).flatMap((n) => n.folder ?? []))];
+  async function add(folder: string | undefined) {
+    const r = await post(`/api/terminal/${enc(repo)}/new/open`, { folder });
+    if (!r.ok) return setError(r.error || "It did not open.");
+    onSel({ terminal: r.id! });
+  }
   return (
-    <div role="region" aria-label="Confirm closing this agent" className="confirm">
-      <div className="strong">Close {name}?</div>
-      {!p && !error && <div>Checking what goes with it…</div>}
-      {p && (
-        <>
-          {p.why.length > 0 && <div className="warn-text">sb refuses: {p.why.join("; ")}</div>}
-          {p.closes && (
-            <ul>
-              {p.helpers.length > 0 && <li>Closes {plural(p.helpers.length, "helper")} under it: {p.helpers.join(", ")}.</li>}
-              {unread.map(([n, count]) => <li key={n} className="warn-text">{n} has {plural(count, "message")} it has not read.</li>)}
-              {p.spaces.length > 0 ? (
-                <>
-                  <li className="warn-text">
-                    Its worktree goes too, so it cannot be brought back afterwards.
-                    {p.branch && <> Commits that are not merged stay on the branch <span className="mono">{p.branch}</span>.</>}
-                  </li>
-                  <li>{p.codex ? "Its conversation goes too, because Codex keeps it with the worktree." : "Its conversation can still be read."}</li>
-                  {p.terminals.length > 0 && <li>Closes {plural(p.terminals.length, "idle terminal")}: {p.terminals.join(", ")}.</li>}
-                </>
-              ) : (
-                <li>You can bring it back later.</li>
-              )}
-              {p.kept.map((k) => <li key={k.name}>Its worktree stays: {k.reason}</li>)}
-            </ul>
-          )}
-          {!p.closes && p.still.length > 0 && <div className="warn-text">It cannot be closed from here.</div>}
-        </>
+    <>
+      {(open.length ? open : nodes).map(row)}
+      {closed.length > 0 && (
+        <button className="agr" aria-expanded={all} onClick={() => setAll(!all)}><span className="lk">{all ? "Hide" : "Show"} {closed.length} closed</span></button>
       )}
-      {error && <div className="err-msg">{error}</div>}
-      <div className="row">
-        <button
-          className="btn danger-solid"
-          disabled={busy || !p?.closes}
-          onClick={async () => {
-            setBusy(true);
-            setError(null);
-            const r = await post(`${url}/close`, { shown: p });
-            setBusy(false);
-            if (r.changed) setPreview(r.changed as Preview);
-            if (r.ok) onDone();
-            else setError(r.error || "close failed");
-          }}
-        >
-          {busy ? "Closing…" : p?.force ? "Close anyway" : "Close agent"}
+      {all && closed.map(row)}
+      <div className="lab">Terminals</div>
+      {terminals.map((t) => (
+        <button key={t.id} className={`agr${sel && "terminal" in sel && sel.terminal === t.id ? " on" : ""}`} title={t.folder} onClick={() => onSel({ terminal: t.id })}>
+          <Icon name="terminal" /><span className="el">{t.name}</span><span className="sp" /><span className="q el">{runs(t)}</span>
         </button>
-        <button className="btn" onClick={onDone}>Cancel</button>
-      </div>
-    </div>
+      ))}
+      <button
+        className="agr"
+        aria-expanded={folders.length > 1 ? choosing : undefined}
+        onClick={() => (folders.length > 1 ? setChoosing(!choosing) : add(folders[0]))}
+      >
+        <span className="lk">New terminal</span>
+      </button>
+      {choosing && folders.map((f) => (
+        <button key={f} className="agr" title={f} onClick={() => add(f)}><span className="gap" /><span className="el">in {f.split("/").pop()}</span></button>
+      ))}
+      {error && <p className="lab err" role="alert">{error}</p>}
+      {!task.nodes.length && !nodes.length && <p className="lab">No agent has worked on this yet.</p>}
+    </>
   );
 }
 
-function MessageBox({ url, agent, draft, toTerminal, sent }: {
-  url: string; agent: AgentFull; draft: string; toTerminal: (text: string) => void; sent: () => void;
-}) {
-  const [text, setText] = useDraft(draft);
+function CloseAgent({ url, name, onClose }: { url: string; name: string; onClose: () => void }) {
+  const [p, setPreview] = useState<Preview | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    post(`${url}/preview`).then((r) => (r.ok ? setPreview(r.result as Preview) : setError(r.error || "The check failed.")));
+  }, [url]);
+  async function close() {
+    setBusy(true);
+    setError(null);
+    const r = await post(`${url}/close`, { shown: p });
+    setBusy(false);
+    if (r.changed) setPreview(r.changed as Preview);
+    if (r.ok) onClose();
+    else setError(r.error || "It could not be closed.");
+  }
+  return (
+    <Dialog
+      title={`Close ${name}?`}
+      onClose={onClose}
+      foot={
+        <>
+          <button className="b del" disabled={busy || !p?.closes} onClick={close}>{busy ? "Closing" : p?.force ? "Close anyway" : "Close agent"}</button>
+          <button className="b" onClick={onClose}>Cancel</button>
+        </>
+      }
+    >
+      {!p && !error && <p>Checking what goes with it.</p>}
+      {p && p.why.length > 0 && <p className="bad">sb refuses: {p.why.join("; ")}</p>}
+      {p?.closes && (
+        <ul className="what">
+          {p.helpers.length > 0 && <li>{plural(p.helpers.length, "helper")} under it will close too: <span className="m">{p.helpers.join(", ")}</span></li>}
+          {Object.entries(p.unread).map(([n, count]) => <li key={n} className="bad">{n} has {plural(count, "message")} it has not read.</li>)}
+          {p.spaces.length > 0 ? (
+            <>
+              <li className="bad">Its worktree goes too, so it cannot be brought back afterwards.{p.branch && <> Commits that are not merged stay on the branch <span className="m">{p.branch}</span>.</>}</li>
+              <li>{p.codex ? "Its conversation goes too, because Codex keeps it with the worktree." : "Its conversation can still be read."}</li>
+              {p.terminals.length > 0 && <li>{plural(p.terminals.length, "idle terminal")} will close: {p.terminals.join(", ")}.</li>}
+            </>
+          ) : <li>You can bring it back later.</li>}
+          {p.kept.map((k) => <li key={k.name}>Its worktree stays: {k.reason}</li>)}
+        </ul>
+      )}
+      {p && !p.closes && p.still.length > 0 && <p className="bad">It cannot be closed from here.</p>}
+      {error && <p className="bad" role="alert">{error}</p>}
+    </Dialog>
+  );
+}
+
+const INTERRUPT = "Stops what it is doing now, like Esc in its terminal";
+
+/** Asking for changes on a pull request, written in the agent's message box. */
+export type Changes = { url: string; title: string; to: string; choices: string[]; takesBack: boolean; pick: boolean };
+
+function MessageBox({ url, repo, agent, box, toTerminal, sent, changes, endChanges, sendChanges, pickTo }: {
+  url: string; repo: string; agent: AgentFull; box: RefObject<HTMLTextAreaElement>; toTerminal: (text: string) => void; sent: () => void;
+  changes: Changes | null; endChanges: () => void; sendChanges: (text: string, to: string) => Promise<string | null>; pickTo: (name: string) => void;
+}) {
+  const own = useDraft(`sb:message-agent:${repo}:${agent.name}:${agent.created_at}`);
+  const asked = useDraft(changes ? `sb:changes:${repo}:${changes.url}` : "sb:changes:none");
+  const [text, setText] = changes ? asked : own;
+  const [busy, setBusy] = useState(false);
+  const [closing, setClosing] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const command = isCommand(text);
-  async function act(verb: "tell" | "stop") {
-    if (verb === "tell" && command) {
+  useEffect(() => {
+    if (changes) box.current?.focus();
+  }, [changes?.url]);
+  const command = !changes && isCommand(text);
+  const ready = !busy && Boolean(text.trim()) && (!changes || Boolean(changes.to));
+  async function send() {
+    if (!ready) return;
+    if (command) {
       toTerminal(text.trim());
       return setText("");
     }
     setBusy(true);
-    const r = await post(`${url}/${verb}`, verb === "tell" ? { text } : {});
+    const failed = changes ? await sendChanges(text, changes.to)
+      : await post(`${url}/tell`, { text }).then((r) => (r.ok ? null : r.error || "It was not sent."));
     setBusy(false);
-    if (!r.ok) return setMsg({ ok: false, text: r.error || "failed" });
-    if (verb === "tell") setText("");
-    setMsg(verb === "stop" ? { ok: true, text: r.stopped ? "Stopped." : "It had already finished, so nothing was pressed." } : null);
+    setMsg(failed ? { ok: false, text: failed } : null);
+    if (failed) return;
+    setText("");
+    endChanges();
     sent();
   }
+  async function interrupt() {
+    setBusy(true);
+    const r = await post(`${url}/stop`);
+    setBusy(false);
+    setMsg(r.ok ? { ok: true, text: r.stopped ? "Interrupted." : "It had already finished." } : { ok: false, text: r.error || "That did not work." });
+    sent();
+  }
+  const stuck = agent.derived === "stalled";
   return (
-    <div className="field">
-      <label className="lbl" htmlFor="agent-message">Message {agent.name}</label>
-      <textarea id="agent-message" rows={3} value={text} onChange={(e) => setText(e.target.value)} />
-      <div className="row">
-        <button className="btn primary" disabled={busy || !text.trim()} onClick={() => act("tell")}>
+    <>
+      {changes && (
+        <div className="asks">
+          <span className="el">Asking for changes on {changes.title}{changes.takesBack && ". Sending takes back your approval"}</span>
+          <span className="sp" />
+          <button className="ex" onClick={endChanges} aria-label="Do not ask for changes"><Icon name="close" /></button>
+        </div>
+      )}
+      {changes && (changes.pick || agent.name !== changes.to) && <PickAgent names={changes.choices} value={changes.to} onChange={pickTo} />}
+      <Grow
+        box={box}
+        value={text}
+        aria-label={changes ? "What should change" : `Message ${agent.name}`}
+        placeholder={changes ? "What should change" : `Message ${agent.name}`}
+        onChange={(e) => setText(e.target.value)}
+        send={send}
+      />
+      <div className="bs fixed">
+        <button className="b p" disabled={!ready} onClick={send} title={command ? "This only runs in the terminal. Press Enter there." : undefined}>
           {command ? "Type it in the terminal" : "Send"}
         </button>
-        {agent.herdr === "working" && <button className="btn" disabled={busy} onClick={() => act("stop")}>Stop</button>}
-        {command && <span className="small muted">This only runs in the terminal. Press Enter there.</span>}
-        {msg && <span className={msg.ok ? "ok-msg" : "err-msg"}>{msg.text}</span>}
+        {msg && <span className={`el small ${msg.ok ? "q" : "bad"}`} role="status" title={msg.text}>{msg.text}</span>}
+        <span className="sp" />
+        <button className="tb" onClick={() => setClosing(true)}>Close agent</button>
+        <button
+          className="b intr"
+          disabled={busy || !(agent.herdr === "working" || agent.menu || stuck)}
+          title={agent.menu ? "Stops it, and refuses the menu it is waiting at" : INTERRUPT}
+          onClick={interrupt}
+        >
+          <Icon name="stop" />Interrupt
+        </button>
+      </div>
+      {closing && <CloseAgent url={url} name={agent.name} onClose={() => { setClosing(false); sent(); }} />}
+    </>
+  );
+}
+
+const Loading = () => <div className="cv q">Loading</div>;
+
+/** One agent: its conversation or its terminal, and what you can do with it. */
+export function AgentBody({ repo, name, at, view, setView, full, asksHere, changes, endChanges, sendChanges, pickTo }: {
+  repo: string; name: string; at: number | null; view: View; setView: (view: View) => void;
+  full: boolean; asksHere: boolean;
+  changes: Changes | null; endChanges: () => void; sendChanges: (text: string, to: string) => Promise<string | null>; pickTo: (name: string) => void;
+}) {
+  const url = `/api/agent/${enc(repo)}/${enc(name)}`;
+  const { data, error, missing, load } = usePoll<Page>(`${url}${at ? `?at=${at}` : ""}`, 2000);
+  const box = useRef<HTMLTextAreaElement>(null);
+  const [typed, setTyped] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  if (missing) return <div className="cv q">There is no such agent.</div>;
+  if (!data) return <div className="cv q">{error ? `Cannot read this agent: ${error.message}` : "Loading"}</div>;
+  const a = data.agent;
+  const live = !a.closed && !a.gone;
+  const asked = data.questions[0];
+  return (
+    <>
+      {live && view === "terminal" ? (
+        <Suspense fallback={<Loading />}>
+          <Screen
+            key={`${repo} ${name}`}
+            kind="agent" repo={repo} id={a.name} agent take={full}
+            typed={typed || undefined} onTyped={() => setTyped("")}
+            onLeave={() => box.current?.focus()}
+          />
+        </Suspense>
+      ) : (
+        <Conversation key={a.created_at} repo={repo} agent={a} task={data.task?.id} terminal={live ? () => setView("terminal") : null} />
+      )}
+      <div className="cmp">
+        {asksHere && asked && (
+          <a className="asks" href={questionHref(repo, asked)}>
+            <Glyph mark="you" /><span className="el">{asked.body}</span><span className="sp" /><b>Open</b>
+          </a>
+        )}
+        {live ? (
+          <MessageBox
+            key={`${a.name}:${a.created_at}:${changes?.url ?? ""}`}
+            url={url} repo={repo} agent={a} box={box} sent={load}
+            toTerminal={(text) => { setTyped(text); setView("terminal"); }}
+            changes={changes} endChanges={endChanges} sendChanges={sendChanges} pickTo={pickTo}
+          />
+        ) : (
+          <>
+            {failed && <p className="bad small" role="alert">{failed}</p>}
+            <div className="bs fixed">
+              <span className="q wait">
+                {a.closed ? `Closed${a.closed_at ? ` ${ago(data.now, a.closed_at)}` : ""}. You can still read it.` : "Its pane is gone."}
+                {!a.can_return && ` ${a.worktree_gone ? "Its worktree is gone, so it cannot be brought back." : "It cannot be brought back."}`}
+                {!a.can_return && a.branch && (a.branch_left ? ` Its work is on the branch ${a.branch}.` : ` Its branch ${a.branch} is gone too.`)}
+              </span>
+              <span className="sp" />
+              {a.can_return && (
+                <button
+                  className="b"
+                  disabled={busy}
+                  onClick={async () => {
+                    setBusy(true);
+                    const r = await post(`${url}/restore`);
+                    setBusy(false);
+                    setFailed(r.ok ? null : `${r.error || "It did not come back."}${a.branch_left ? ` Its work is on the branch ${a.branch}.` : ""}`);
+                    load();
+                  }}
+                >
+                  {busy ? "Bringing it back" : "Bring back"}
+                </button>
+              )}
+              <button className="b intr" disabled><Icon name="stop" />Interrupt</button>
+            </div>
+          </>
+        )}
+      </div>
+    </>
+  );
+}
+
+/** A plain terminal and its buttons. */
+export function TerminalBody({ t, full, inTask, after, onClosed }: { t: Term; full: boolean; inTask?: boolean; after: () => void; onClosed: () => void }) {
+  const url = `/api/terminal/-/${enc(t.id)}`;
+  const [naming, setNaming] = useState(false);
+  const [running, setRunning] = useState<string | null>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const first = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const gone = msg?.ok ? setTimeout(() => setMsg(null), 4000) : 0;
+    return () => clearTimeout(gone);
+  }, [msg]);
+  async function close(sure: string | null) {
+    const r = await post(`${url}/close`, { running: sure });
+    setRunning(r.running ?? null);
+    if (r.ok) return onClosed();
+    if (!r.running) setMsg({ ok: false, text: r.error || "It did not close." });
+  }
+  async function copy() {
+    const r = await post(`${url}/copy`);
+    if (r.ok) await navigator.clipboard.writeText(r.text!);
+    setMsg(r.ok ? { ok: true, text: "Copied." } : { ok: false, text: r.error || "It was not copied." });
+  }
+  async function interrupt() {
+    const r = await post(`${url}/interrupt`);
+    setMsg(r.ok ? { ok: true, text: r.stopped ? "Interrupted." : "Nothing was running." } : { ok: false, text: r.error || "That did not work." });
+    after();
+  }
+  return (
+    <>
+      {inTask && t.main && <p className="q main">This is in the main checkout, so it is listed under Terminals and not in the task.</p>}
+      <Suspense fallback={<Loading />}>
+        <Screen key={t.id} kind="terminal" repo={t.repo || ""} id={t.id} agent={!!t.agent} take={full} onLeave={() => first.current?.focus()} />
+      </Suspense>
+      <div className="cmp">
+        {msg && <div className={`told small ${msg.ok ? "" : "bad"}`} role="status">{msg.text}</div>}
+        <div className="bs fixed">
+          {!t.agent && <button ref={first} className="b" onClick={copy}>Copy all</button>}
+          <button ref={t.agent ? first : undefined} className="tb" onClick={() => setNaming(true)}>Rename</button>
+          <span className="sp" />
+          <button className="tb" onClick={() => close(null)}>Close{full ? " terminal" : ""}</button>
+          <button className="b intr" disabled={!t.running && !t.agent} title="Sends Control and C" onClick={interrupt}><Icon name="stop" />Interrupt</button>
+        </div>
+      </div>
+      {naming && (
+        <Rename
+          what="terminal"
+          name={t.name}
+          save={async (name) => {
+            const r = await post(`${url}/rename`, { name });
+            after();
+            return r.ok ? null : r.error || "It was not renamed.";
+          }}
+          onClose={() => setNaming(false)}
+        />
+      )}
+      {running && (
+        <Dialog
+          title={`Close ${t.name}?`}
+          onClose={() => setRunning(null)}
+          foot={
+            <>
+              <button className="b del" onClick={() => close(running)}>Close terminal</button>
+              <button className="b" onClick={() => setRunning(null)}>Cancel</button>
+            </>
+          }
+        >
+          <p><b>{running}</b> is running in it and will stop.</p>
+        </Dialog>
+      )}
+    </>
+  );
+}
+
+export const ViewSwitch = ({ view, setView }: { view: View; setView: (view: View) => void }) => (
+  <span className="seg" role="group" aria-label="What to show">
+    {(["conversation", "terminal"] as View[]).map((v) => (
+      <button key={v} aria-pressed={view === v} onClick={() => setView(v)}>{v === "conversation" ? "Conversation" : "Terminal"}</button>
+    ))}
+  </span>
+);
+
+export function StartHerdr() {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <div className="cmp">
+      <div className="bs fixed">
+        <span className="wait">{error || "herdr is not running, so agents cannot answer."}</span>
+        <span className="sp" />
+        <button
+          className="b p"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            const r = await post("/api/herdr/-/-/start");
+            setError(r.error || null);
+            setTimeout(() => setBusy(false), 10000);
+          }}
+        >
+          {busy ? "Starting" : "Start herdr"}
+        </button>
       </div>
     </div>
   );
 }
 
-export function AgentPage({ repo, name, at, show, state }: {
-  repo: string; name: string; at: string; show: View | null; state: State;
-}) {
-  useTitle(name);
-  const url = `/api/agent/${enc(repo)}/${enc(name)}`;
-  const { data, error, missing, load } = usePoll<Page>(`${url}${at ? `?at=${enc(at)}` : ""}`, 2000);
-  const [last, setLast] = useStored<View>("sb:agent-view", "conversation");
-  const [view, setView] = useState<View>(show || last);
-  const [typed, setTyped] = useState(() => takeTyped(repo, name));
-  const [closing, setClosing] = useState(false);
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const [busy, setBusy] = useState(false);
-  const inRepo = state.repos.find((r) => r.id === repo);
-  if (missing || !inRepo) return <NotThere what="There is no such agent." />;
-  if (!data) return <main className="empty">{error ? `Cannot read this agent: ${error.message}` : "Loading…"}</main>;
-  const a = data.agent;
-  const live = !a.closed && !a.gone;
-  const seen: View = live ? view : "conversation";
-  const pick = (v: View) => {
-    setView(v);
-    setLast(v);
+type PanelProps = {
+  repo: string; task: FullTask; now: number; sel: Sel | null; onSel: (sel: Sel) => void; running: boolean;
+  body: Omit<Parameters<typeof AgentBody>[0], "repo" | "name" | "at" | "full" | "asksHere">;
+};
+
+/** The agent part of a task: beside the overview as a card, or filling the right side. */
+export function AgentPanel({ repo, task, now, sel, onSel, running, body, full, expand, phone }: PanelProps & { full: boolean; expand?: string; phone: boolean }) {
+  const terms = useTerminals();
+  const terminals = (terms.data?.terminals ?? []).filter((t) => t.repo === repo && (t.tasks.includes(task.id) || t.finished?.id === task.id));
+  const term = sel && "terminal" in sel ? terms.data?.terminals.find((t) => t.id === sel.terminal) : undefined;
+  const node = sel && "agent" in sel ? task.nodes.find((n) => n.name === sel.agent && (sel.at === null || n.created_at === sel.at)) ?? task.nodes.find((n) => n.name === sel.agent) : undefined;
+  const open = task.nodes.filter((n) => !shut(n)).length;
+  const pick = (next: Sel) => {
+    onSel(next);
+    terms.load();
   };
-  return (
-    <main className="desk">
-      <TaskNav
-        repo={inRepo}
-        task={data.task}
-        nodes={data.nodes}
-        now={data.now}
-        agent={a}
-        folder={a.closed ? null : a.folder}
-      />
-      <section className="desk-main">
-        <div className="small muted">
-          {data.task ? <a href={taskHref(repo, data.task.id)}>{taskName(data.task)}</a> : <a href="#/terminals">Terminals</a>} / {inRepo.name}
-        </div>
-        <div className="row baseline">
-          <h1 className="ptitle mono">{a.name}</h1>
-          <StageTag stage={data.task?.stage?.stage} />
-          <span className={`pill${a.menu ? " amber" : ""}`}>{doing(a, data.now)}</span>
-          <span className="push" />
-          {live && (
-            <button
-              className="link small"
-              title="Moves focus inside herdr. It cannot bring the herdr window to the front."
-              onClick={async () => {
-                const r = await post(`${url}/focus`);
-                setMsg(r.ok ? { ok: true, text: "Focused in herdr." } : { ok: false, text: r.error || "focus failed" });
-              }}
-            >
-              Focus in herdr
-            </button>
-          )}
-          {!a.closed && <button className="btn small-btn danger" onClick={() => setClosing(!closing)}>Close agent</button>}
-          {(a.closed || a.gone) && a.can_return && (
-            <button
-              className="btn small-btn primary"
-              disabled={busy}
-              onClick={async () => {
-                setBusy(true);
-                const r = await post(`${url}/restore`);
-                setBusy(false);
-                setMsg(r.ok ? { ok: true, text: "It is back." } : {
-                  ok: false, text: `${r.error || "It did not come back."}${a.branch_left ? ` Its work is on the branch ${a.branch}.` : ""}`,
-                });
-                load();
-              }}
-            >
-              {busy ? "Bringing it back…" : "Bring back"}
-            </button>
-          )}
-        </div>
-        {a.about && <div className="muted">{a.about}</div>}
-        {msg && <div className={msg.ok ? "ok-msg" : "err-msg"}>{msg.text}</div>}
-        {closing && <CloseAgent url={url} name={a.name} onDone={() => { setClosing(false); load(); }} />}
-        {live && (
-          <div className="seg" role="tablist" aria-label="What to show">
-            {(["conversation", "terminal"] as View[]).map((v) => (
-              <button key={v} role="tab" aria-selected={seen === v} className={seen === v ? "on" : ""} onClick={() => pick(v)}>
-                {v === "conversation" ? "Conversation" : "Terminal"}
-              </button>
-            ))}
-          </div>
-        )}
-        {seen === "terminal" ? (
-          <Suspense fallback={<div className="muted">Loading the terminal…</div>}>
-            <Screen kind="agent" repo={repo} id={a.name} agent typed={typed || undefined} onTyped={() => setTyped("")} />
-          </Suspense>
-        ) : (
-          <>
-            <Conversation key={a.created_at} repo={repo} agent={a} terminal={live ? () => pick("terminal") : null} />
-            {data.questions.map((q) => (
-              <QuestionCard key={q.id} q={q} repo={repo} now={data.now} page={`agent?repo=${enc(repo)}&name=${enc(name)}&at=${a.created_at}`} />
-            ))}
-            {live && (
-              <MessageBox
-                url={url}
-                agent={a}
-                draft={`sb:message-agent:${repo}:${a.name}:${a.created_at}`}
-                toTerminal={(text) => { setTyped(text); setView("terminal"); }}
-                sent={load}
-              />
-            )}
-          </>
-        )}
-        {!live && !a.can_return && (
-          <div className="small muted">
-            {a.worktree_gone ? "Its worktree is gone, so it cannot be brought back." : "It cannot be brought back."}
-            {a.branch && (a.branch_left
-              ? <> Its work is on the branch <span className="mono">{a.branch}</span>.</>
-              : <> Its branch <span className="mono">{a.branch}</span> is gone too.</>)}
-          </div>
-        )}
-        {!live && a.can_return && <div className="small muted">Bring it back to send a message.</div>}
-      </section>
-    </main>
+  const list = (close?: () => void) => (
+    <Picker repo={repo} task={task} nodes={task.nodes} now={now} sel={sel} terminals={terminals} onSel={(next) => { pick(next); close?.(); }} />
   );
+  const isTerm = Boolean(sel && "terminal" in sel);
+  const content = !running ? (
+    <>
+      {sel && "agent" in sel ? <ClosedTalk repo={repo} sel={sel} /> : <div className="cv q">Terminals stopped with herdr.</div>}
+      <StartHerdr />
+    </>
+  ) : isTerm ? (
+    term ? <TerminalBody t={term} full={full} inTask after={terms.load} onClosed={() => task.nodes[0] && pick({ agent: (task.nodes.find((n) => !shut(n)) ?? task.nodes[0]).name, at: null })} />
+      : <div className="cv q">{terms.data ? "That terminal is closed." : terms.error ? terms.error.message : "Loading"}</div>
+  ) : sel && "agent" in sel ? (
+    <AgentBody key={`${sel.agent} ${sel.at}`} {...body} repo={repo} name={sel.agent} at={sel.at} full={full} asksHere={full} />
+  ) : <div className="cv q">No agent has worked on this yet.</div>;
+
+  if (full && !phone) {
+    return (
+      <section className="card opened agf" aria-label="Agent">
+        <div className="li scr"><div className="head">{isTerm ? <b className="el">{term?.name}</b> : <ViewSwitch view={body.view} setView={body.setView} />}</div>{list()}</div>
+        <div className="talking">{content}</div>
+      </section>
+    );
+  }
+  return (
+    <section className="card" aria-label="Agent">
+      <div className="ch">
+        {isTerm ? <b className="el">{term?.name}</b> : <ViewSwitch view={body.view} setView={body.setView} />}
+        <span className="sp" />
+        {expand && <a className="ex" href={expand} aria-label="Expand the agent" title="Expand the agent"><Icon name="expand" /></a>}
+      </div>
+      <Popup
+        className="pick"
+        at="agp"
+        label={
+          <>
+            {isTerm ? <Icon name="terminal" /> : node ? <Glyph mark={nodeMark(node)} /> : null}
+            <span className={`el${isTerm ? "" : " m"}`}>{isTerm ? term?.name : node?.name ?? "No agent"}</span>
+            <span className="sp" />
+            <span className="q">{open ? plural(open, "agent") : "Closed"}{terminals.length > 0 && `, ${plural(terminals.length, "terminal")}`}</span>
+            <Icon name="down" />
+          </>
+        }
+      >
+        {list}
+      </Popup>
+      {content}
+      {!phone && <Edge of="agent" side="left" label="Width of the agent" />}
+    </section>
+  );
+}
+
+/** The saved conversation while herdr is down, when nothing can be sent. */
+export function ClosedTalk({ repo, sel }: { repo: string; sel: { agent: string; at: number | null } }) {
+  const { data } = usePoll<Page>(`/api/agent/${enc(repo)}/${enc(sel.agent)}${sel.at ? `?at=${sel.at}` : ""}`, 5000);
+  return data ? <Conversation key={data.agent.created_at} repo={repo} agent={data.agent} task={data.task?.id} terminal={null} /> : <Loading />;
 }

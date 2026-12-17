@@ -507,6 +507,29 @@ class Herdr:
              "--rows", str(rows), *(["--takeover"] if takeover else [])],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
 
+    def watch_terminal(self, target: str, *, cols: int, rows: int) -> "subprocess.Popen[bytes]":
+        """Follow a terminal's screen until the process ends. It never sizes or holds the pane."""
+        return subprocess.Popen(
+            [self.binary, "terminal", "session", "observe", target, "--cols", str(cols),
+             "--rows", str(rows)],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+
+    def pane_size(self, pane_id: str) -> Optional[tuple[int, int]]:
+        """The pane's columns and rows, read from its shell's terminal, or None."""
+        pid = self.pane_process(pane_id).get("shell_pid")
+        try:
+            name = subprocess.run(["ps", "-o", "tty=", "-p", str(pid)], capture_output=True,
+                                  text=True, timeout=SUBPROCESS_TIMEOUT).stdout.strip()
+            tty = os.open(f"/dev/{name}", os.O_RDONLY | os.O_NOCTTY)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        try:
+            return tuple(os.get_terminal_size(tty))
+        except OSError:
+            return None
+        finally:
+            os.close(tty)
+
     def create_tab(self, *, cwd: Optional[str] = None, workspace: Optional[str] = None,
                    focus: bool = False, env: Optional[Mapping[str, str]] = None) -> str:
         """A tab per agent, in a named workspace.

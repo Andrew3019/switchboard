@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { HttpError, RepoState, getJSON } from "./api";
+import { Look, Mode, ORIGINAL, TERMINAL, derive } from "./colours";
 
 export function useTitle(title: string) {
   useEffect(() => {
@@ -7,24 +8,23 @@ export function useTitle(title: string) {
   }, [title]);
 }
 
-/** Read `url` now, every `ms`, and when the tab is shown again. The last answer stays after a failure. */
-export function usePoll<T>(url: string, ms: number) {
-  const [data, setData] = useState<T | null>(null);
-  const [error, setError] = useState<HttpError | Error | null>(null);
+/** Read `url` now, every `ms`, and when the tab is shown again. The last answer for `id` stays after a failure. */
+export function usePoll<T>(url: string | null, ms: number, id = url) {
+  const [got, setGot] = useState<{ id: string | null; data: T } | null>(null);
+  const [bad, setBad] = useState<{ id: string | null; error: HttpError | Error } | null>(null);
   const current = useRef(url);
   current.current = url;
-  const load = useCallback(
-    () =>
-      getJSON<T>(url).then(
-        (d) => {
-          if (current.current !== url) return;
-          setData(d);
-          setError(null);
-        },
-        (e) => current.current === url && setError(e),
-      ),
-    [url],
-  );
+  const load = useCallback(async () => {
+    if (!url) return;
+    try {
+      const data = await getJSON<T>(url);
+      if (current.current !== url) return;
+      setGot({ id, data });
+      setBad(null);
+    } catch (e) {
+      if (current.current === url) setBad({ id, error: e as Error });
+    }
+  }, [url, id]);
   useEffect(() => {
     const shown = () => document.visibilityState === "visible" && load();
     load();
@@ -35,7 +35,8 @@ export function usePoll<T>(url: string, ms: number) {
       document.removeEventListener("visibilitychange", shown);
     };
   }, [load, ms]);
-  return { data, error, missing: error instanceof HttpError && error.status === 404, load };
+  const error = bad?.id === id ? bad.error : null;
+  return { data: url && got?.id === id ? got.data : null, error, missing: error instanceof HttpError && error.status === 404, load };
 }
 
 const ANSWER = "sb:answer:";
@@ -68,18 +69,6 @@ export function useStored<T>(key: string, first: T): [T, (next: T | ((was: T) =>
 /** Does this only work when it is typed in the agent's terminal? */
 export const isCommand = (text: string) => /^\s*(\/[a-z][\w:-]*(\s|$)|!)/.test(text);
 
-const typedKey = (repo: string, name: string) => `sb:typed:${repo}:${name}`;
-
-/** Leave text for the agent's page to type into its terminal. */
-export const leaveTyped = (repo: string, name: string, text: string) =>
-  sessionStorage.setItem(typedKey(repo, name), text);
-
-export function takeTyped(repo: string, name: string): string {
-  const text = sessionStorage.getItem(typedKey(repo, name)) || "";
-  sessionStorage.removeItem(typedKey(repo, name));
-  return text;
-}
-
 /** Forget the half-written answers to questions that have closed. */
 export function dropClosedAnswers(repos: RepoState[]) {
   for (const r of repos.filter((r) => !r.error)) {
@@ -88,4 +77,59 @@ export function dropClosedAnswers(repos: RepoState[]) {
       if (key.startsWith(`${ANSWER}${r.id}:`) && !open.has(key.split("/")[0])) localStorage.removeItem(key);
     }
   }
+}
+
+/** Close something small that lies over the page on Esc, or on a press outside it. */
+export function useDismiss(box: RefObject<HTMLElement>, close: () => void) {
+  const latest = useRef(close);
+  latest.current = close;
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      latest.current();
+    };
+    const press = (e: PointerEvent) => !box.current?.contains(e.target as Node) && latest.current();
+    document.addEventListener("keydown", key, true);
+    document.addEventListener("pointerdown", press, true);
+    return () => {
+      document.removeEventListener("keydown", key, true);
+      document.removeEventListener("pointerdown", press, true);
+    };
+  }, [box]);
+}
+
+/** What Esc does on the page itself: not in a terminal being typed in, nor with a window open. */
+export function useEscape(back: () => void) {
+  const latest = useRef(back);
+  latest.current = back;
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || document.querySelector("dialog[open]")) return;
+      if (!(e.target as HTMLElement).closest?.(".screen.held")) latest.current();
+    };
+    document.addEventListener("keydown", key);
+    return () => document.removeEventListener("keydown", key);
+  }, []);
+}
+
+const DARK = window.matchMedia("(prefers-color-scheme: dark)");
+
+/** The theme and the picked colours, kept in this browser and painted on the page. */
+export function useLook() {
+  const [look, setLook] = useStored<Look>("sb:look", { theme: "auto", picks: ORIGINAL });
+  const [dark, setDark] = useState(DARK.matches);
+  useEffect(() => {
+    const change = () => setDark(DARK.matches);
+    DARK.addEventListener("change", change);
+    return () => DARK.removeEventListener("change", change);
+  }, []);
+  const mode: Mode = look.theme === "auto" ? (dark ? "dark" : "light") : look.theme;
+  useLayoutEffect(() => {
+    const { style } = document.documentElement;
+    const shades = { ...derive(look.picks[mode], mode).shades, ...TERMINAL[mode] };
+    for (const [name, colour] of Object.entries(shades)) style.setProperty(`--${name}`, colour);
+    style.colorScheme = mode;
+  }, [look, mode]);
+  return { look, setLook, mode };
 }

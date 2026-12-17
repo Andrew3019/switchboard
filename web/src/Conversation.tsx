@@ -24,37 +24,28 @@ function stepLine(tool: string, input: Record<string, string>): string {
 function Fold({ line, failed, children }: { line: string; failed?: boolean; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
-    <details className="step" onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary>
-        <span className="wrap">{line}</span>
-        {failed && <span className="badge warn">Failed</span>}
-      </summary>
+    <details className="tool" onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary><span className="wrap">{line}</span>{failed && <span className="bad">failed</span>}</summary>
       {open && children}
     </details>
   );
 }
 
 const Line = memo(function Line({
-  x, result, repo, me, terminal,
+  x, result, repo, me, terminal, task,
 }: {
   x: Talk;
   result?: Talk;
   repo: string;
+  task?: string;
   me: string;
   terminal: (() => void) | null;
 }) {
   const html = useMemo(() => (x.kind === "agent" ? render(x.text || "").body.innerHTML : ""), [x]);
-  if (x.kind === "agent") return <div className="md from-github said-by-agent" dangerouslySetInnerHTML={{ __html: html }} />;
+  if (x.kind === "agent") return <div className="md" dangerouslySetInnerHTML={{ __html: html }} />;
   if (x.kind === "user") {
-    const yours = x.from === "human" || x.from === null;
-    return (
-      <div className={`said-to-agent${yours ? " yours" : ""}`}>
-        <span className="small muted">
-          {yours ? (x.from ? "You" : "You, in the terminal") : <a href={agentHref(repo, x.from!, x.at)} className="mono">{x.from}</a>}
-        </span>
-        <div className="said">{x.text}</div>
-      </div>
-    );
+    const from = x.from === null ? "You, in the terminal" : x.from === "human" ? null : <a href={agentHref(repo, x.from!, x.at, undefined, task)} className="m lnk">{x.from}</a>;
+    return <div className={`me${x.from === "human" || x.from === null ? "" : " not-you"}`}>{from && <span className="q who">{from}</span>}{x.text}</div>;
   }
   if (x.kind === "step") {
     const input = x.input || {};
@@ -62,33 +53,34 @@ const Line = memo(function Line({
     return (
       <Fold line={stepLine(x.tool!, input)} failed={result?.failed}>
         {Object.entries(input).map(([k, v]) => (
-          <div key={k} className="field">
-            {!only && <span className="lbl">{k.replace(/_/g, " ")}</span>}
-            <pre className="transcript">{v}</pre>
+          <div key={k}>
+            {!only && <span className="q">{k.replace(/_/g, " ")}</span>}
+            <pre>{v}</pre>
           </div>
         ))}
-        <span className="lbl">What came out</span>
-        <pre className="transcript">{result ? result.text || "(nothing)" : "It has not finished."}</pre>
+        <span className="q">What came out</span>
+        <pre>{result ? result.text || "(nothing)" : "It has not finished."}</pre>
       </Fold>
     );
   }
   if (x.kind === "note") {
-    return x.text ? <Fold line={x.title!}><pre className="transcript">{x.text}</pre></Fold> : <div className="small muted">{x.title}</div>;
+    return x.text ? <Fold line={x.title!}><pre>{x.text}</pre></Fold> : <div className="q">{x.title}</div>;
   }
   return (
-    <div className="small muted">
+    <div className="q">
       {me} saved something this page cannot draw: {x.title}.{" "}
-      {terminal && <button className="link" onClick={terminal}>See the terminal</button>}
+      {terminal && <button className="lk" onClick={terminal}>See the terminal</button>}
     </div>
   );
 });
 
 /** What the agent has saved, newest at the bottom, and what you sent that it has not read. */
 export function Conversation({
-  repo, agent, terminal,
+  repo, agent, terminal, task,
 }: {
   repo: string;
   agent: AgentFull;
+  task?: string;
   terminal: (() => void) | null;
 }) {
   const base = `/api/agent/${enc(repo)}/${enc(agent.name)}/conversation?at=${agent.created_at}`;
@@ -162,31 +154,31 @@ export function Conversation({
     setLoading(false);
   }
 
-  if (!page) return <div className="talk muted">{error ? `Cannot read the conversation: ${error}` : "Loading…"}</div>;
+  if (!page) return <div className="cv scr q">{error ? `Cannot read the conversation: ${error}` : "Loading"}</div>;
   return (
     <div
       ref={box}
-      className="talk"
+      className="cv scr"
+      tabIndex={0}
+      aria-label={`Conversation with ${agent.name}`}
       onScroll={(e) => {
         const el = e.currentTarget;
         follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM;
       }}
     >
-      {error && <div className="err-msg">Cannot read what is new: {error}</div>}
-      {!page.file && <div className="muted">There is no saved conversation for this agent{agent.closed ? "" : " yet"}.</div>}
-      {page.start ? <button className="btn small-btn" disabled={loading} onClick={earlier}>Show earlier</button> : null}
+      {error && <div className="bad">Cannot read what is new: {error}</div>}
+      {!page.file && <div className="q">There is no saved conversation for this agent{agent.closed ? "" : " yet"}.</div>}
+      {page.start ? <button className="lk earlier" disabled={loading} onClick={earlier}>Show earlier</button> : null}
       {entries.filter((x) => x.kind !== "result").map((x) => (
-        <Line key={x.id} x={x} result={results.get(x.step)} repo={repo} me={agent.name} terminal={open} />
+        <Line key={x.id} x={x} result={results.get(x.step)} repo={repo} me={agent.name} terminal={open} task={task} />
       ))}
       {waiting.map((m) => (
-        <div key={m.id} className="said-to-agent yours">
-          <span className="small muted">
-            You · {agent.menu ? <>Waiting. Answer the menu first. {open && <button className="link" onClick={open}>Open the terminal</button>}</> : "not read yet"}
-          </span>
-          <div className="said">{m.text}</div>
+        <div key={m.id} className="me">
+          {m.text}
+          <span className="q who">{agent.menu ? <>Waiting. Answer the menu first. {open && <button className="lk" onClick={open}>Open the terminal</button>}</> : "Not read yet"}</span>
         </div>
       ))}
-      {agent.herdr === "working" && <div className="small muted">Working…</div>}
+      {agent.herdr === "working" && <div className="q">Working</div>}
     </div>
   );
 }

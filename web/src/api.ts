@@ -255,6 +255,7 @@ export type Stuck = {
   idle: number | null;
   unread: number;
   last_activity: number | null;
+  task: { id: string; title: string | null } | null;
 };
 
 export type RepoState = {
@@ -271,7 +272,7 @@ export type RepoState = {
   requests: Request[];
   between: Question[];
   stuck: Stuck[];
-  menus: { name: string; created_at: number; task: { id: string; title: string | null } | null }[];
+  menus: { name: string; created_at: number; last_activity: number | null; task: { id: string; title: string | null } | null }[];
   dispatchers: Node[];
 };
 
@@ -321,9 +322,11 @@ export const enc = encodeURIComponent;
 
 export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-export const taskHref = (repo: string, id: string) => `#/task?repo=${enc(repo)}&id=${enc(id)}`;
+export const taskHref = (repo: string, id: string, tab?: string, question?: number) =>
+  `#/task?repo=${enc(repo)}&id=${enc(id)}${tab ? `&tab=${tab}` : ""}${question ? `&q=${question}` : ""}`;
 
-export const pullHref = (repo: string, url: string) => `#/pr?repo=${enc(repo)}&url=${enc(url)}`;
+export const pullHref = (repo: string, url: string, tab?: string) =>
+  `#/pr?repo=${enc(repo)}&url=${enc(url)}${tab ? `&tab=${tab}` : ""}`;
 
 export function taskName(t: { id: string; title: string | null }): string {
   return t.title || `Untitled task ${t.id}`;
@@ -331,17 +334,15 @@ export function taskName(t: { id: string; title: string | null }): string {
 
 export function ago(now: number, then: number | null | undefined): string {
   if (!then) return "never";
-  return `${span(now - then)} ago`;
+  return now - then < 60 ? "just now" : `${span(now - then)} ago`;
 }
 
 export function span(sec: number): string {
-  const s = Math.max(0, Math.floor(sec));
-  if (s < 60) return `${s}s`;
-  const m = Math.floor(s / 60);
+  const m = Math.floor(Math.max(0, sec) / 60);
+  if (!m) return "now";
   if (m < 60) return `${m} min`;
   const h = Math.floor(m / 60);
-  if (h < 48) return m % 60 ? `${h} h ${m % 60} min` : `${h} h`;
-  return `${Math.floor(h / 24)} days`;
+  return h < 48 ? `${h} h` : `${Math.floor(h / 24)} days`;
 }
 
 export function safeUrl(target: string): string | null {

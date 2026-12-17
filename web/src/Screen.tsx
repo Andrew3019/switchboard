@@ -8,18 +8,31 @@ const MIN_COLS = 80;
 const WHEEL_PIXELS = 24;
 const REFUSED_FOR_MS = 3000;
 
+const BELOW_CURSOR = 6;
+const LEAVES = "Control `";
+
 type How = "connecting" | "open" | "elsewhere" | "down" | "gone";
 
-/** One herdr terminal, held only while this tab is showing. `typed` is put in once it is open. */
+const colours = () => {
+  const of = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(`--${name}`).trim();
+  return { background: of("tbg"), foreground: of("tink"), cursor: of("tink"), selectionBackground: of("tsel") };
+};
+
+/**
+ * One herdr terminal. It only shows the screen until it is clicked or `take` is set, and is held only
+ * while this tab is showing. `typed` is put in once it is open.
+ */
 export default function Screen({
-  kind, repo, id, agent, typed, onTyped,
+  kind, repo, id, agent, take, typed, onTyped, onLeave,
 }: {
   kind: "agent" | "terminal";
   repo: string;
   id: string;
   agent: boolean;
+  take: boolean;
   typed?: string;
   onTyped?: () => void;
+  onLeave: () => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const use = useRef<() => void>(() => {});
@@ -29,6 +42,14 @@ export default function Screen({
   toType.current = typed;
   const wasTyped = useRef(onTyped);
   wasTyped.current = onTyped;
+  const typeIn = useRef<() => void>(() => {});
+  const leave = useRef(onLeave);
+  leave.current = onLeave;
+  const [held, setHeld] = useState(take || Boolean(typed));
+  useEffect(() => {
+    if (take || typed) setHeld(true);
+    if (typed) typeIn.current();
+  }, [take, typed]);
   const [how, setHow] = useState<How>("connecting");
   const [why, setWhy] = useState("");
   const [dropped, setDropped] = useState(false);
@@ -36,10 +57,12 @@ export default function Screen({
   useEffect(() => {
     const el = box.current!;
     const term = new Terminal({
-      fontFamily: 'Menlo, "IBM Plex Mono", monospace',
+      fontFamily: 'Menlo, "Geist Mono", monospace',
       fontSize: 13,
       scrollback: 0,
-      theme: { background: "#17201c", foreground: "#dfe6e1" },
+      disableStdin: !held,
+      cursorInactiveStyle: held ? "outline" : "none",
+      theme: colours(),
       linkHandler: {
         activate: (_, target) => {
           const href = safeUrl(target);
@@ -51,8 +74,10 @@ export default function Screen({
     term.loadAddon(fit);
     term.open(el);
     const screen = el.querySelector<HTMLElement>(".xterm-screen")!;
-    el.style.minWidth = `${Math.ceil((screen.clientWidth / term.cols) * MIN_COLS) + 24}px`;
-    fit.fit();
+    if (held) {
+      el.style.minWidth = `${Math.ceil((screen.clientWidth / term.cols) * MIN_COLS) + 24}px`;
+      fit.fit();
+    }
 
     let ws: WebSocket | null = null;
     let open = false;
@@ -60,19 +85,35 @@ export default function Screen({
     let left = 0;
     let wheel = 0;
 
+    let put = 0;
+    const follow = () => {
+      const view = el.parentElement;
+      if (!view || view.scrollTop !== put) return;
+      view.scrollTop = ((term.buffer.active.cursorY + BELOW_CURSOR) * screen.clientHeight) / term.rows - view.clientHeight;
+      put = view.scrollTop;
+    };
+
     const send = (message: object) => {
       if (!open) return setDropped(true);
       ws!.send(JSON.stringify(message));
       setDropped(false);
     };
 
+    typeIn.current = () => {
+      const text = toType.current;
+      if (!open || !held || !text) return;
+      send(text.includes("\n") ? { type: "paste", text } : { type: "input", text });
+      wasTyped.current?.();
+      term.focus();
+    };
+
     const resize = ({ cols, rows }: { cols: number; rows: number }) =>
       ws!.send(JSON.stringify({ type: "resize", cols, rows }));
 
-    function connect(take: boolean) {
+    function connect(over: boolean) {
       clearTimeout(retry);
       const { cols, rows } = term;
-      const at = `cols=${cols}&rows=${rows}${take ? "&take=1" : ""}`;
+      const at = held ? `cols=${cols}&rows=${rows}${over ? "&take=1" : ""}` : "watch=1";
       const mine = new WebSocket(`ws://${window.location.host}/api/screen/${kind}/${enc(repo || "-")}/${enc(id)}?${at}`);
       ws = mine;
       mine.binaryType = "arraybuffer";
@@ -82,6 +123,7 @@ export default function Screen({
         if (ws !== mine) return;
         if (typeof e.data === "string") {
           const said = JSON.parse(e.data);
+          if (said.type === "size") return term.resize(said.cols, said.rows);
           reason = said.reason;
           gone = !!said.gone;
           return;
@@ -89,24 +131,22 @@ export default function Screen({
         if (!open) {
           open = true;
           term.reset();
-          if (!isAgent.current) term.write("\x1b[?1h");
           setHow("open");
+          if (!held) return term.write(new Uint8Array(e.data), follow);
+          if (!isAgent.current) term.write("\x1b[?1h");
           if (term.cols !== cols || term.rows !== rows) resize(term);
-          if (toType.current) {
-            const text = toType.current;
-            send(text.includes("\n") ? { type: "paste", text } : { type: "input", text });
-            wasTyped.current?.();
-          }
+          typeIn.current();
           term.focus();
         }
-        term.write(new Uint8Array(e.data));
+        term.write(new Uint8Array(e.data), held ? undefined : follow);
       };
       mine.onclose = () => {
         if (ws !== mine) return;
-        const held = /already has an attached client/.test(reason);
+        const busy = /already has an attached client/.test(reason);
         if (open) left = Date.now();
         open = false;
-        if (/taken over/.test(reason) || (held && Date.now() - left > REFUSED_FOR_MS)) return setHow("elsewhere");
+        if (reason === "resized") return connect(false);
+        if (/taken over/.test(reason) || (busy && Date.now() - left > REFUSED_FOR_MS)) return setHow("elsewhere");
         setWhy(reason);
         setHow(gone ? "gone" : "down");
         retry = window.setTimeout(() => connect(false), gone ? 3000 : 700);
@@ -141,10 +181,28 @@ export default function Screen({
       if (term.hasSelection()) navigator.clipboard.writeText(term.getSelection());
     };
 
+    const painted = new MutationObserver(() => (term.options.theme = colours()));
+    painted.observe(document.documentElement, { attributes: true, attributeFilter: ["style"] });
+    if (!held) {
+      term.textarea!.tabIndex = -1;
+      document.addEventListener("visibilitychange", shown);
+      if (document.visibilityState === "visible") connect(false);
+      return () => {
+        painted.disconnect();
+        document.removeEventListener("visibilitychange", shown);
+        release();
+        term.dispose();
+      };
+    }
     term.onData((text) => send({ type: "input", text }));
     term.onBinary((text) => send({ type: "input", text }));
     term.onResize((size) => open && resize(size));
     term.attachCustomKeyEventHandler((e) => {
+      if (e.ctrlKey && e.code === "Backquote") {
+        e.preventDefault();
+        if (e.type === "keydown") leave.current();
+        return false;
+      }
       if (!isAgent.current || e.key !== "Enter" || !e.shiftKey) return true;
       e.preventDefault();
       if (e.type === "keydown") send({ type: "input", text: "\x1b\r" });
@@ -173,19 +231,20 @@ export default function Screen({
     sized.observe(el.parentElement!);
     if (document.visibilityState === "visible") connect(true);
     return () => {
+      painted.disconnect();
       sized.disconnect();
       document.removeEventListener("visibilitychange", shown);
       release();
       term.dispose();
     };
-  }, [kind, repo, id]);
+  }, [kind, repo, id, held]);
 
   return (
-    <div className="screen">
+    <div className={`screen${held ? " held" : ""}`}>
       {how === "elsewhere" && (
         <div className="screen-say">
           <span>Open in another tab.</span>
-          <button className="btn small-btn" onClick={() => use.current()}>Use it here</button>
+          <button className="b" onClick={() => use.current()}>Use it here</button>
         </div>
       )}
       {(how === "down" || how === "gone" || dropped) && (
@@ -194,8 +253,22 @@ export default function Screen({
           {dropped && " What you typed while it was down was not sent."}
         </div>
       )}
-      <div className="screen-scroll">
+      <div
+        className="screen-scroll"
+        role={held ? undefined : "button"}
+        tabIndex={held ? undefined : 0}
+        aria-label={held ? undefined : "Terminal, only shown. Press Enter to type in it"}
+        onClick={() => setHeld(true)}
+        onKeyDown={(e) => {
+          if (held || e.key !== "Enter") return;
+          e.preventDefault();
+          setHeld(true);
+        }}
+      >
         <div ref={box} className={`screen-box${how === "open" ? "" : " off"}`} />
+      </div>
+      <div className="tleave">
+        {held ? <><kbd>{LEAVES}</kbd> leaves the terminal</> : "Only shown. Click it, or press Enter on it, to type"}
       </div>
     </div>
   );

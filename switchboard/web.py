@@ -29,8 +29,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Optional
 
-from . import (agentpage, codex, collector, config, newtask, pulls, stages, store, tasks, terminals,
-               usage, validate, websocket)
+from . import (agentpage, codex, collector, config, limits, newtask, pulls, stages, store, tasks,
+               terminals, usage, validate, websocket)
 from .herdr import EVERY_LINE, PANE_ENV, Herdr, HerdrError
 
 HOST = "127.0.0.1"
@@ -76,6 +76,14 @@ def child_env(*, poll: bool = False) -> dict:
         env.pop(k, None)
     if poll:
         env["SB_BOARD_POLL"] = "1"
+    return env
+
+
+def _own_env() -> dict:
+    """`child_env`, with the person's own Codex login and never an agent's private one."""
+    env = child_env()
+    if f"/{_STORE_DIRNAME}/" in env.get("CODEX_HOME", ""):
+        del env["CODEX_HOME"]
     return env
 
 
@@ -205,6 +213,7 @@ class Cache:
         self.lock = threading.Lock()
         self.terminal_lock = threading.Lock()
         self.terminals: tuple[float, list[dict]] = (0.0, [])
+        self.limits = limits.Limits(_own_env)
 
     def tick(self) -> None:
         self._boot()
@@ -455,6 +464,11 @@ def _read_repo(repo: Repo, cache: Cache, pull: Optional[str] = None) -> dict:
                       "mains": sorted((m["name"] for m in tasks.open_mains(t["agents"])),
                                       key=active.get, reverse=True)})
 
+    titles = {t["id"]: t["title"] for t in found}
+
+    def task_of(a: dict) -> Optional[dict]:
+        return a["task_id"] and {"id": a["task_id"], "title": titles.get(a["task_id"])}
+
     stuck = []
     for name, a in agents.items():
         s = a["status"]
@@ -464,12 +478,11 @@ def _read_repo(repo: Repo, cache: Cache, pull: Optional[str] = None) -> dict:
             stuck.append({"name": name, "gone": bool(s.get("gone")),
                           "idle": s.get("idle"), "unread": s.get("unread", 0),
                           "last_activity": s.get("last_activity"),
-                          "created_at": a["created_at"]})
+                          "created_at": a["created_at"], "task": task_of(a)})
     tops = [node(n, 0) for n, a in agents.items()
             if a["task_id"] is None and not tasks.pane_closed(a)]
-    titles = {t["id"]: t["title"] for t in found}
-    menus = [{"name": n, "created_at": a["created_at"], "task": a["task_id"] and {
-        "id": a["task_id"], "title": titles.get(a["task_id"])}}
+    menus = [{"name": n, "created_at": a["created_at"], "task": task_of(a),
+              "last_activity": a["status"].get("last_activity")}
              for n, a in agents.items() if (a["status"] or {}).get("at_prompt")]
 
     return {
@@ -509,6 +522,24 @@ def state(cache: Cache) -> dict:
                           "stuck": [], "menus": [], "dispatchers": []})
     _join_sent(repos, cache.discovery.repos)
     return {"now": int(time.time()), "repos": repos, "herdr": cache.restart()}
+
+
+def find_page(cache: Cache) -> dict:
+    """What Find can open and `state` does not carry: every agent of a task, and its files."""
+    repos = []
+    for repo in cache.discovery.repos.values():
+        try:
+            found = _read_repo(repo, cache)["tasks"]
+        except (sqlite3.Error, OSError):
+            continue
+        repos.append({
+            "id": repo.id,
+            "agents": [{**{k: n[k] for k in ("name", "created_at", "closed", "role")},
+                        "task": {"id": t["id"], "title": t["title"]}}
+                       for t in found for n in t["nodes"]],
+            "files": [{**f, "task": {"id": t["id"], "title": t["title"]}}
+                      for t in found for f in t["files"]]})
+    return {"repos": repos}
 
 
 def _join_sent(repos: list[dict], known: dict[str, Repo]) -> None:
@@ -897,10 +928,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, {"terminals": self.server.cache.list_terminals()})
             except HerdrError as e:
                 return self._json(503, {"error": e.message})
+        if url.path == "/api/limits":
+            return self._json(200, self.server.cache.limits.get("fresh" in q))
+        if url.path == "/api/find":
+            return self._json(200, find_page(self.server.cache))
         if url.path == "/api/repos":
             return self._json(200, {"near": near_repos(self.server.cache)})
         if len(parts) == 5 and parts[:2] == ["api", "screen"]:
-            return self._screen(parts[2], parts[3], parts[4], number, "take" in q)
+            return self._screen(parts[2], parts[3], parts[4], number, "take" in q, "watch" in q)
         if len(parts) == 4 and parts[:2] == ["api", "task"]:
             repo, n = self._repo(parts[2]), q.get("entries", [""])[0]
             if repo:
@@ -930,8 +965,8 @@ class Handler(BaseHTTPRequestHandler):
         a = _life(repo, key, None) if repo else None
         return terminals.agent_pane(h, a) if a and not a["deleted"] else None
 
-    def _screen(self, kind: str, rid: str, key: str, number, take: bool):
-        """Turn this request into a WebSocket that carries one terminal."""
+    def _screen(self, kind: str, rid: str, key: str, number, take: bool, watch: bool):
+        """Turn this request into a WebSocket that carries one terminal, or only shows it."""
         if self.headers.get("Origin") is None:
             return self._send(403, b"Origin required", "text/plain")
         asked = self.headers.get("Sec-WebSocket-Key")
@@ -949,6 +984,10 @@ class Handler(BaseHTTPRequestHandler):
             return ws.say({"type": "closed", "reason": e.message, "gone": True})
         if pane is None:
             return ws.say({"type": "closed", "reason": "It is not open in herdr.", "gone": True})
+        if watch:
+            cols, rows = size = h.pane_size(pane) or (MIN_COLS, 24)
+            return websocket.watch(ws, h.watch_terminal(pane, cols=cols, rows=rows), size,
+                                   lambda: h.pane_size(pane))
         websocket.carry(ws, h.control_terminal(
             pane, cols=min(max(number("cols") or MIN_COLS, MIN_COLS), MAX_COLS),
             rows=min(max(number("rows") or 24, 2), MAX_ROWS), takeover=take),
@@ -964,6 +1003,10 @@ class Handler(BaseHTTPRequestHandler):
             if verb == "copy":
                 return {"ok": True, "text": h.read_pane(t["pane"], lines=EVERY_LINE,
                                                         source="recent-unwrapped")}
+            if verb == "interrupt":
+                if t["running"] or t["agent"]:
+                    h.pane_keys(t["pane"], "ctrl+c")
+                return {"ok": True, "stopped": bool(t["running"] or t["agent"])}
             if verb == "rename" and isinstance(body.get("name"), str) and body["name"].strip():
                 h.rename_pane(t["pane"], validate.line(body["name"], "the name", max_len=80))
             elif verb == "close":
@@ -1013,7 +1056,9 @@ class Handler(BaseHTTPRequestHandler):
             if pane is None:
                 return {"ok": False, "error": f"{name} has no open terminal."}
             if verb == "stop":
-                return {"ok": True, "stopped": agentpage.stop(cache.herdr, pane)}
+                now = (cache.status.get(repo.id) or {}).get(name) or {}
+                return {"ok": True, "stopped": agentpage.stop(
+                    cache.herdr, pane, stuck=now.get("derived_state") == "stalled")}
             cache.herdr.focus(pane)
         except HerdrError as e:
             return {"ok": False, "error": e.message}
@@ -1028,8 +1073,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(500, b"web_dist is missing: build web/ first", "text/plain")
         ctype = mimetypes.guess_type(f.name)[0] or "application/octet-stream"
         self._send(200, f.read_bytes(), ctype, {
-            "Content-Security-Policy": "default-src 'self'; style-src 'self' 'unsafe-inline' "
-            "https://fonts.googleapis.com; font-src https://fonts.gstatic.com; "
+            "Content-Security-Policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; "
             "img-src 'self' data:; connect-src 'self' "
             + " ".join(f"ws://{h}" for h in sorted(self.server.hosts)) + "; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"})
 
@@ -1179,6 +1223,7 @@ def _watch_source(start: Optional[str]) -> None:
         if now and start and now != start:
             print("sb web: code changed on disk, restarting", flush=True)
             os.environ[RESTARTED_ENV] = "1"
+            websocket.stop_watching()
             os.execv(sys.executable, sys.orig_argv)
 
 
@@ -1221,5 +1266,6 @@ def run(port: int, extra_repos: list[str]) -> int:
     except KeyboardInterrupt:
         pass
     finally:
+        websocket.stop_watching()
         server.server_close()
     return 0
