@@ -727,16 +727,18 @@ confirmed 2026-12-16
 
 A stage blocks nothing, and Merge ready is not permission to merge. A task's main agent, the
 one whose parent is not in the same task, must name the stage when it asks Andrew something,
-finishes, or starts a helper, and the command is refused without one. Between those,
-`sb update` adds a line to the timeline and can change the stage. A pull request merged on
-GitHub becomes Done by itself. Each pull request has its own stage, and the task shows the
-one furthest behind among its open pull requests and any work that has no pull request yet.
+finishes, or starts a helper, and the command is refused without one. Any other agent that
+linked a pull request must name it too when it asks Andrew or finishes, for as long as that
+pull request is open. Between those, `sb update` adds a line to the timeline and can change
+the stage. A pull request merged on GitHub becomes Done by itself. Each pull request has its
+own stage, and the task shows the one furthest behind among its open pull requests and any
+work that has no pull request yet.
 
-The timeline is the dated record of what happened. A task's holds updates, stage changes,
-questions to Andrew with his answers, finish reports, and events `sb` sees itself, such as a
-merge. A pull request's holds only its updates, its stage changes, and when it was opened,
-merged or closed. It sits at the bottom of the one comment described under **When the PR
-opens** in the CUJs above, never in a second comment.
+The timeline is the dated record of what happened. A task's timeline holds updates, stage
+changes, questions to Andrew with his answers, finish reports, and events `sb` sees itself,
+such as a merge. A pull request's timeline holds only its updates, its stage changes, and
+when it was opened, merged or closed. It sits at the bottom of the one comment described
+under **When the PR opens** in the CUJs above, never in a second comment.
 
 ### Scope
 
