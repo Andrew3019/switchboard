@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { State, Term, enc, plural, post, taskHref, taskName } from "./api";
 import { AgentBody, TerminalBody, View, ViewSwitch, nodeMark, runs, useTerminals } from "./Agent";
-import { usePoll, useStored, useTitle } from "./hooks";
+import { useEscape, usePoll, useStored, useTitle } from "./hooks";
 import { Glyph, Icon } from "./marks";
 import { NotThere, agentHref, terminalHref } from "./parts";
 import { Where, go } from "./route";
@@ -127,6 +127,7 @@ export function FreeTerminal({ where }: { where: Where }) {
   const { data, error, load } = useTerminals();
   const t = data?.terminals.find((x) => x.id === where.get("id"));
   useTitle(t?.name || "Terminal");
+  useEscape(() => go("#/terminals"));
   if (data && !t) return <NotThere what="That terminal is closed." />;
   if (!t) return <section className="card quiet"><p>{error ? error.message : "Loading"}</p></section>;
   return (
@@ -147,6 +148,7 @@ export function FreeAgent({ where, state }: { where: Where; state: State }) {
   const [view, setView] = useState<View>(where.get("show") === "terminal" ? "terminal" : stored);
   const [typed, setTyped] = useState("");
   useTitle(name);
+  useEscape(() => go("#/terminals"));
   const waiting = state.repos.find((r) => r.id === repo)?.questions.filter((q) => q.asker === name).length;
   return (
     <div className="right plain">

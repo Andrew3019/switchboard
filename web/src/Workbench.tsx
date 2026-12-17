@@ -2,7 +2,7 @@ import { ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { FullTask, GitHubRead, Pull, Question, RepoState, State, ago, enc, plural, post, pullHref, taskHref, taskName } from "./api";
 import { AgentBody, AgentPanel, Changes, Sel, View } from "./Agent";
 import { MergeView, Opened, PullAct, QuestionView, lateCommits, short, standing } from "./Decide";
-import { usePoll, useStored, useTitle } from "./hooks";
+import { useEscape, usePoll, useStored, useTitle } from "./hooks";
 import { ACTIVITY, Glyph, Icon, Mark, StageBar } from "./marks";
 import { openBoxes } from "./markdown";
 import { NEXT, Need, questionHref } from "./Needs";
@@ -163,15 +163,9 @@ function TaskView({ state, where, rows, panel, setPanel, repo, id, url, pull, re
     replace(open[0] ? aQuestion(open[0].id) : merges[0] ? pullHref(repo.id, merges[0].url, "decision") : here());
   }, [Boolean(task), task?.id, url, tab, at]);
 
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented || document.querySelector("dialog[open]")) return;
-      if ((e.target as HTMLElement).closest?.(".screen")) return;
-      if (tab) go(here());
-      else if (!phone && width <= OVERLAY && panel) setPanel(false);
-    };
-    document.addEventListener("keydown", key);
-    return () => document.removeEventListener("keydown", key);
+  useEscape(() => {
+    if (tab) go(here());
+    else if (!phone && width <= OVERLAY && panel) setPanel(false);
   });
 
   const g = read?.github ?? null;

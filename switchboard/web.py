@@ -903,7 +903,7 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/api/repos":
             return self._json(200, {"near": near_repos(self.server.cache)})
         if len(parts) == 5 and parts[:2] == ["api", "screen"]:
-            return self._screen(parts[2], parts[3], parts[4], number, "take" in q)
+            return self._screen(parts[2], parts[3], parts[4], number, "take" in q, "watch" in q)
         if len(parts) == 4 and parts[:2] == ["api", "task"]:
             repo, n = self._repo(parts[2]), q.get("entries", [""])[0]
             if repo:
@@ -933,8 +933,8 @@ class Handler(BaseHTTPRequestHandler):
         a = _life(repo, key, None) if repo else None
         return terminals.agent_pane(h, a) if a and not a["deleted"] else None
 
-    def _screen(self, kind: str, rid: str, key: str, number, take: bool):
-        """Turn this request into a WebSocket that carries one terminal."""
+    def _screen(self, kind: str, rid: str, key: str, number, take: bool, watch: bool):
+        """Turn this request into a WebSocket that carries one terminal, or only shows it."""
         if self.headers.get("Origin") is None:
             return self._send(403, b"Origin required", "text/plain")
         asked = self.headers.get("Sec-WebSocket-Key")
@@ -952,6 +952,10 @@ class Handler(BaseHTTPRequestHandler):
             return ws.say({"type": "closed", "reason": e.message, "gone": True})
         if pane is None:
             return ws.say({"type": "closed", "reason": "It is not open in herdr.", "gone": True})
+        if watch:
+            cols, rows = size = h.pane_size(pane) or (MIN_COLS, 24)
+            return websocket.watch(ws, h.watch_terminal(pane, cols=cols, rows=rows), size,
+                                   lambda: h.pane_size(pane))
         websocket.carry(ws, h.control_terminal(
             pane, cols=min(max(number("cols") or MIN_COLS, MIN_COLS), MAX_COLS),
             rows=min(max(number("rows") or 24, 2), MAX_ROWS), takeover=take),
@@ -967,6 +971,10 @@ class Handler(BaseHTTPRequestHandler):
             if verb == "copy":
                 return {"ok": True, "text": h.read_pane(t["pane"], lines=EVERY_LINE,
                                                         source="recent-unwrapped")}
+            if verb == "interrupt":
+                if t["running"] or t["agent"]:
+                    h.pane_keys(t["pane"], "ctrl+c")
+                return {"ok": True, "stopped": bool(t["running"] or t["agent"])}
             if verb == "rename" and isinstance(body.get("name"), str) and body["name"].strip():
                 h.rename_pane(t["pane"], validate.line(body["name"], "the name", max_len=80))
             elif verb == "close":
@@ -1016,7 +1024,9 @@ class Handler(BaseHTTPRequestHandler):
             if pane is None:
                 return {"ok": False, "error": f"{name} has no open terminal."}
             if verb == "stop":
-                return {"ok": True, "stopped": agentpage.stop(cache.herdr, pane)}
+                now = (cache.status.get(repo.id) or {}).get(name) or {}
+                return {"ok": True, "stopped": agentpage.stop(
+                    cache.herdr, pane, stuck=now.get("derived_state") == "stalled")}
             cache.herdr.focus(pane)
         except HerdrError as e:
             return {"ok": False, "error": e.message}

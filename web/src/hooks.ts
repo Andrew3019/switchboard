@@ -99,6 +99,20 @@ export function useDismiss(box: RefObject<HTMLElement>, close: () => void) {
   }, [box]);
 }
 
+/** What Esc does on the page itself: not in a terminal being typed in, nor with a window open. */
+export function useEscape(back: () => void) {
+  const latest = useRef(back);
+  latest.current = back;
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || document.querySelector("dialog[open]")) return;
+      if (!(e.target as HTMLElement).closest?.(".screen.held")) latest.current();
+    };
+    document.addEventListener("keydown", key);
+    return () => document.removeEventListener("keydown", key);
+  }, []);
+}
+
 const DARK = window.matchMedia("(prefers-color-scheme: dark)");
 
 /** The theme and the picked colours, kept in this browser and painted on the page. */

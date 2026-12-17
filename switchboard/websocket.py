@@ -10,8 +10,11 @@ import subprocess
 import threading
 from typing import Any, BinaryIO, Callable, Optional
 
+from .herdr import HerdrError
+
 GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 MAX_MESSAGE = 4 * 1024 * 1024
+WATCH_SIZE_EVERY = 3
 TEXT, BINARY, CLOSE, PING, PONG = 1, 2, 8, 9, 10
 
 
@@ -94,23 +97,53 @@ def _command(message: Any, wraps_paste: Callable[[], bool]) -> Optional[dict]:
     return None
 
 
+def _show(ws: Socket, herdr: "subprocess.Popen[bytes]") -> None:
+    """Send the browser what herdr draws, and why it ended."""
+    reason = "herdr stopped"
+    try:
+        for line in herdr.stdout:
+            said = json.loads(line)
+            if said["type"] == "terminal.frame":
+                ws.send(BINARY, base64.b64decode(said["bytes"]))
+            elif said["type"] == "terminal.closed":
+                reason = said.get("reason") or reason
+        ws.say({"type": "closed", "reason": reason})
+        ws.send(CLOSE, struct.pack(">H", 1000))
+    except OSError:
+        pass
+
+
+def watch(ws: Socket, herdr: "subprocess.Popen[bytes]", size: tuple[int, int],
+          size_now: Callable[[], Optional[tuple[int, int]]]) -> None:
+    """Show one terminal at its own `size` and pass nothing to it. Ends when that size changes."""
+    ws.say({"type": "size", "cols": size[0], "rows": size[1]})
+    threading.Thread(target=_show, args=(ws, herdr), daemon=True).start()
+    left = threading.Event()
+
+    def resized() -> None:
+        while not left.wait(WATCH_SIZE_EVERY):
+            try:
+                if (now := size_now()) and now != size:
+                    ws.say({"type": "closed", "reason": "resized"})
+                    return ws.send(CLOSE, struct.pack(">H", 1000))
+            except (OSError, HerdrError):
+                return
+
+    threading.Thread(target=resized, daemon=True).start()
+    try:
+        while ws.receive() is not None:
+            pass
+    except (OSError, ValueError):
+        pass
+    finally:
+        left.set()
+        herdr.terminate()
+        herdr.wait()
+
+
 def carry(ws: Socket, herdr: "subprocess.Popen[bytes]", wraps_paste: Callable[[], bool]) -> None:
     """Pass one terminal between the browser and herdr until either side ends it."""
-    def screen() -> None:
-        reason = "herdr stopped"
-        try:
-            for line in herdr.stdout:
-                said = json.loads(line)
-                if said["type"] == "terminal.frame":
-                    ws.send(BINARY, base64.b64decode(said["bytes"]))
-                elif said["type"] == "terminal.closed":
-                    reason = said.get("reason") or reason
-            ws.say({"type": "closed", "reason": reason})
-            ws.send(CLOSE, struct.pack(">H", 1000))
-        except OSError:
-            pass
-
-    shown = threading.Thread(target=screen, daemon=True)
+    shown = threading.Thread(target=_show, args=(ws, herdr), daemon=True)
     shown.start()
     try:
         while (raw := ws.receive()) is not None:
