@@ -479,9 +479,9 @@ unknown: no collision between siblings editing the same file has ever been obser
 repo — that is the record's silence, not a failed attempt to provoke one. What has changed
 is that the fallback named then is now built. A lead may choose an isolated worktree for a
 particular spawn, and that is exactly the shape it was described in: a per-spawn escape
-hatch asked for one child at a time, not an isolated-by-default rebuild. Shared is still the
-default for everyone below those. — confirmed 2026-08-14, the escape hatch built 2026-08-23,
-`sb new` 2026-12-17
+hatch asked for one child at a time, not an isolated-by-default rebuild. Below the agents
+that get a space of their own, shared is still the default. — confirmed 2026-08-14, the
+escape hatch built 2026-08-23, `sb new` 2026-12-17
 
 **A lead owns the requested outcome and may perform every ordinary part of it.** It may
 investigate, read and edit the codebase, design, implement, verify, integrate, communicate
