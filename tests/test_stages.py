@@ -126,6 +126,15 @@ class StageTest(unittest.TestCase):
         tasks.sync(self.db, self.repo)
         self.assertEqual(stages.say(stages.History(self.db).stage(tid)), "Building")
 
+    def test_a_branch_without_a_given_stage_counts_only_when_the_rest_is_finished(self):
+        tid = self.agent("lead", branch="lead")
+        self.agent("helper", task=tid, parent="lead", branch="helper")
+        self.branch = "helper"
+        for stage, shows in (("Merge ready", "Merge ready"),
+                             ("Done", "Clarifying, 1 done, 1 clarifying")):
+            self.update("news", stage, me="helper")
+            self.assertEqual(stages.say(stages.History(self.db).stage(tid)), shows)
+
     def test_linking_a_pull_request_from_another_branch_leaves_yours_alone(self):
         for n, extra in ((1, {}), (2, {"author": {"login": "stranger"}})):
             with self.subTest(**extra):

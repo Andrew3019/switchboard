@@ -412,10 +412,11 @@ class History:
                 for m in found if not m["closed"]}
         left = [{"stage": p["stage"], "at": p["stage_at"], "assumed": bool(p["stage_assumed"])}
                 for p in prs if p["state"] == "open" and p["stage"]]
-        # A branch no agent gave a stage says nothing about the task once another part has one.
-        own = {key: x for key, x in own.items() if x["given"] or x["assumed"]} or own
-        left += [x for key, x in own.items() if key in here and (
-            x["given"] or x["assumed"] or not prs)]
+        at_work = [x for key, x in own.items() if key in here]
+        left += [x for x in at_work if x["given"] or x["assumed"]]
+        # A branch no agent gave a stage counts only once every other part is finished.
+        if all(x["stage"] == DONE for x in left):
+            left += [x for x in at_work if not (x["given"] or x["assumed"])]
         if left:
             low = min(left, key=lambda x: (RANK[x["stage"]], x["at"] or 0))
             seen = sorted({x["stage"] for x in left}, key=RANK.get, reverse=True)
