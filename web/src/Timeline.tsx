@@ -17,8 +17,8 @@ const time = (at: number, now: number) => (day(at, now) === "Today" ? clock(at) 
 
 const colour = (stage: Row["stage"]) => (stage ? `var(--at-${stage.toLowerCase().replace(" ", "-")})` : "var(--ink3)");
 
-/** Text held to two lines, with a button for the rest when there is more. */
-function Clamp({ children }: { children: ReactNode }) {
+/** Text held to two lines, with a button for the rest when there is more. `end` shows either way. */
+function Clamp({ children, end }: { children: ReactNode; end?: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
   const [long, setLong] = useState(false);
   const [open, setOpen] = useState(false);
@@ -30,23 +30,24 @@ function Clamp({ children }: { children: ReactNode }) {
   }, [open]);
   return (
     <>
-      <div ref={box} className={open ? undefined : "two"}>{children}</div>
+      <div ref={box} className={open ? undefined : "two"}>{children}{end}</div>
       {long && <button className="lk" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Show less" : "Show all"}</button>}
+      {long && !open && end}
     </>
   );
 }
 
-function said(x: Row): ReactNode {
+function said(x: Row, by: ReactNode): ReactNode {
   if (x.kind === "made") return <><b>Branch created</b> <span className="m">{x.text}</span></>;
   if (x.kind === "created") return <><b>Task created</b>{x.text && ` · ${x.text}`}</>;
   return (
     <>
       {x.now && <b style={{ color: colour(x.stage) }}>Now {x.stage!.toLowerCase()}</b>}
-      {x.now && x.text && " · "}
+      {x.now && (x.text || by) && " · "}
+      {by}
       {x.kind === "question" && <b>Asked you: </b>}
       {x.kind === "asked" && <b>You asked: </b>}
       {x.text}
-      {x.state && x.state !== "waiting" && <span className="q"> {x.state === "answered" ? "Answered" : "Withdrawn"}</span>}
     </>
   );
 }
@@ -58,9 +59,8 @@ function Line({ x, repo, task, last }: { x: Row; repo: string; task?: string; la
     <div className="tl-row">
       <span className="w" title={new Date(x.at * 1000).toLocaleString()}>{clock(x.at)}</span>
       <div className={`x${x.state === "waiting" ? " ask" : full ? " full" : ""}${x.helper ? " help" : ""}${last ? " end" : ""}`} style={{ "--c": colour(x.stage) } as CSSProperties}>
-        <Clamp>
-          {x.agent && x.kind !== "created" && <><AgentLink repo={repo} name={x.agent} at={x.at} task={task} />: </>}
-          {said(x)}
+        <Clamp end={x.state && x.state !== "waiting" && <span className="q"> {x.state === "answered" ? "Answered" : "Withdrawn"}</span>}>
+          {said(x, x.agent && <><AgentLink repo={repo} name={x.agent} at={x.at} task={task} />{x.text && ": "}</>)}
         </Clamp>
         {x.kind === "created" && <div className="q"><Clamp>{by && `By ${by}, `}{new Date(x.at * 1000).toLocaleDateString([], { day: "numeric", month: "short" })}.{x.more && ` "${x.more}"`}</Clamp></div>}
         {x.kind !== "created" && x.more && <div className="more"><Clamp><div className="md" dangerouslySetInnerHTML={{ __html: render(x.more).body.innerHTML }} /></Clamp></div>}

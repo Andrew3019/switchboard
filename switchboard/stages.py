@@ -130,7 +130,7 @@ class History:
         self._owner: dict[tuple, tuple] = {}
         self._made: dict[tuple, dict] = {}
         self._trees: dict[str, list[dict]] = {}
-        self._request: dict[str, str] = {}          # what a person typed that started the task
+        self._request: dict[str, dict] = {}         # what a person typed that started the task
         self._read(db)
 
     def life(self, name: str, at: int) -> tuple:
@@ -228,7 +228,7 @@ class History:
                 row["first"] = tid not in self._request and self._where(tid) == tid and all(
                     (m["spawn"] or 0) > e["id"] for m in self.agents.get(tid, []))
                 if row["first"]:
-                    self._request[tid] = p["text"]
+                    self._request[tid] = p
                 line = {**row, "text": f"{p['by']} started this task because you told it: "
                                        f"\"{' '.join(p['text'].split())}\""} if p.get("by") \
                     else {**row, "kind": "asked", "text": p["text"]}
@@ -459,7 +459,7 @@ class History:
             if not keys and not x.get("first"):
                 loose.append(x)
         rows, _ = self._walk(None, loose)
-        out = rows + [self._box(key, lines) for key, lines in own.items()]
+        out = rows + [box for key, lines in own.items() if (box := self._box(key, lines))]
         self._trees[tid] = _newest_first(out) + [self.created(tid)]
         return self._trees[tid]
 
@@ -481,10 +481,10 @@ class History:
         return rows + [self.created(pr["task_id"])]
 
     def created(self, tid: str) -> dict:
-        task = self._tasks[tid]
+        task, asked = self._tasks[tid], self._request.get(tid, {})
         return {"id": 0, "at": task["created_at"] or 0, "kind": "created",
-                "text": task["title"], "agent": task["created_by"],
-                "more": self._request.get(tid), "helper": False, "private": False, "touched": 0}
+                "text": task["title"], "agent": asked.get("by") or task["created_by"],
+                "more": asked.get("text"), "helper": False, "private": False, "touched": 0}
 
     def _places(self, tid: str, x: dict) -> list[tuple]:
         """The branches of this task that an entry belongs to, or none."""
@@ -531,8 +531,10 @@ class History:
                 "urls": [x["pr"]] if x.get("pr") else x.get("urls") or []})
         return out, at
 
-    def _box(self, key: tuple, lines: list[dict]) -> dict:
+    def _box(self, key: tuple, lines: list[dict]) -> Optional[dict]:
         rows, last = self._walk(key, lines)
+        if not rows:
+            return None
         made = next((x for x in rows if x["kind"] == "made"), None)
         prs = [p for u, p in self.prs.items() if counts(p) and self._pr_key(u) == key]
         pr = max(prs, key=lambda p: (p["state"] == "open", p["linked_at"] or 0), default=None)

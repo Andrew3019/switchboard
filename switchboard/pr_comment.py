@@ -66,7 +66,7 @@ def _entry(x: dict, inside: bool = False) -> str:
             ended = "" if x["state"] == "waiting" else f" {x['state'].capitalize()}"
             text = f"Asked Andrew: {asked}{ended}"
         if x["agent"]:
-            text = f"{x['agent']}: {text}" if text else x["agent"]
+            text = ": ".join(s for s in (x["agent"], text) if s)
         said = " · ".join(s for s in (f"**Now {x['stage'].lower()}**" if x["now"] else "", text)
                           if s)
     more = "".join(f"\n  {line}" if line.strip() else "\n"
