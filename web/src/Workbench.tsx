@@ -347,7 +347,7 @@ function TaskView({ state, where, rows, panel, setPanel, up, repo, id, url, pull
     if (open[0]) return ask("you", `${plural(open.length, "decision")} needed${merges.length ? `, ${merges.length} to merge` : ""}`, open[0].body, aQuestion(open[0].id));
     if (merges[0]) return ask("merge", mergeSay, pullName(merges[0]), pullHref(repo.id, merges[0].url, "decision"));
     const still = task.activity === "stuck" && task.nodes.find((n) => !n.closed && (n.gone || n.derived === "stalled"));
-    if (still) return ask("stuck", "Agent is stuck", `${still.name}, ${still.gone ? "its pane is gone" : `no sign of life for ${ago(now, still.last_activity).replace(" ago", "")}`}`, agentHref(repo.id, still.name, still.created_at, still.gone ? undefined : "terminal", id));
+    if (still) return ask("stuck", "Agent is stuck", `${still.name}, ${still.gone ? "its pane is gone" : `last active ${ago(now, still.last_activity)}`}`, agentHref(repo.id, still.name, still.created_at, still.gone ? undefined : "terminal", id));
     if (said?.scope === "task") return tell(<b className="good">{said.text}</b>);
     return tell(task.finished ? `Finished ${ago(now, task.finished_at)}.` : "No decision needed here.");
   };
