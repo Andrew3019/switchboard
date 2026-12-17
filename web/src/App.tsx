@@ -115,7 +115,7 @@ export function App() {
   const bench = !terminals && !track && !stats;
   const [computerOpen, setComputerOpen] = useState(false);
   const details = computerOpen || stats || where.get("tab") === "stats";
-  const agentLine = bench && !!at && !where.get("tab");
+  const agentLine = bench && !!at && (!where.get("tab") || (phone && where.get("tab") === "agent"));
   const computer = usePoll<Computer>(details ? "/api/computer?details=1" : agentLine ? "/api/computer?agents=1" : "/api/computer",
     details ? 2000 : agentLine ? 5000 : 30000, "computer");
   const work = usePoll<Work>("/api/work", 20000);
