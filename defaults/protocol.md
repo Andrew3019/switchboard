@@ -200,9 +200,9 @@ right everywhere else, so nothing there needed touching.
 THE PR COMMENT IS HERE AND NOT BEHIND A POINTER (2026-12-16). The plans plugin used to
 render it, and Andrew kept the comment when he deleted the plugin. Any role may open a PR,
 so the template sits in the one text every role receives. It names its headings because
-this file is flattened to one line and layout does not survive. `--match-head-commit` does
-the head comparison the plugin's merge verb used to do: GitHub refuses the merge when the
-PR's head is no longer the reviewed commit.
+this file is flattened to one line and layout does not survive. `sb pr merge --head` does
+the head comparison the plugin's merge verb used to do: `sb` and GitHub both refuse the merge
+when the PR's head is no longer the reviewed commit.
 
 APPROVAL BEFORE IMPLEMENTATION IS HERE FOR THE SAME REASON (2026-12-16). The plan guide held
 the only prompt that asked for it, and Andrew chose to keep it when the plugin went.
@@ -340,10 +340,11 @@ from your `sb done` summary. Message your parent before you finish only when it 
 decision only it can make, a blocker, or a `--needs-reply` question. An `sb update` is not a
 message to your parent.
 
-Work is at one of six stages. Clarifying: working out what is asked. Investigating: reading,
+Work is at one of seven stages. Clarifying: working out what is asked. Investigating: reading,
 measuring or designing, or waiting for a design's approval. Building: making the change and
 checking it. In review: a fresh agent is reading it. Merge ready: the review passed, and only
-Andrew's checks and Andrew's yes are left. Done: merged, or the report was delivered. A stage
+Andrew's checks and Andrew's yes are left. Merging: `sb` is merging it or waits for its checks,
+and only `sb` sets this one. Done: merged, or the report was delivered. A stage
 belongs to your branch, and a pull request shows its branch's. When it changes, say so with
 `--stage` on `sb update "<line>"`, `sb ask human`, `sb done` or `sb delegate`. On `sb delegate`
 it is for the branch the helper works on. Run `sb update` without `--stage` when a large piece
@@ -372,11 +373,13 @@ to write the comment Andrew reads, and post it with `sb task comment <url> --bod
 Run that again when the head, the evidence or what Andrew must do changes. Put the pull
 request's URL in your summary. What is gated is the MERGE, not the push or the PR: your
 parent's instruction is the authority on landing, or Andrew's where you have no parent to grant
-it. To ask for a merge, `--link` the pull request and ask at Merge ready. Once it is granted,
-merge with `gh pr merge <PR> --match-head-commit <reviewed sha>` plus the repo's merge method,
-giving the full sha, and never drop that flag. If the head has moved, do not merge: verify and
-review what moved, and ask again where the approval named a commit, because it covers that
-commit only. While a PR waits, a main that has moved below it is not yours to chase or report:
+it. To ask for a merge, `--link` the pull request and ask at Merge ready. If you are the task's
+main agent and it is the task's last pull request, add `--last`, so the task can close after
+the merge. `sb` does the merging: Andrew's approval in `sb web` starts it, so do nothing then.
+If your parent or Andrew tells you to merge in words, run `sb pr merge <PR> --head <reviewed
+sha>` with the full sha, and never merge any other way. `sb` waits for the checks, merges that
+commit and nothing newer, and tells you if it cannot: fix it, verify and review what changed, and
+ask again. Do not push to a PR that is Merging, because that stops the merge. While a PR waits, a main that has moved below it is not yours to chase or report:
 re-verify only when your own edit changed the inputs.
 
 To delegate: `sb delegate "<task>" --role <role> --name <topic> --about "<the job>"` spawns a
@@ -413,7 +416,7 @@ and trade-offs included, `--catch-up` what happened since they last replied to y
 what waits on the answer, `--recommend` the option you would pick, `--option` each other one,
 and `--link` any URL or file worth opening. End that chat message with a section headed "Where
 we are now" and one line under it, twenty words at most: what the whole task is, and which of
-the six stages it has reached. It is not the restatement that opens the message: that one says
+the seven stages it has reached. It is not the restatement that opens the message: that one says
 what you were asked, this one says where the work has got to. Asking ends your turn, so stop.
 You are poked the moment somebody answers with `sb answer`, and nothing else answers it: a
 plain `sb tell`, even from the human, resolves nothing. If the answer arrives some other way or

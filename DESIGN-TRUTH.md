@@ -158,30 +158,40 @@ Andrew's landing approval applies to the current reviewed head. The task owner r
 channel for this review rather than handing it back through an idle dispatcher. — confirmed
 2026-08-27, the timeline's place 2026-12-16
 
-**When the work lands.** Landing compares the expected and current target once. If approval
-and evidence still apply, it merges without automatically rerunning tests, builds, reviews
-or manual checks. The authority it compares against has two shapes and the merge verb records
-which on `change.landing.kind`: Andrew's per-head approval ("human", the default), or an
-agent-decided landing authorised down the tree ("standing" — the plan's merge gate, or a
-parent's instruction under the standing authorisation to merge unasked), which anchors on the
-recorded PR head. `--standing` relaxes only the requirement that a human named the head; every
-head-and-evidence comparison is unchanged, so it opens no gap in the one check that must fail
-closed. Unexpected head changes, unresolved major review state, relevant red checks,
-cancellation or concrete landing failures remain visible and unfinished. Isolated child
-branches are folded in before the assembled branch is pushed, and what cleanup then follows
-is the entry below. — confirmed 2026-08-27, the two landing authorities and `landing.kind`
-confirmed 2026-09-01
+**When the work lands, `sb` does the merge, not an agent.** Andrew's Approve button starts it,
+or an agent does with `sb pr merge` when it was told to. Typed text on a merge question means
+"not yet". The authority has two shapes: Andrew's approval of one commit, which is the default,
+or an agent-decided landing authorised down the tree by a parent's instruction. `sb` waits for
+the checks in the background and merges exactly the approved commit, without rerunning tests,
+builds, reviews or manual checks. It works on any repo and uses only what GitHub reports. No
+checks means it merges at once. The merge method is the one per-repo setting, and GitHub's
+auto-merge is not used. A failed or cancelled check, a conflict or a new commit sends the work
+back to the agent with the reason. Isolated child branches are folded in before the assembled
+branch is pushed. — confirmed 2026-08-27, the two landing authorities 2026-09-01, `sb` merging
+2026-12-17
 
-**Cleanup follows a merge's authority, not who is above it.** A child closes when its work
-lands — except a merge it decided on its own standing authority, which stays open until
-whoever is above it has reviewed it. That carve-out applies at every level: a worker's own
-spawned helper, a lead's child, a dispatcher's direct child, a researcher's own spawned
-child. Below that: a lead closes on its own judgment, a dispatcher on Andrew's. An agent
-started with `sb new` has nobody above it, so no other agent closes it when its work lands:
-it stays until Andrew closes its task. Which of the two a merge was is decided by WHO
-DECIDED IT rather than who typed it, and an agent that cannot tell from what it was told
-treats it as the standing one and keeps the child open. — confirmed 2026-09-02, agents
-started with `sb new` 2026-12-17
+**Helpers close when merging starts, and `sb` closes a finished task itself.** When a merge
+starts, `sb` closes the finished helpers on that pull request's branch, such as reviewers. The
+main agent stays open, and so does the worker that owns the pull request. A helper with running
+children or uncommitted work stays too. After the merge `sb` closes the task, but only when the
+main agent said it was the last pull request, or Andrew ticked the box to close it, and all of
+these hold: no other open pull request, no other branch short of Done, no helper working, no
+other open question, no uncommitted or unpushed work, and no terminal with something running.
+It checks them again after the merge. If one fails, the task stays open and says why. A failed
+merge closes nothing. Removing the agents and worktrees is fine and nothing is saved first,
+because the branch is still there. A merge Andrew clicks on GitHub gets the same cleanup. —
+confirmed 2026-12-17
+
+**Cleanup follows a merge's authority, not who is above it.** Apart from the helpers `sb`
+closes itself, in the entry above, a child closes when its work lands — except a merge it
+decided on its own standing authority, which stays open until whoever is above it has reviewed
+it. That carve-out applies at every level: a worker's own spawned helper, a lead's child, a
+dispatcher's direct child, a researcher's own spawned child. Below that: a lead closes on its
+own judgment, a dispatcher on Andrew's. An agent started with `sb new` has nobody above it, so
+no other agent closes it when its work lands: it stays until its task closes, by Andrew or by
+`sb` as above. Which of the two a merge was is decided by WHO DECIDED IT rather than who typed
+it, and an agent that cannot tell from what it was told treats it as the standing one and keeps
+the child open. — confirmed 2026-09-02, agents started with `sb new` 2026-12-17
 
 **A throwaway delegatee is the delegator's to close on done, without asking.** An agent
 given a task that delegates a small throwaway piece of it — filing GitHub issues, a short
@@ -345,11 +355,11 @@ into a ritual paragraph. — confirmed 2026-08-14
 
 **A message that ends in a block closes with "Where we are now".** Its own header, one line
 under it, twenty words at most and the header not counted: what the overall task or topic
-is, and which of the six stages it is at — Clarifying, Investigating, Building, In review,
-Merge ready or Done. What each one means is under Stages below. It is a different job from
+is, and which of the seven stages it is at — Clarifying, Investigating, Building, In review,
+Merge ready, Merging or Done. What each one means is under Stages below. It is a different job from
 the restatement above, which says what was asked and not where the work stands, and it sits
 at the end because that is the last thing read before the turn ends. — confirmed 2026-08-16,
-the six stage names 2026-12-16
+the stage names 2026-12-16, Merging 2026-12-17
 
 **Compression is checked for meaning, not only for size.** A real failure: "a child forks
 from the branch its parent is on" was shortened to "only when the parent has its own
@@ -732,8 +742,8 @@ restated 2026-08-21 for the going of `dep` and `add-step`
 
 ### Stages
 
-**Six stages say how far along a task or a pull request is, and agents set them.** —
-confirmed 2026-12-16
+**Seven stages say how far along a task or a pull request is. Agents set them, except Merging,
+which only `sb` sets.** — confirmed 2026-12-16, Merging 2026-12-17
 
 - **Clarifying.** Working out what is being asked.
 - **Investigating.** Reading, measuring or designing. Waiting for a design to be approved
@@ -741,6 +751,7 @@ confirmed 2026-12-16
 - **Building.** Making the change and checking it.
 - **In review.** A fresh agent is reading it.
 - **Merge ready.** The review passed, and only Andrew's checks and his yes are left.
+- **Merging.** `sb` is merging it, or waits for its checks.
 - **Done.** Merged, or the report was delivered.
 
 A stage blocks nothing, and Merge ready is not permission to merge. A stage belongs to a branch
@@ -758,15 +769,15 @@ stage, or the last work on that branch was already Done.
 A question asked at Merge ready that links pull requests is about those pull requests.
 Approving the merge also answers the question, once nothing else in it waits for approval. `sb
 web` shows one item for each pull request, with the question inside it, and not the question as
-another item. A draft cannot be approved, so there the question stays an item of its own. —
-confirmed 2026-12-17, in place of the stage belonging to the main agent until a pull request
-took it over
+another item. Once a merge has started, the pull request leaves Needs you. A draft cannot be
+approved, so there the question stays an item of its own. — confirmed 2026-12-17, in place of
+the stage belonging to the main agent until a pull request took it over
 
 The timeline is the dated record of what happened. A task's timeline holds updates, stage
 changes, questions to Andrew with his answers, finish reports, and events `sb` sees itself,
-such as a merge. A pull request's timeline holds only its updates, its stage changes, and
-when it was opened, merged or closed. It sits at the bottom of the one comment described
-under **When the PR opens** in the CUJs above, never in a second comment.
+such as a merge. A pull request's timeline holds only its updates, its stage changes, why a
+merge stopped, and when it was opened, merged or closed. It sits at the bottom of the one
+comment described under **When the PR opens** in the CUJs above, never in a second comment.
 
 ### Scope
 
@@ -840,7 +851,8 @@ himself 2026-12-17
 **The lead handles cleanup itself, and it should do this aggressively** — probably literally
 every agent that is done, save the one carve-out below. Cleaning up a lead always cleans its
 children. An agent started with `sb new` has no dispatcher to close it or to ask about
-closing it: Andrew closes it himself, with Close task on the task's page. What stays open
+closing it: Andrew closes it himself, with Close task on the task's page, or
+`sb` closes it with its finished task. What stays open
 below a dispatcher that is still open is decided by the person watching the board, and never
 by the dispatcher sweeping on its own judgement — what changes is that the dispatcher
 carries that decision out. It closes children when Andrew tells it to, and when a child
@@ -873,11 +885,11 @@ and rings once for all of them. — confirmed 2026-08-09, delivery corrected aga
 2026-12-17
 
 **Cleanup closes the agents, closes the tab, and closes the entire space and deletes the
-worktree if everything else is closed too.** Pushing first is a convention and not a gate
-here: `sb cleanup` and `sb workspace close`, both typed by hand, still delete a worktree
-holding unpushed commits. The automatic sweep below is the one path where landing is a
-rule rather than a habit. — confirmed 2026-08-09, the convention separated from the
-sweep's rule 2026-08-16
+worktree if everything else is closed too.** Pushing first is a convention and not a gate here:
+`sb cleanup` and `sb workspace close`, both typed by hand, still delete a worktree holding
+unpushed commits. The automatic sweep below and `sb` closing a finished task are the two paths
+where landing is a rule rather than a habit. — confirmed 2026-08-09, the convention separated
+from the sweep's rule 2026-08-16
 
 **A board sweeps the fleet's worktrees twice an hour, at :00 and :30 on the system
 clock.** A worktree goes only when nothing is left to lose: no live agent, nothing git can
@@ -973,16 +985,11 @@ be brought up again.** — confirmed 2026-08-09
 
 **Pushing and PR landing follow the change record's authority.** The task owner may push and
 open the PR after implementation, applicable verification and fresh review are complete. The
-landing authority covers the current reviewed head and is one of two: Andrew's per-head
-approval — the default — or an agent-decided standing landing authorised down the tree (the
-plan's merge gate, or a parent's instruction). `sb plugin plans merge` records which on
-`change.landing.kind`; the standing case anchors on the recorded PR head and relaxes only the
-requirement that a human named it. Landing compares that head and its evidence once, then
-merges directly when they still apply; it does not automatically repeat tests, builds, reviews
-or manual checks. The default branch/workspace shape remains unchanged. `sb merge` is a
+landing authority covers the current reviewed head, and how the merge is then made is under
+**When the work lands, `sb` does the merge, not an agent** in the CUJs above.
+The default branch/workspace shape remains unchanged. `sb merge` is a
 separate act: it folds an isolated child's branch into the caller's branch and reaches no
-push, `main` or pull request. — confirmed 2026-08-27, the standing landing authority confirmed
-2026-09-01
+push, `main` or pull request. — confirmed 2026-08-27, `sb` merging 2026-12-17
 
 **`sb workspace new` is deleted, provided the other commands cover it fully and it is
 clear how to use them.** — confirmed 2026-08-09
