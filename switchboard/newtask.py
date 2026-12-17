@@ -93,11 +93,11 @@ def read(db: sqlite3.Connection, rid: str) -> dict:
     """What has happened to a request so far, from its events."""
     out: dict[str, Any] = {"asked": None, "busy": False, "decided": None, "failed": None,
                            "off": False, "jobs": {}, "answered": [], "question": None}
-    pid, undoing = None, {}
+    pid, undoing, routes = None, {}, {}
     for e in db.execute("SELECT * FROM events WHERE agent=? ORDER BY id", (PREFIX + rid,)):
         p, kind = {**json.loads(e["payload"] or "{}"), "at": e["created_at"]}, e["kind"]
         if kind == ASKED:
-            out["asked"] = p
+            out["asked"], out["answered"] = p, [tuple(x) for x in p["answered"]]
         elif kind == RUN:
             pid, out["failed"] = p["pid"], None
         elif kind == ENDED:
@@ -106,6 +106,8 @@ def read(db: sqlite3.Connection, rid: str) -> dict:
             out["decided"], out["jobs"] = p, {
                 n: {"state": "waiting", "claims": [], "started": None, "note": None}
                 for n in range(len(p["jobs"]))}
+            if p["question"]:
+                routes[p["question"]] = {o["label"].lower() for o in p["options"] if "go" in o}
         elif kind == OFF:
             out["off"] = True
         elif kind == FAILED and p.get("job") is None:
@@ -126,7 +128,7 @@ def read(db: sqlite3.Connection, rid: str) -> dict:
                 job.update(state="undone", note=p["line"])
     out["busy"] = _running(pid)
     for q in db.execute("SELECT * FROM questions WHERE asker=? ORDER BY id", (PREFIX + rid,)):
-        if q["answer"]:
+        if q["answer"] and q["answer"].strip().lower() not in routes.get(q["id"], ()):
             out["answered"].append((q["body"], q["answer"]))
         if out["decided"] and out["decided"].get("question") == q["id"]:
             out["question"] = q
@@ -299,12 +301,14 @@ class Request:
         return describe(self.db, self.id, self.here)
 
     def start(self, text: str, *, before: Optional[float] = None, hint: Optional[str] = None,
-              origin: Optional[str] = None, only: Iterable[str] = ()) -> bool:
+              origin: Optional[str] = None, only: Iterable[str] = (),
+              answered: Iterable[list[str]] = ()) -> bool:
         """Save the text and act on it. False when this id was already taken, or too late."""
         with store.mutation(self.db):
             if read(self.db, self.id)["asked"] or (before and time.time() > before):
                 return False
-            self.log(ASKED, commit=False, text=text, hint=hint, origin=origin, only=list(only))
+            self.log(ASKED, commit=False, text=text, hint=hint, origin=origin, only=list(only),
+                     answered=list(answered))
             self.log(RUN, commit=False, pid=os.getpid())
         self._run()
         return True
@@ -457,7 +461,8 @@ class Request:
         parts = [now["decided"]["jobs"][n] for n in numbers]
         only = [f"--only={j['part'] or j['title']}" for j in parts] \
             if len(now["decided"]["jobs"]) > len(numbers) or now["decided"]["not_work"] else []
-        launch(there, ["new", f"--request={rid}", f"--origin={self.here}", *only, "--",
+        answered = [f"--answered={json.dumps(x)}" for x in now["answered"]]
+        launch(there, ["new", f"--request={rid}", f"--origin={self.here}", *only, *answered, "--",
                        now["asked"]["text"]])
 
     def _save(self, name: str, file: str, text: str) -> Path:
@@ -468,6 +473,10 @@ class Request:
 
     def _words(self, key: str, job: dict, path: Path) -> str:
         said = [self.b._say(f"request.{key}", path=path)]
+        if answered := read(self.db, self.id)["answered"]:
+            told = "\n\n".join(f"Asked: {q}\n\nThey answered:\n{a}" for q, a in answered)
+            said.append(self.b._say("request.answered", path=self._save(
+                path.parent.name, f"{path.stem}-answers.md", told)))
         if job["part"]:
             said.append(self.b._say("request.part", part=job["part"]))
         if job["procedure"]:

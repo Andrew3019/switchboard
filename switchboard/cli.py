@@ -174,6 +174,8 @@ def build_parser() -> argparse.ArgumentParser:
     for hidden in ("--hint", "--origin"):
         nw.add_argument(hidden, help=argparse.SUPPRESS)
     nw.add_argument("--only", action="append", default=[], help=argparse.SUPPRESS)
+    nw.add_argument("--answered", action="append", default=[], type=json.loads,
+                    help=argparse.SUPPRESS)
     nw.add_argument("--before", type=float, help=argparse.SUPPRESS)
 
     st = cmd("start", hidden=True)
@@ -2184,7 +2186,7 @@ def _new(args, b: Broker, me: str) -> int:
         request.go_on(worker=args.worker, to=args.to)
     elif text is not None or not args.request or request.readout() is None:
         request.start(text or "", before=args.before, hint=args.hint, origin=args.origin,
-                      only=args.only)
+                      only=args.only, answered=args.answered)
     x = request.readout()
     if x is None:
         raise ValueError("nothing was started: the request came too late")

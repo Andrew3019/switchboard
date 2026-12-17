@@ -473,6 +473,9 @@ brief = "The person wrote this to you. Read and follow all of it, word for word:
 # A message to an agent already working in the task.
 message = "The person sent this about your task. Read and follow all of it, word for word: {path}"
 
+# Added when `sb new` had to ask what the text meant. `{path}` holds the question and answer.
+answered = "They were asked what it means. Read the question and their answer too: {path}"
+
 # Added when the text also holds work that is not this agent's.
 part = "Your part of it is \"{part}\". The rest is taken care of elsewhere, so leave it."
 
