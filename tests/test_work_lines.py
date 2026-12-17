@@ -31,6 +31,7 @@ class LinesTest(unittest.TestCase):
         self.repo = SimpleNamespace(id="r", git_dir=self.main / ".git", checkout=self.main,
                                     db_path=path)
         self.tid = tasks.create(self.db, title="Export", by="human")
+        self.open = []
         self.tree = self.root / "work"
         self.git("worktree", "add", "-q", "-b", "work", str(self.tree))
         store.create_agent(self.db, name="lead", role="worker", task_id=self.tid, pane_id="p1",
@@ -51,16 +52,21 @@ class LinesTest(unittest.TestCase):
         """Put the branch where a fetch would, with no remote to talk to."""
         self.git("update-ref", f"refs/remotes/origin/{branch}", branch)
 
-    def pr(self, number, state):
+    def pr(self, number, state, branch="work", base="main"):
         ended = int(time.time()) if state == "merged" else None
         self.db.execute("INSERT OR REPLACE INTO task_prs(url, task_id, number, branch, state, "
-                        "ended_at) VALUES(?, ?, ?, 'work', ?, ?)",
-                        (f"{URL}{number}", self.tid, number, state, ended))
+                        "ended_at) VALUES(?, ?, ?, ?, ?, ?)",
+                        (f"{URL}{number}", self.tid, number, branch, state, ended))
         self.db.commit()
+        self.open = [p for p in self.open if p["url"] != f"{URL}{number}"]
+        if state == "open":
+            self.open.append({"url": f"{URL}{number}", "base": base})
+
+    def rows(self, tid=None):
+        return work_lines.Lines().read(self.repo, self.open).get(tid or self.tid, [])
 
     def read(self):
-        return {r["url"]: r["lines"] for r in
-                work_lines.Lines().read(self.repo).get(self.tid, [])}
+        return {r["url"]: r["lines"] for r in self.rows()}
 
     def test_open_work_counts_uncommitted_and_new_files_by_kind(self):
         self.commit(self.tree, "two", **{"a.py": "1\n", "tests/test_a.py": "1\n2\n"})
@@ -91,6 +97,63 @@ class LinesTest(unittest.TestCase):
                 (self.tree / "later.py").write_text("1\n")
                 self.assertEqual(self.read()[None], [[1, 0], [0, 0], [0, 0]])
                 (self.tree / "later.py").unlink()
+
+    def test_a_stack_of_two_is_counted_once(self):
+        self.commit(self.tree, "low", **{"low.py": "1\n2\n"})
+        self.push("work")
+        self.git("branch", "top", "work")
+        tree = self.root / "top"
+        self.git("worktree", "add", "-q", str(tree), "top")
+        self.commit(tree, "top", **{"top.py": "1\n2\n3\n"})
+        self.push("top")
+        low, top = [[2, 0], [0, 0], [0, 0]], [[3, 0], [0, 0], [0, 0]]
+        self.pr(1, "open")
+        self.pr(2, "open", "top", "work")
+        self.assertEqual(self.read(), {f"{URL}1": low, f"{URL}2": top})
+        self.open[1]["base"] = None
+        self.assertEqual(self.read(), {f"{URL}1": low, f"{URL}2": None})
+
+        self.git("merge", "-q", "--no-ff", "-m", "Merge pull request #2 from o/top", "top",
+                 cwd=self.tree)
+        self.push("work")
+        self.pr(2, "merged", "top")
+        self.git("merge", "-q", "--no-ff", "-m", "Merge pull request #1 from o/work", "work")
+        self.push("main")
+        self.pr(1, "merged")
+        both = [[5, 0], [0, 0], [0, 0]]
+        rows = self.rows()
+        self.assertEqual([(r["url"], r["lines"], r.get("exclude")) for r in rows],
+                         [(f"{URL}1", both, None), (f"{URL}2", top, True)])
+
+    def test_a_worktree_two_tasks_share_gives_its_uncommitted_lines_to_neither(self):
+        other = tasks.create(self.db, title="Import", by="human")
+        store.create_agent(self.db, name="guest", role="worker", task_id=other, pane_id="p2",
+                           cwd=str(self.tree), branch="work")
+        self.assertEqual((self.rows(), self.rows(other)), ([], []))
+        self.commit(self.tree, "two", **{"b.py": "1\n"})
+        self.pr(1, "open")
+        self.assertEqual(self.rows(other), [])
+        (self.tree / "c.py").write_text("1\n2\n")
+        mine, = self.rows()
+        self.assertEqual((mine["lines"], mine["reason"]),
+                         ([[1, 0], [0, 0], [0, 0]], work_lines.SHARED))
+        theirs, = self.rows(other)
+        self.assertEqual((theirs["lines"], theirs["reason"]), (None, work_lines.SHARED))
+
+    def test_a_branch_in_the_middle_of_a_rebase_or_merge_is_blank(self):
+        self.commit(self.tree, "two", **{"a.py": "mine\n"})
+        self.commit(self.main, "three", **{"a.py": "theirs\n"})
+        self.push("main")
+        self.pr(1, "open")
+        for doing in ("rebase", "merge"):
+            with self.subTest(doing):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    self.git(doing, "main", cwd=self.tree)
+                row, = self.rows()
+                self.assertEqual((row["lines"], row["reason"]),
+                                 (None, f"In the middle of a {doing}"))
+                self.git(doing, "--abort", cwd=self.tree)
+                self.assertEqual(self.read(), {f"{URL}1": [[1, 2], [0, 0], [0, 0]]})
 
     def test_what_git_cannot_say_is_empty_and_not_zero(self):
         self.pr(7, "merged")

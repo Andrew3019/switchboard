@@ -35,7 +35,7 @@ ID = re.compile(r"t\d+\Z")
 _GITHUB = re.compile(r"(https?://[^/\s?#]+/[^/\s?#]+/[^/\s?#]+/(pull|issues)/(\d+))(?:[/?#]\S*)?\Z",
                      re.I)
 _LIST_FIELDS = ("number,title,url,headRefName,reviewDecision,isDraft,createdAt,"
-                "statusCheckRollup,isCrossRepository,author,headRefOid")
+                "statusCheckRollup,isCrossRepository,author,headRefOid,baseRefName")
 _VIEW_FIELDS = _LIST_FIELDS + ",state,mergedAt,closedAt"
 
 
@@ -875,7 +875,8 @@ def pr_line(pr: dict) -> dict:
         else "checks running" if "running" in checks else "checks passing"
     return {"number": pr["number"], "title": pr["title"], "url": pr["url"],
             "branch": pr["headRefName"], "draft": bool(pr["isDraft"]), "review": review,
-            "checks": check, "created_at": pr["createdAt"], "head": pr.get("headRefOid")}
+            "checks": check, "created_at": pr["createdAt"], "head": pr.get("headRefOid"),
+            "base": pr.get("baseRefName")}
 
 
 def _checked_out(repo) -> dict[Path, str]:

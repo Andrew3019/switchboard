@@ -28,9 +28,19 @@ _TESTS = re.compile(r"(^|/)(tests?|__tests__|e2e)/|(^|/)(test_[^/]*|conftest\.py
 
 Files = list[tuple[str, int, int]]
 
+SHARED = "More than one task uses this worktree, so its uncommitted lines are left out"
 
-class GitError(Exception):
-    """Git could not answer, so the number it was asked for is unknown."""
+
+class Unknown(Exception):
+    """A number that cannot be read. The message says why, for the page."""
+
+
+class GitError(Unknown):
+    """Git could not answer."""
+
+    def __init__(self, detail: str):
+        super().__init__("Git could not read these lines")
+        self.detail = detail
 
 
 def _git(cwd: Path, *args: str, stdin: Optional[str] = None) -> str:
@@ -89,15 +99,19 @@ class Lines:
 
     def __init__(self):
         self._merges: dict[tuple[Path, str], str] = {}
+        self._landed: set[tuple[Path, str]] = set()
         self._said: dict[tuple, str] = {}
         self._splits: dict[tuple, list[list[int]]] = {}
         self._new: dict[str, tuple[tuple[int, int], Optional[int]]] = {}
 
-    def read(self, repo: "Repo") -> dict[str, list[dict]]:
-        """`{task: [{url, lines, merged}]}`, with `lines` None where git could not say.
+    def read(self, repo: "Repo", open_prs: list[dict]) -> dict[str, list[dict]]:
+        """`{task: [{url, lines, merged, reason?, exclude?}]}`, `lines` None where unknown.
 
+        `open_prs` is `pulls` as `tasks.sync` returned them, for the branch each one targets.
         `lines` is `[added, removed]` for code and docs, for tests, and for generated files.
-        An entry with no `url` is all the task's work that is on no pull request.
+        An entry with no `url` is the task's work on no pull request: one for what could be
+        read, and one without `lines` for what could not. `exclude` marks a pull request
+        merged into another branch, whose lines count with that branch.
         """
         db = store.connect(path=repo.db_path, readonly=True)
         try:
@@ -118,15 +132,19 @@ class Lines:
         for p in prs:
             by_task.setdefault(p["task_id"], []).append(p)
         if view is None:
-            return {tid: [_row(p, None) for p in mine] for tid, mine in by_task.items()}
-        owned: dict[str, set[str]] = {}
+            return {tid: [_row(p, None, str(GitError(""))) for p in mine]
+                    for tid, mine in by_task.items()}
+        targets = {p["url"].lower(): p.get("base") for p in open_prs}
+        used: dict[str, set[str]] = {}
         for branch, by in owners.items():
-            if len(by) == 1:
-                owned.setdefault(next(iter(by)), set()).add(branch)
+            for tid in by:
+                used.setdefault(tid, set()).add(branch)
         out = {}
-        for tid in owned.keys() | by_task.keys():
+        for tid in used.keys() | by_task.keys():
+            others = {b for b, by in owners.items() if by.keys() - {tid}}
             elsewhere = {p["branch"] for p in prs if p["task_id"] != tid}
-            rows = self._task(repo, view, by_task.get(tid, []), owned.get(tid, set()) - elsewhere)
+            rows = self._task(repo, view, by_task.get(tid, []), targets, used.get(tid, set()),
+                              others | elsewhere, elsewhere)
             if rows:
                 out[tid] = rows
         return out
@@ -154,71 +172,99 @@ class Lines:
             if p and abs(int(at) - p["ended_at"]) <= MERGE_SLACK:
                 self._merges[(repo.git_dir, p["url"])] = commit
 
-    def _task(self, repo: "Repo", view: "_Refs", prs: list[dict], owned: set[str]
-              ) -> list[dict]:
-        lines: dict[str, Optional[list]] = {}
-        seen: list[str] = []
-        live: dict[str, str] = {}
+    def _task(self, repo: "Repo", view: "_Refs", prs: list[dict],
+              targets: dict[str, Optional[str]], used: set[str], shared: set[str],
+              elsewhere: set[str]) -> list[dict]:
+        """One task's rows. Other tasks use the branches in `shared`, and have a pull request
+        for those in `elsewhere`."""
+        rows, seen, taken = [], [], set()
         merged: dict[str, Optional[str]] = {}
-        for p in sorted(prs, key=lambda p: (p["state"] == "open", p["number"]), reverse=True):
+        for p in prs:
+            tip = view.tip(p["branch"]) if view.has(p["url"]) else None
             if p["state"] == "merged":
                 commit = self._merges.get((repo.git_dir, p["url"]))
-                merged.setdefault(p["branch"], commit)
-                lines[p["url"]] = self._try(self._merged, repo, view, p, commit, seen)
-            elif view.has(p["url"]) and p["branch"] not in {*live.values(), *merged}:
-                live[p["url"]] = p["branch"]
+                merged[p["branch"]] = commit
+                lines, reason = _try(self._merged, repo, commit, seen)
+                landed, unsure = _try(self._on_default, repo, view.base, commit) \
+                    if lines else (None, None)
+                rows.append(_row(p, None if unsure else lines, reason or unsure))
+                if landed is False:
+                    rows[-1].update(exclude=True, reason="Merged into another branch, so its "
+                                                         "lines count with that one")
+            else:
+                taken.add(p["branch"])
+                lines, reason = _try(self._open, repo, view, p, targets.get(p["url"].lower()),
+                                     p["branch"] in shared)
+                tree = view.trees.get(p["branch"])
+                if lines and tree and p["branch"] in shared:
+                    changed, why_not = _try(self._uncommitted, tree)
+                    reason = why_not or (SHARED if any(changed) else None)
+                rows.append(_row(p, lines, reason))
+            if tip and not merged.get(p["branch"]):
+                seen.append(tip)
 
         def ahead(branch: str) -> int:
             return int(self._ask(repo, "rev-list", "--count", f"{view.base}..{view.tip(branch)}"))
 
-        for url, branch in live.items():
-            if view.tip(branch) and view.base and branch != view.default:
-                # An open one with nothing ahead was merged, and the store has not heard yet.
-                if self._try(ahead, branch):
-                    lines[url] = self._try(self._branch, repo, view, branch, [])
-                seen.append(view.tip(branch))
-        loose = []
-        for branch in sorted((b for b in owned - set(live.values()) if view.base
+        loose, why = [], []
+        for branch in sorted((b for b in used - taken if view.base
                               and b != view.default and view.tip(b)),
-                             key=lambda b: (self._try(ahead, b) or 0, b)):
+                             key=lambda b: (_try(ahead, b)[0] or 0, b)):
             tip = view.tip(branch)
-            kept = branch in merged and self._try(self._squashed, repo, tip, merged[branch])
-            loose.append(self._try(self._branch, repo, view, branch, [tip] if kept else seen))
+            kept = branch in elsewhere or (
+                branch in merged and _try(self._squashed, repo, tip, merged[branch])[0])
+            lines, reason = _try(self._branch, repo, view, branch, [view.base],
+                                 [tip] if kept else seen)
+            if lines and branch in shared and _any(lines):
+                lines, reason = None, SHARED
+            if lines:
+                loose.append(lines)
+            elif reason not in why:
+                why.append(reason)
             seen.append(tip)
-        rows = [_row(p, lines.get(p["url"])) for p in prs]
-        if None in loose:
-            rows.append({"url": None, "lines": None, "merged": None})
-        elif any(n for found in loose for kind in found for n in kind):
-            rows.append({"url": None, "merged": None, "lines": [
-                [sum(found[k][i] for found in loose) for i in (0, 1)] for k in range(3)]})
+        known = [[sum(found[k][i] for found in loose) for i in (0, 1)] for k in range(3)]
+        if _any(known):
+            rows.append({"url": None, "lines": known, "merged": None})
+        if why:
+            rows.append({"url": None, "lines": None, "merged": None, "reason": ". ".join(why)})
         return rows
 
-    @staticmethod
-    def _try(read, *args):
-        try:
-            return read(*args)
-        except GitError:
-            return None
+    def _merged(self, repo: "Repo", commit: Optional[str], seen: list[str]
+                ) -> list[list[int]]:
+        if not commit:
+            raise Unknown("Its merge is not in this copy of the repo")
+        parents = self._ask(repo, "rev-parse", f"{commit}^@").split()
+        if len(parents) == 1:
+            return self._between(repo, parents[0], commit)
+        seen.append(parents[1])
+        return self._between(repo, self._ask(repo, "merge-base", *parents).strip(), parents[1])
 
-    def _merged(self, repo: "Repo", view: "_Refs", p: dict, commit: Optional[str],
-                seen: list[str]) -> Optional[list]:
-        """A merged pull request: from its merge, or from its branch until that is fetched."""
-        if commit:
-            parents = self._ask(repo, "rev-parse", f"{commit}^@").split()
-            if len(parents) == 1:
-                return self._between(repo, parents[0], commit)
-            seen.append(parents[1])
-            start = self._ask(repo, "merge-base", *parents).strip()
-            return self._between(repo, start, parents[1])
-        tip = view.tip(p["branch"]) if view.has(p["url"]) else None
-        if not tip or not view.base or not p["ended_at"] \
-                or int(self._ask(repo, "show", "-s", "--format=%ct", tip)) > p["ended_at"]:
-            return None
-        start = self._ask(repo, "merge-base", tip, view.base).strip()
-        if start == tip:
-            return None
-        seen.append(tip)
-        return self._between(repo, start, tip)
+    def _on_default(self, repo: "Repo", base: Optional[str], commit: str) -> bool:
+        """Was this merge made on the default branch itself, not on a branch it took in?"""
+        if not base:
+            raise Unknown("The default branch is not in this copy of the repo")
+        key = (repo.git_dir, commit)
+        if key not in self._landed and commit in _git(
+                repo.checkout, "rev-list", "--first-parent", base, "--not",
+                f"{commit}^1").split():
+            self._landed.add(key)
+        return key in self._landed
+
+    def _open(self, repo: "Repo", view: "_Refs", p: dict, target: Optional[str],
+              shared: bool) -> list[list[int]]:
+        """An open pull request against the branch it targets, as GitHub compares it."""
+        if not view.has(p["url"]):
+            raise Unknown("It is in another repo")
+        if p["state"] == "closed":
+            raise Unknown("Closed without a merge")
+        if not target:
+            raise Unknown("Its target branch is not known yet")
+        tip, bases = view.tip(p["branch"]), view.copies(target)
+        if not tip or not bases:
+            raise Unknown("Its branch or target is not in this copy of the repo")
+        if tip == self._ask(repo, "merge-base", tip, *bases).strip():
+            raise Unknown("Its commits are already in the branch it targets")
+        return self._branch(repo, view, p["branch"], bases, [], committed=shared)
 
     def _squashed(self, repo: "Repo", tip: str, commit: Optional[str]) -> bool:
         """Was the branch merged as a new commit it has not taken in? Then its own commits
@@ -228,14 +274,17 @@ class Lines:
         return len(self._ask(repo, "rev-parse", f"{commit}^@").split()) == 1 \
             and self._ask(repo, "merge-base", commit, tip).strip() != commit
 
-    def _branch(self, repo: "Repo", view: "_Refs", branch: str,
-                seen: list[str]) -> list[list[int]]:
-        """A branch's own work: what neither the default branch nor `seen` has."""
+    def _branch(self, repo: "Repo", view: "_Refs", branch: str, bases: list[str],
+                seen: list[str], committed: bool = False) -> list[list[int]]:
+        """A branch's own work: what neither `bases` nor `seen` has. `committed` leaves out
+        what is only in its worktree."""
+        if branch in view.busy:
+            raise Unknown(f"In the middle of a {view.busy[branch]}")
         tip = view.tip(branch)
-        others = [view.base, *dict.fromkeys(seen)]
+        others = [*bases, *dict.fromkeys(seen)]
         starts = self._ask(repo, "merge-base", *(["--all"] if seen else []), tip,
                            *others).split()
-        tree = view.trees.get(branch)
+        tree = None if committed else view.trees.get(branch)
         tracked, new = self._uncommitted(tree) if tree else (False, [])
         if len(starts) == 1 and not tracked and not new:
             return self._between(repo, starts[0], tip)
@@ -295,10 +344,23 @@ class Lines:
         return count
 
 
-def _row(p: dict, lines: Optional[list]) -> dict:
+def _try(read, *args, **kw) -> tuple:
+    """`(what it read, None)`, or `(None, why not)`."""
+    try:
+        return read(*args, **kw), None
+    except Unknown as e:
+        return None, str(e)
+
+
+def _any(lines: list[list[int]]) -> bool:
+    return any(n for kind in lines for n in kind)
+
+
+def _row(p: dict, lines: Optional[list], reason: Optional[str]) -> dict:
     day = time.strftime("%Y-%m-%d", time.localtime(p["ended_at"])) \
         if p["state"] == "merged" and p["ended_at"] else None
-    return {"url": p["url"], "lines": lines, "merged": day}
+    return {"url": p["url"], "lines": lines, "merged": day,
+            **({"reason": reason} if reason else {})}
 
 
 class _Refs:
@@ -321,11 +383,16 @@ class _Refs:
         self.default = base and base.removeprefix(f"refs/remotes/{self.remote}/") \
             .removeprefix("refs/heads/")
         self.checked_out: dict[Path, str] = {}
-        for block in _git(checkout, "worktree", "list", "--porcelain").split("\n\n"):
+        self.busy: dict[str, str] = {}
+        for block in _git(checkout, "worktree", "list", "--porcelain").strip().split("\n\n"):
             found = dict(line.partition(" ")[::2] for line in block.splitlines())
-            if "branch" in found:
-                self.checked_out[Path(found["worktree"]).resolve()] = \
-                    found["branch"].removeprefix("refs/heads/")
+            tree = Path(found["worktree"]).resolve()
+            branch, doing = _underway(tree)
+            branch = found.get("branch", branch)
+            if branch:
+                self.checked_out[tree] = branch.removeprefix("refs/heads/")
+                if doing:
+                    self.busy[self.checked_out[tree]] = doing
         main = Path(store.main_checkout(checkout)).resolve()
         self.trees = {b: p for p, b in self.checked_out.items() if p != main and p.is_dir()}
 
@@ -340,6 +407,12 @@ class _Refs:
         """Is this a pull request of this repo, and not one linked from another?"""
         return self.slug is not None and _slug(url) == self.slug
 
+    def copies(self, branch: str) -> list[str]:
+        """GitHub's copy of a branch, then ours, which may have commits not pushed yet."""
+        there = self.refs.get(f"refs/remotes/{self.remote}/{branch}")
+        here = self.refs.get(f"refs/heads/{branch}")
+        return [there, here] if there and here else [there] if there else []
+
     def tip(self, branch: str) -> Optional[str]:
         """The branch's newest commit: the worktree's, else GitHub's copy unless ours is ahead."""
         here = self.refs.get(f"refs/heads/{branch}")
@@ -347,6 +420,19 @@ class _Refs:
         if not here or not there or here == there or branch in self.trees:
             return here or there
         return here if _git(self.checkout, "merge-base", here, there).strip() == there else there
+
+
+def _underway(tree: Path) -> tuple[Optional[str], Optional[str]]:
+    """The branch a rebase in this worktree took off it, and `rebase` or `merge` if one is on."""
+    where = tree / ".git"
+    if where.is_file():
+        where = tree / where.read_text().removeprefix("gitdir:").strip()
+    for name in ("rebase-merge", "rebase-apply"):
+        if (where / name).is_dir():
+            head = where / name / "head-name"
+            branch = head.read_text().strip() if head.is_file() else ""
+            return branch if branch.startswith("refs/heads/") else None, "rebase"
+    return None, "merge" if (where / "MERGE_HEAD").is_file() else None
 
 
 def _slug(url: str) -> str:
