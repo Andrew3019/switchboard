@@ -323,6 +323,7 @@ export type Result = {
   repo?: string;
   ok: boolean;
   error?: string | null;
+  name?: string;
   result?: unknown;
   id?: string;
   text?: string;

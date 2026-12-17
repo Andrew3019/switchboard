@@ -31,8 +31,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Optional
 
-from . import (agentpage, codex, collector, config, limits, newtask, pulls, stages, store, tasks,
-               terminals, usage, validate, web_stats, websocket)
+from . import (agentpage, codex, collector, config, limits, newtask, pictures, pulls, stages,
+               store, tasks, terminals, usage, validate, web_stats, websocket)
 from .herdr import EVERY_LINE, PANE_ENV, Herdr, HerdrError
 
 HOST = "127.0.0.1"
@@ -1020,6 +1020,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, self.server.cache.limits.get("fresh" in q))
         if url.path == "/api/find":
             return self._json(200, find_page(self.server.cache))
+        if url.path == "/api/picture":
+            path = pictures.find(q.get("name", [""])[0])
+            if path is None:
+                return self._json(404, {"error": "that picture is gone"})
+            return self._send(200, path.read_bytes(), mimetypes.guess_type(path.name)[0])
         if url.path == "/api/repos":
             return self._json(200, {"near": near_repos(self.server.cache)})
         if len(parts) == 5 and parts[:2] == ["api", "screen"]:
@@ -1230,7 +1235,8 @@ class Handler(BaseHTTPRequestHandler):
             n = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             n = -1
-        if not 0 <= n <= MAX_BODY:
+        picture = urllib.parse.urlsplit(self.path).path == "/api/picture/-/-/save"
+        if not 0 <= n <= (pictures.MAX_BODY if picture else MAX_BODY):
             return self._json(413, {"error": "bad or oversized body"})
         try:
             body = json.loads(self.rfile.read(n) or b"{}")
@@ -1238,6 +1244,10 @@ class Handler(BaseHTTPRequestHandler):
             body = None
         if not isinstance(body, dict):
             return self._json(400, {"error": "expected a JSON object"})
+        if picture:
+            return self._json(200, pictures.save(body.get("data")))
+        if isinstance(body.get("text"), str) and not self.path.startswith("/api/feedback/"):
+            body["text"] = pictures.with_paths(body["text"])
         parts = [urllib.parse.unquote(p) for p in
                  urllib.parse.urlsplit(self.path).path.strip("/").split("/")]
         if len(parts) != 5 or parts[0] != "api":

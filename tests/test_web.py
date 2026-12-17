@@ -1,5 +1,6 @@
 """`sb web`: the server acts as the human, admits only its own page, and reads only linked files."""
 
+import base64
 import http.client
 import json
 import os
@@ -132,6 +133,30 @@ class Guard(WebTest):
         r = self.req("GET", path, headers={**socket, **jar, **here})
         self.assertEqual((r.status, r.getheader("Sec-WebSocket-Accept")),
                          (101, "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="))
+
+    def test_a_pasted_picture_reaches_the_agent_as_a_file_and_never_a_public_issue(self):
+        png = b"\x89PNG\r\n\x1a\n" + b"x" * web.MAX_BODY
+        headers = {"Cookie": "sbweb=tok", "Origin": f"http://127.0.0.1:{self.port}",
+                   "Content-Type": "application/json"}
+        state = self.checkout.parent / "state"
+        with mock.patch.object(web.pictures, "folder", lambda: state), \
+                mock.patch.object(web, "run_sb", return_value={"ok": True}) as sb, \
+                mock.patch.object(web, "file_feedback", return_value={"ok": True}) as issue:
+            self.server.cache.discovery.repos = {"repo": self.repo}
+            saved = self.req("POST", "/api/picture/-/-/save", headers=headers, body=json.dumps(
+                {"data": base64.b64encode(png).decode()}))
+            self.assertEqual(saved.status, 200)
+            [path] = state.iterdir()
+            self.assertEqual(path.read_bytes(), png)
+            text = json.dumps({"text": f"Look: [picture {path.name}]"})
+            self.req("POST", "/api/agent/repo/worker-a/tell", headers=headers, body=text)
+            self.assertEqual(sb.call_args.args[1][-1], f"Look: [picture {path}]")
+            self.req("POST", "/api/feedback/-/bug/send", headers=headers, body=text)
+            self.assertNotIn(str(state), issue.call_args.args[1])
+            self.assertFalse(web.pictures.save(base64.b64encode(b"<svg/>").decode())["ok"])
+            for name in ("../state.db", "state.db"):
+                self.assertEqual(self.req("GET", f"/api/picture?name={name}",
+                                          headers=headers).status, 404)
 
 
 class Feedback(WebTest):

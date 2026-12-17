@@ -1,7 +1,7 @@
 import { Fragment, ReactNode, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AgentFull, Talk, enc, getJSON, plural } from "./api";
 import { render } from "./markdown";
-import { agentHref, clip } from "./parts";
+import { Pictures, agentHref, clip, withoutPictures } from "./parts";
 
 const POLL_MS = 2000;
 const NEAR_BOTTOM = 40;
@@ -110,7 +110,7 @@ const Line = memo(function Line({
   if (x.kind === "agent") return <Said text={x.text || ""} />;
   if (x.kind === "user") {
     const from = x.from === null ? "You, in the terminal" : x.from === "human" ? null : <a href={agentHref(repo, x.from!, x.at, undefined, task)} className="m lnk">{x.from}</a>;
-    return <div className={`me${x.from === "human" || x.from === null ? "" : " not-you"}`}>{from && <span className="q who">{from}</span>}{x.text}</div>;
+    return <div className={`me${x.from === "human" || x.from === null ? "" : " not-you"}`}>{from && <span className="q who">{from}</span>}{withoutPictures(x.text || "")}<Pictures text={x.text || ""} /></div>;
   }
   if (x.kind === "step") {
     const input = x.input || {};
@@ -254,7 +254,8 @@ export function Conversation({
       })}
       {waiting.map((m) => (
         <div key={m.id} className="me">
-          {m.text}
+          {withoutPictures(m.text)}
+          <Pictures text={m.text} />
           <span className="q who">{agent.menu ? <>Waiting. Answer the menu first. {open && <button className="lk" onClick={open}>Open the terminal</button>}</> : "Not read yet"}</span>
         </div>
       ))}
