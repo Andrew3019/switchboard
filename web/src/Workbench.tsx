@@ -10,6 +10,7 @@ import { LinkItem, NotThere, Outside, agentHref, inOrder, pullName, setWhen, ter
 import { GitHubAge, LoosePull, PullRow, PullSummary } from "./Pull";
 import { Where, go } from "./route";
 import { Edge, OVERLAY, PHONE, SizesContext, useWidth } from "./sizes";
+import { TaskStats } from "./Stats";
 import { TABS, Tab } from "./Tasks";
 import { CloseTask, MoveTask, Rename } from "./TaskWindows";
 import { FreeAgent } from "./Terminals";
@@ -217,6 +218,7 @@ function TaskView({ state, where, rows, panel, setPanel, up, repo, id, url, pull
     ...(ours ? [["timeline", "Timeline", null] as [Tab, string, ReactNode]] : []),
     ["files", "Files", nFiles ? <span className="n">{nFiles}</span> : null],
     ...(ours ? [["agent", "Agent", null, false, selHref(sel)] as [Tab, string, ReactNode, boolean, string]] : []),
+    ...(!url ? [["stats", "Stats", null] as [Tab, string, ReactNode]] : []),
   ];
   const stage = url ? (!ours || is === "closed" ? null : is === "merged" ? "Done" : pull?.stage ?? row?.stage) : task.stage?.stage;
   const set = url ? (is === "open" ? setWhen(now, pull?.stage_at, pull?.stage_assumed) : is ? `${is === "merged" ? "merged" : "closed"} ${ago(now, g?.ended_at ?? pull?.ended_at)}` : null)
@@ -282,6 +284,7 @@ function TaskView({ state, where, rows, panel, setPanel, up, repo, id, url, pull
   );
 
   const full = () => {
+    if (tab === "stats") return <Opened wide><TaskStats repo={repo.id} task={task} /></Opened>;
     if (tab === "agent") return agent(true);
     if (tab === "pulls") return <Opened wide>{url ? <><div className="bs from"><GitHubAge read={read} now={now} /></div>{pullBody}</> : prList(true)}</Opened>;
     if (tab === "timeline") return <Opened>{timeline}</Opened>;

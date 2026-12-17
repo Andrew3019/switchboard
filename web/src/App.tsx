@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { State, getJSON, taskHref } from "./api";
+import { Computer, ComputerButton, Machine } from "./Computer";
+import { StatsView, Work, WorkContext } from "./Stats";
 import { Find } from "./Find";
 import { HerdrNote } from "./Herdr";
-import { dropClosedAnswers, useLook, useStored } from "./hooks";
+import { dropClosedAnswers, useLook, usePoll, useStored } from "./hooks";
 import { Limits } from "./Limits";
 import { Icon, Logo } from "./marks";
 import { NeedsCard, needs } from "./Needs";
@@ -109,7 +111,17 @@ export function App() {
   const count = rows.filter((n) => !n.approved).length;
   const terminals = where.view === "terminals" || (where.view === "terminal" && !where.get("task"));
   const track = where.view === "track";
-  const bench = !terminals && !track;
+  const stats = where.view === "stats";
+  const bench = !terminals && !track && !stats;
+  const [computerOpen, setComputerOpen] = useState(false);
+  const details = computerOpen || stats || where.get("tab") === "stats";
+  const computer = usePoll<Computer>(details ? "/api/computer?details=1" : "/api/computer", details ? 2000 : 30000, "computer");
+  const work = usePoll<Work>("/api/work", 20000);
+  useEffect(() => {
+    if (!work.data?.loading) return;
+    const timer = setTimeout(work.load, 1500);
+    return () => clearTimeout(timer);
+  }, [work.data, work.load]);
   const wide = width > OVERLAY;
   const shown = wide ? panel : over;
   const showPanel = (open: boolean) => (wide ? setPanel(open) : setOver(open));
@@ -122,6 +134,7 @@ export function App() {
   const right = () => {
     if (!state) return null;
     if (question) return <LooseQuestion key={under.hash} state={state} repo={question.repo} id={question.id} rows={rows} back={home || "#/terminals"} />;
+    if (stats) return <StatsView state={state} />;
     if (track) return <TrackView state={state} order={order} phone={phone} />;
     if (where.view === "terminals") return <TerminalsView state={state} openRepo={() => setRepoWindow(true)} />;
     if (terminals) return <FreeTerminal key={where.hash} where={where} />;
@@ -140,6 +153,7 @@ export function App() {
   const newTask = state && <NewTask state={state} from={at ?? last.from} focus={focus} />;
   return (
     <SizesContext.Provider value={sizes}>
+      <WorkContext.Provider value={work.data}><Machine.Provider value={computer.data}>
       <div className={`app${order.dragging ? " dragging" : ""}${phone ? " phone" : ""}`}>
         <header className="top">
           <div className="half">
@@ -149,6 +163,7 @@ export function App() {
                 <a href={home || "#/needs"} aria-current={bench ? "page" : undefined}>Workbench</a>
                 <a href="#/track" aria-current={track ? "page" : undefined}>Track</a>
                 <a href="#/terminals" aria-current={terminals ? "page" : undefined}>Terminals</a>
+                <a href="#/stats" aria-current={stats ? "page" : undefined}>Stats</a>
               </nav>
             )}
           </div>
@@ -170,6 +185,7 @@ export function App() {
                   : <span className="hold" />}
               </>
             )}
+            <ComputerButton onOpen={setComputerOpen} />
             <Limits />
             <Popup label={<Icon name="settings" />} title="Settings" at="set">
               {() => <Settings {...look} resetSizes={phone ? undefined : sizes.reset} />}
@@ -204,6 +220,7 @@ export function App() {
         {repoWindow && <OpenRepo onClose={() => setRepoWindow(false)} />}
         {state && finding && <Find state={state} back={(asked.view === "read" ? under.hash : where.hash).replace(/^#\//, "")} onClose={() => setFinding(false)} />}
       </div>
+      </Machine.Provider></WorkContext.Provider>
     </SizesContext.Provider>
   );
 }
