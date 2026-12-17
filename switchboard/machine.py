@@ -181,6 +181,8 @@ def _identity(path: str, argv: list[str], env: Iterable[bytes]) -> Identity:
             kept[key] = os.fsdecode(value)
     app = re.search(r"/([^/]+)\.app/", path)
     name = app[1] if app else _label(argv[:1]) or os.path.basename(path)
+    if "CoreSimulator" in path or "iPhoneOS.SimulatorRuntime" in path:
+        name = "iOS Simulator"
     return Identity(name or "?", _label(argv), kept.get(b"SB_AGENT") or None,
                     kept.get(b"HERDR_PANE_ID") or None, kept.get(b"HERDR_SOCKET_PATH") or None)
 

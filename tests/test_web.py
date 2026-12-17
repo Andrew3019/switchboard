@@ -134,6 +134,24 @@ class Guard(WebTest):
                          (101, "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="))
 
 
+class Feedback(WebTest):
+    def test_it_becomes_a_labelled_issue_on_switchboard_itself(self):
+        """The first line is the title, and text that looks like a flag stays text."""
+        bin_dir = self.checkout.parent / "bin"
+        bin_dir.mkdir()
+        gh = bin_dir / "gh"
+        gh.write_text('#!/bin/sh\n{ pwd -P; printf "%s\\n" "$@"; cat; } > "$0.log"\n'
+                      'echo https://github.com/o/r/issues/1\n')
+        gh.chmod(0o755)
+        with mock.patch.dict(os.environ, {"PATH": f"{bin_dir}:{os.environ['PATH']}"}):
+            r = web.file_feedback("bug", "--web is slow\nIt takes\na minute")
+        self.assertEqual(r, {"ok": True, "url": "https://github.com/o/r/issues/1"})
+        said = (bin_dir / "gh.log").read_text().splitlines()
+        self.assertEqual(said[0], str(web.CHECKOUT))
+        self.assertLessEqual({"--title=--web is slow", "--label=sb-web", "--label=bug"}, set(said))
+        self.assertIn("It takes\na minute\n\nFiled from", "\n".join(said))
+
+
 class TaskPage(WebTest):
     def test_older_entries_are_loaded_by_the_page_and_never_by_the_list(self):
         tid = tasks.create(self.db, title="t", by="human")

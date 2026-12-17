@@ -122,6 +122,9 @@ information, is if you spawned your own worker to carry out a fix the person con
 # without saying what it was for.
 untitled_task = "Your task has no title yet. Once you know the job, and if it still has none, name it in a few plain words for the person who reads the board: `sb task rename \"<title>\"`."
 
+# Added only when the agent owns its task: a person or a dispatcher started it.
+task_title = "You own your task's title. When the job changes, update it so it still says what is being done: `sb task rename \"<title>\"`."
+
 # Added only when the agent is being placed in a named workspace.
 #
 # The last sentence came from the deleted `own-files` preset, which every agent used to pay
@@ -363,6 +366,9 @@ preset = "[preset: {name}] You applied this to your own session — it is part o
 #   {title} {url} the pull request    {head} the full commit    {short} its first characters
 approved = "Merge approved: \"{title}\" {url}, for commit {head} and nothing newer. Merge it with `gh pr merge {url} --match-head-commit {head}` plus the repo's merge method. If the newest commit is no longer {short}, this approval does not cover it: do not merge, and ask again with `sb ask human`. Fixing a conflict makes a new commit, so that needs a new approval too. If the code changed after review in a way your pull request comment does not mention, do not merge, and say so with `sb ask human` instead."
 
+# The answer to an agent that asked to merge a pull request another agent was told to merge.
+approved_elsewhere = "Merge approved, for commit {short}. {who} was told to merge it, so leave that to them."
+
 # The same approval, taken back or given to another agent.
 #   {title} {url} {head} as above
 approval_taken_back = "Approval taken back: do not merge \"{title}\" {url} at commit {head}. The approval you were sent for that commit no longer holds. If it is already merged, leave it and say so with `sb ask human`."
@@ -453,6 +459,7 @@ identity = "YOUR IDENTITY"
 role-vocabulary = "ROLE VOCABULARY"
 workspace = "YOUR WORKSPACE"
 untitled-task = "YOUR TASK"
+task-title = "YOUR TASK'S TITLE"
 operator-menu = "OPERATOR MENU"
 role-prompt = "ROLE GUIDANCE"
 ad-hoc-prompt = "CUSTOM AGENT PROMPT"
@@ -467,6 +474,10 @@ unslop = "HOW YOU WRITE"
 
 # The first message of an agent started for the text.
 brief = "The person wrote this to you. Read and follow all of it, word for word: {path}"
+
+# The same when an agent started the task because the person told it to. The file holds the
+# person's words and the job as `{agent}` wrote it.
+brief_by_agent = "This task was started by {agent}, because the person told it to. You answer to the person, not to {agent}. This file holds the person's own words and the job as {agent} wrote it. Read and follow all of it: {path}"
 
 # A message to an agent already working in the task.
 message = "The person sent this about your task. Read and follow all of it, word for word: {path}"

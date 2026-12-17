@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { State, getJSON, taskHref } from "./api";
 import { Computer, ComputerButton, Machine } from "./Computer";
+import { Feedback } from "./Feedback";
 import { StatsView, Work, WorkContext, WorkError } from "./Stats";
 import { Find } from "./Find";
 import { HerdrNote } from "./Herdr";
@@ -190,6 +191,7 @@ export function App() {
             )}
             <ComputerButton onOpen={setComputerOpen} />
             <Limits />
+            <Feedback />
             <Popup label={<Icon name="settings" />} title="Settings" at="set">
               {() => <Settings {...look} resetSizes={phone ? undefined : sizes.reset} />}
             </Popup>

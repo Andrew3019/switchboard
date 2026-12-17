@@ -46,8 +46,8 @@ task, or sends my text to the agent already on that work and brings it back if i
 closed. If that agent cannot come back, or I ask for another one, a new agent joins the same
 task. The agent gets my exact words. If the text is unclear I get a question, and nothing
 starts until I answer it. With no text, an empty agent starts and waits for my first
-message. Each job has its own Undo for 10 minutes. `sb start` starts nothing now and points
-to `sb new`. — confirmed 2026-08-09, replaced by the New task box and `sb new` 2026-12-17
+message. I can also tell any agent to start a new task for me. Each job has its own Undo for
+10 minutes. `sb start` starts nothing now and points to `sb new`. — confirmed 2026-08-09, replaced by the New task box and `sb new` 2026-12-17
 
 **A dispatcher opened with `sb start` keeps working until I close it.** It sits in a bare
 space over the repo's main checkout, bare meaning no worktree of its own. Where this file
@@ -97,13 +97,16 @@ mechanism. The two halves are separate and both true — top-ness was stamped by
 and nothing gives it now, and the role that goes with it is only asked for. — confirmed
 2026-08-14, the role list and the end of new tops 2026-12-17
 
-**Only a human may run `sb new`; agents are refused.** The refusal is on that one command,
-and an agent that needs another agent uses `sb delegate`. Asking for the dispatcher role
-there is a different act and is not refused, per the entry above. The refusal is hardcoded
-and there is no capability string standing for it, so no grant can reach it — see Explicitly
-rejected. — confirmed 2026-08-11 for `sb start`, narrowed to what the refusal actually covers
-2026-08-14, the non-grantability said out loud 2026-08-23, carried over to `sb new`
-2026-12-17
+**An agent starts a task only when Andrew tells it to.** His word in its chat or in an answer
+is enough, and it then runs `sb new "<the job>" --asked "<his exact words>"`. The result is the
+same as from the New task box: a separate task with an agent of its own, which answers to him
+and not to the agent that started it. The new task's timeline shows his words and which agent
+started it. Without his words the command is refused, and the agent may suggest the task with
+`sb ask human`. `sb` cannot check that he really said it, so this is a rule agents are told,
+with a record he can see. An agent that needs help with its own task uses `sb delegate`. Asking
+for the dispatcher role there is a different act and is not refused, per the entry above. No
+capability string stands for any of this — see Explicitly rejected. — confirmed 2026-12-17, in
+place of the 2026-08-11 rule that only a human may start one
 
 **A fork that fails refuses the spawn and tells the parent.** It never falls back to
 Andrew's own checkout. If I started the agent myself, the New task line or `sb new` tells me.
@@ -740,14 +743,22 @@ confirmed 2026-12-16
 - **Merge ready.** The review passed, and only Andrew's checks and his yes are left.
 - **Done.** Merged, or the report was delivered.
 
-A stage blocks nothing, and Merge ready is not permission to merge. A task's main agent, the
-one whose parent is not in the same task, must name the stage when it asks Andrew something,
-finishes, or starts a helper, and the command is refused without one. Any other agent that
-linked a pull request must name it too when it asks Andrew or finishes, for as long as that
-pull request is open. Between those, `sb update` adds a line to the timeline and can change
-the stage. A pull request merged on GitHub becomes Done by itself. Each pull request has its
-own stage, and the task shows the one furthest behind among its open pull requests and any
-work that has no pull request yet.
+A stage blocks nothing, and Merge ready is not permission to merge. A stage belongs to a branch
+in a task. Any agent working on that branch can set it, the latest one wins, and it can go back
+and forth. The agent the branch was made for, or was handed to, must name the stage when it
+asks Andrew something, finishes, or starts a helper, and the command is refused without one.
+The stage given with a new helper is for the branch that helper works on. Between those, `sb
+update` adds a line to the timeline and can change the stage. A pull request shows its branch's
+stage: opening one changes nothing, and merging it on GitHub sets Done. The task shows the part
+furthest behind, among its open pull requests and its branches that have none. A branch no
+agent gave a stage, such as a coordinating agent's own, does not count while another part is
+unfinished. A pull request is assumed to be Building only when no agent gave its branch a
+stage, or the last work on that branch was already Done.
+
+A question asked at Merge ready that links pull requests is about those pull requests.
+Approving the merge also answers the question, once nothing else in it waits for approval. —
+confirmed 2026-12-17, in place of the stage belonging to the main agent until a pull request
+took it over
 
 The timeline is the dated record of what happened. A task's timeline holds updates, stage
 changes, questions to Andrew with his answers, finish reports, and events `sb` sees itself,
@@ -1042,9 +1053,10 @@ lifetime: `cleanup` ends the lifetime and `restore` starts a fresh one from the 
 seed. That bound is what makes a grant cheap to give and impossible to forget about. —
 confirmed 2026-08-23
 
-**A grantable `start` or `new`.** `sb new` is a hardcoded, fail-closed, human-only gate, as
-`sb start` was, and neither is a capability string at all. A repo naming `start` in a role
-template does not reopen it. — confirmed 2026-08-23, carried over to `sb new` 2026-12-17
+**A grantable `start` or `new`.** Starting a task takes Andrew's word each time, and neither
+`start` nor `new` is a capability string at all. A repo naming `start` in a role template
+changes nothing. — confirmed 2026-08-23, worded for agents that start a task on his word
+2026-12-17
 
 **A capability for topology.** Promote is self-service and there is no topology capability
 string: re-homing your own children onto your own parent takes a right over nobody, and the

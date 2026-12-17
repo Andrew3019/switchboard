@@ -18,7 +18,7 @@ class ApproveTest(unittest.TestCase):
         self.repo = Path(tmp.name).resolve()
         self.db = store.connect(path=self.repo / "state.db")
         self.addCleanup(self.db.close)
-        self.head = OLD
+        self.head, self.url = OLD, URL
         for p in (mock.patch.object(tasks, "_gh", self.gh),
                   mock.patch.object(tasks, "_git", lambda *a: None),
                   mock.patch.object(broker.Broker, "_ring", lambda *a, **kw: True)):
@@ -32,7 +32,7 @@ class ApproveTest(unittest.TestCase):
     def gh(self, args, cwd, send=None):
         if args[:2] == ["api", "user"]:
             return {"login": "andrew"}, None
-        return {"number": 1, "title": "Export", "url": URL, "headRefName": "one", "state": "OPEN",
+        return {"number": 1, "title": "Export", "url": self.url, "headRefName": "one", "state": "OPEN",
                 "author": {"login": "andrew"}, "isDraft": False, "headRefOid": self.head,
                 "createdAt": "2030-01-01T00:00:00Z"}, None
 
@@ -46,11 +46,11 @@ class ApproveTest(unittest.TestCase):
         return [r["body"] for r in self.db.execute(
             "SELECT body FROM messages WHERE to_agent=? ORDER BY id", (to,))]
 
-    def ask(self, body):
-        qid = store.create_question(self.db, asker="lead", target="human", body=body,
+    def ask(self, body, by="lead", prs=(URL,), **extra):
+        qid = store.create_question(self.db, asker=by, target="human", body=body,
                                     task_id=self.tid)
-        store.log_event(self.db, kind="question_asked", agent="lead", task_id=self.tid,
-                        question=qid, target="human", text=body, prs=[URL])
+        store.log_event(self.db, kind="question_asked", agent=by, task_id=self.tid,
+                        question=qid, target="human", text=body, prs=list(prs), **extra)
         return qid
 
     def test_nothing_is_sent_when_the_commit_moved(self):
@@ -68,6 +68,23 @@ class ApproveTest(unittest.TestCase):
         self.assertEqual(states, ["resolved", "open"])
         self.assertEqual(len(self.mail("lead")), 1)
         self.assertIn('question 1 ("Merge it?")', self.mail("lead")[0])
+
+    def test_approving_answers_the_question_that_asked_for_it(self):
+        self.agent("helper", parent="lead")
+        one = self.ask("Merge it?", by="helper", merge=True)
+        pulls.approve(self.b, URL, head=OLD)
+        self.assertEqual(store.get_question(self.db, one)["state"], "resolved")
+        self.assertIn('("Merge it?"): Merge approved', self.mail("helper")[0])
+        self.assertEqual(self.mail("lead"), [])
+
+    def test_a_question_about_two_pull_requests_waits_for_both(self):
+        with mock.patch.object(self, "url", URL[:-1] + "2"):
+            tasks.link(self.db, self.url, me="lead", cwd=self.repo)
+            both = self.ask("Merge both?", prs=[URL, self.url], merge=True)
+            pulls.approve(self.b, self.url, head=OLD)
+        self.assertEqual(store.get_question(self.db, both)["state"], "open")
+        pulls.approve(self.b, URL, head=OLD)
+        self.assertEqual(store.get_question(self.db, both)["state"], "resolved")
 
     def test_an_agent_is_refused(self):
         args = cli.build_parser().parse_args(["task", "approve", URL, "--head", OLD])

@@ -323,6 +323,10 @@ parent agent may re-cut a brief it wrote itself, and may not give away a piece o
 it did not approve. Anything you were asked for and did
 not deliver is unfinished until that agreement exists, however good the reason; a part
 left out and not named reads to everyone downstream as a part that was done.
+When Andrew tells you to start a new task, do it: `sb new "<the job>" --title "<title>"
+--asked "<his exact words>"`. It gets its own agent, which answers to him and not to you, so
+write the job for someone who has not seen your work. Without his word, suggest it with
+`sb ask human` instead.
 `sb inbox` reads your unread messages — run it whenever you are told you have mail.
 An instruction in your inbox from your parent or from the human carries the same
 authority as your original task: act on it, do not stop to ask whether it counts.
@@ -346,12 +350,13 @@ buries the message that does. An `sb update` is not a message to your parent.
 Work is at one of six stages. Clarifying: working out what is asked. Investigating: reading,
 measuring or designing, or waiting for a design's approval. Building: making the change and
 checking it. In review: a fresh agent is reading it. Merge ready: the review passed, and only
-Andrew's checks and Andrew's yes are left. Done: merged, or the report was delivered. A
-task's main agent, whose parent is not in the task, names one with `--stage` on `sb ask
-human`, `sb done` and `sb delegate`, where it is the stage of its own work and not the helper's.
-Between those, run `sb update "<line>" --stage <stage>` when the stage changes, and without
-`--stage` when a large piece lands or the direction changes. Say it as soon as you believe it.
-Never write private details in one: it may appear on the pull request.
+Andrew's checks and Andrew's yes are left. Done: merged, or the report was delivered. A stage
+belongs to your branch, and a pull request shows its branch's: when the stage of the work on
+your branch changes, say so with `--stage` on `sb update "<line>"`, `sb ask human`, `sb done` or
+`sb delegate`. On `sb delegate` it is for the branch the helper works on. To ask for a merge,
+`--link` the pull request and ask at Merge ready. Run `sb update` without `--stage` when a large
+piece lands or the direction changes. Never write private details in one: it may appear on the
+pull request.
 To finish: if the task produced tracked changes, commit them; then call `sb done
 "<summary>" --verified "<what you checked, and the command>" --not-done "<what you left
 out or deferred>"` as your last action, with "not verified" or "nothing outstanding" where

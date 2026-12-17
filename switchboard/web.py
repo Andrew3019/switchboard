@@ -51,6 +51,8 @@ MAX_BODY = 200_000
 NOT_STARTED = 10                # seconds until text `sb new` has not saved is given back
 ENTRIES_SHOWN = 50
 MAX_ENTRIES = 100_000
+FEEDBACK_LABEL = "sb-web"
+FEEDBACK_TITLE = 120
 HUMAN = "human"
 CHECKOUT = Path(__file__).resolve().parent.parent
 SB = CHECKOUT / "bin" / "sb"
@@ -814,6 +816,28 @@ def open_repo(cache: Cache, typed: str) -> dict:
     return {"ok": True, "error": None, "repo": found.id}
 
 
+def file_feedback(kind: str, text: str) -> dict:
+    """Open an issue about the page itself on switchboard's own GitHub repo. -> {ok, url, error}."""
+    title, _, rest = text.strip().partition("\n")
+    if len(title) > FEEDBACK_TITLE:
+        title, rest = title[:FEEDBACK_TITLE - 3].rstrip() + "...", text.strip()
+    body = f"{rest.strip()}\n\nFiled from `sb web` at {_commit()}.".strip()
+    try:
+        p = subprocess.run(
+            ["gh", "issue", "create", f"--title={title}", "--body-file=-",
+             f"--label={FEEDBACK_LABEL}", f"--label={kind}"],
+            cwd=str(CHECKOUT), env=_own_env(), input=body, capture_output=True, text=True,
+            timeout=SB_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "error": "GitHub did not answer in time. Check the issues before "
+                                      "you send it again."}
+    except OSError as e:
+        return {"ok": False, "error": f"gh could not be started: {e}"}
+    if p.returncode != 0:
+        return {"ok": False, "error": p.stderr.strip() or f"gh exited {p.returncode}"}
+    return {"ok": True, "url": p.stdout.strip()}
+
+
 def _token_ok(given: Optional[str], token: str) -> bool:
     return bool(given) and hmac.compare_digest(given, token)
 
@@ -1181,6 +1205,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"ok": True})
         if kind == "repo" and verb == "open" and isinstance(body.get("folder"), str):
             return self._json(200, open_repo(cache, body["folder"]))
+        if kind == "feedback" and key in ("bug", "suggestion") and verb == "send":
+            text = body.get("text")
+            if not isinstance(text, str) or not text.strip():
+                return self._json(400, {"error": "the text is empty"})
+            return self._json(200, file_feedback(key, text))
         if kind == "terminal" and verb != "open":
             return self._json(200, self._terminal(key, verb, body))
         repo = self._repo(rid)

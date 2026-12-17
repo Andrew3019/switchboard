@@ -1,8 +1,8 @@
 """Stages and the timeline: how far a task is, and what happened on the way.
 
-A pull request's stage is saved on its `task_prs` row. A main agent's own work, which has no
-pull request yet, has the stage its latest event set. A task shows whichever is furthest
-behind. The timeline is a filtered read of `events`; nothing here is a second copy of it.
+A stage belongs to a branch in a task. While the branch has an open pull request it is saved on
+that `task_prs` row, and otherwise it is the one the latest event set. A task shows whichever
+part is furthest behind. The timeline is a filtered read of `events`, never a second copy.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ import re
 import sqlite3
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Iterable, Optional, Sequence
+from typing import NamedTuple, Optional, Sequence
 
 from . import store, tasks
 
@@ -26,10 +26,10 @@ STAGES = {
     "Done": "Merged, or the report was delivered.",
 }
 RANK = {s: n for n, s in enumerate(STAGES)}
-FIRST, ASSUMED, DONE = "Clarifying", "Building", "Done"
+FIRST, ASSUMED, MERGE_READY, DONE = "Clarifying", "Building", "Merge ready", "Done"
 
-STARTED = "stage_started"       # a main agent's own work began, or it became a main agent
-SPAWNED = "stage_set"           # the stage a main agent named when it started a helper
+STARTED = "stage_started"       # an agent began on a branch, or was handed one with `after`
+SPAWNED = "stage_set"           # the stage named when a helper was started, for its branch
 UPDATE = "update"
 YOU_ASKED = "you_asked"         # the text a person typed to `sb new`, as it reached a task
 APPROVED, TAKEN_BACK = "merge_approved", "merge_taken_back"
@@ -41,7 +41,7 @@ SENTENCE_MAX = 300
 
 
 class Refused(ValueError):
-    """A command that did nothing, because it needs a stage or a pull request named."""
+    """A command that did nothing, because it needs a stage."""
 
 
 def parse(value: str) -> str:
@@ -108,8 +108,16 @@ class History:
         self.prs = {r["url"].lower(): r for r in db.execute(
             "SELECT * FROM task_prs WHERE task_id IS NOT NULL")}
         self._into = dict(db.execute("SELECT id, moved_to FROM tasks").fetchall())
-        self.own: dict[tuple, Optional[dict]] = {}
+        # `(task, branch)` to the stage of what has no pull request, and where each agent is.
+        self.work: dict[tuple, dict] = {}
+        # `(task, branch)` to the last stage an agent gave it, with a pull request or without.
+        self.given: dict[tuple, dict] = {}
+        self.on: dict[tuple, Optional[str]] = {
+            (m["name"], m["spawn"]): m["branch"] for found in self.agents.values() for m in found}
+        self._was: dict[tuple, str] = {}
+        self._loose: dict[tuple, list[int]] = {}
         self.asked_on: dict[int, list[str]] = {}
+        self.merges: dict[int, list[str]] = {}
         self.linkers: dict[str, Optional[tuple]] = {}
         self.approvals: dict[str, dict] = {}
         self._task: dict[str, list[dict]] = {}
@@ -121,6 +129,39 @@ class History:
         ids = self._spawns.get(name, [])
         n = bisect.bisect_right(ids, at)
         return (name, ids[n - 1] if n else None)
+
+    def branch(self, tid: Optional[str], name: Optional[str]) -> tuple:
+        """The key of a branch in a task, the same one after the branch is renamed."""
+        while (tid, name) in self._was:
+            name = self._was[(tid, name)]
+        return tid, name
+
+    def open_prs(self, key: tuple) -> list[sqlite3.Row]:
+        """The open pull requests on a branch, somebody else's left out."""
+        return [r for r in self.prs.values() if r["state"] == "open" and counts(r)
+                and self.branch(r["task_id"], r["branch"]) == key]
+
+    def unlinked(self, key: tuple) -> list[int]:
+        """The updates written on a branch that went on no pull request."""
+        return self._loose.get(key, [])
+
+    def _set(self, key: tuple, stage: str, at: int, *, assumed: bool = False,
+             given: bool = True) -> bool:
+        """Save the stage of a branch. The same one again keeps its age. -> whether it changed."""
+        was = self.work.get(key)
+        same = was is not None and was["stage"] == stage
+        self.work[key] = {"stage": stage, "at": was["at"] if same else at, "assumed": assumed,
+                          "given": given or bool(same and was["given"])}
+        if given:
+            self._give(key, stage, at)
+        return not same
+
+    def _give(self, key: tuple, stage: str, at: int) -> None:
+        if self.given.get(key, {}).get("stage") != stage:
+            self.given[key] = {"stage": stage, "at": at}
+
+    def _pr_key(self, url: str) -> tuple:
+        return self.branch(self.prs[url]["task_id"], self.prs[url]["branch"])
 
     def _where(self, tid: Optional[str]) -> Optional[str]:
         while tid and self._into.get(tid):
@@ -147,8 +188,8 @@ class History:
             for m in found:
                 life = (m["name"], m["spawn"])
                 if life in self.mains and life not in began:
-                    self.own[life] = {"stage": ASSUMED, "at": m["created_at"] or 0,
-                                      "assumed": True}
+                    self._set((tid, m["branch"]), ASSUMED, m["created_at"] or 0,
+                              assumed=True, given=False)
                     self._add(tid, None, {"id": m["spawn"] or 0, "at": m["created_at"] or 0,
                                           "agent": m["name"], "kind": "event",
                                           "text": "Started"})
@@ -168,15 +209,25 @@ class History:
                     **row, "text": "Task closed" if kind == "task_closed" else "Task reopened"})
                 continue
             if kind == YOU_ASKED:
-                self._add(self._where(e["task_id"]), None, {**row, "kind": "asked", "text": p["text"]})
+                line = {**row, "text": f"{p['by']} started this task because you told it: "
+                                       f"\"{' '.join(p['text'].split())}\""} if p.get("by") \
+                    else {**row, "kind": "asked", "text": p["text"]}
+                self._add(self._where(e["task_id"]), None, line)
                 continue
             if kind == STARTED:
                 life = (p["name"], p["spawn"])
-                self.own[life] = p["stage"] and {"stage": p["stage"], "at": e["created_at"],
-                                                 "assumed": bool(p.get("assumed"))}
-                if p["stage"]:
-                    self._add(self.home.get(life), None, {
-                        **row, "agent": p["name"], "stage": p["stage"],
+                tid = self.home.get(life)
+                if p.get("branch"):
+                    self.on[life] = p["branch"]
+                on = self.branch(tid, self.on.get(life))
+                if p.get("stage"):
+                    self._set(on, p["stage"], e["created_at"],
+                              assumed=bool(p.get("assumed")), given=False)
+                elif "branch" not in p:
+                    self.work.pop(on, None)         # an older `sb`: the pull request has it
+                if life in self.mains:
+                    self._add(tid, None, {
+                        **row, "agent": p["name"], "stage": p.get("stage"),
                         "text": "Took over from " + p["after"] if p.get("after")
                         else "Started"})
                 continue
@@ -190,12 +241,23 @@ class History:
             urls = [key(u) for u in p.get("prs") or []]
             if e["id"] in joined:
                 urls.append(joined[e["id"]])
-            before = self.own.get(life)
+            here = p.get("branch") or self.on.get(life)
+            if p.get("was") and self.branch(home, p["was"]) != self.branch(home, here):
+                self._was[(home, here)] = p["was"]
+            on = self.branch(home, here)
+            if p.get("branch") and kind != SPAWNED:
+                self.on[life] = here
+            changed = False
             if p.get("own") and stage:
-                self.own[life] = {"stage": stage, "at": e["created_at"], "assumed": False}
+                changed = self._set(on, stage, e["created_at"])
             elif kind == "done" and "stage" not in p and life not in began \
                     and life in self.mains:
-                self.own[life] = {"stage": DONE, "at": e["created_at"], "assumed": True}
+                self._set(on, DONE, e["created_at"], assumed=True, given=False)
+            if kind == UPDATE and not urls:
+                self._loose.setdefault(on, []).append(e["id"])
+            for u in urls:
+                if stage and u in self.prs and counts(self.prs[u]):
+                    self._give(self._pr_key(u), stage, e["created_at"])
             moved = {u for u in urls if stage and stage_of.get(u) != stage}
             stage_of.update({u: stage for u in urls if stage})
             if kind == UPDATE:
@@ -207,14 +269,16 @@ class History:
                 for u in urls:
                     if u in self.prs:
                         homes.setdefault(self.prs[u]["task_id"], []).append(u)
-                for tid, on in (homes or {home: []}).items():
-                    self._add(tid, on[0] if len(on) == 1 else None, line)
+                for tid, its in (homes or {home: []}).items():
+                    self._add(tid, its[0] if len(its) == 1 else None, line)
                 continue
             bare = {**row, "kind": "stage", "stage": stage, "text": None}
             for u in moved:
                 self._pr.setdefault(u, []).append(bare)
             if kind == "question_asked":
                 self.asked_on[p["question"]] = urls
+                if p.get("merge"):
+                    self.merges[p["question"]] = urls
             if kind in ("question_asked", "question_escalated"):
                 if kind == "question_escalated" or p.get("target") == tasks.HUMAN:
                     full = {**row, "kind": "question", "question": p["question"], "stage": stage,
@@ -230,7 +294,7 @@ class History:
                 full = {**row, "stage": stage, "text": f"Started {p['spawned']}"}
             else:
                 full = None
-            if not full and (moved or (p.get("own") and (before or {}).get("stage") != stage)):
+            if not full and (moved or changed):
                 full = bare
             if full:
                 saved = self._add(home, urls[0] if len(urls) == 1 else None, full)
@@ -254,8 +318,25 @@ class History:
             self._add(self.prs[url]["task_id"], url, {**row, "text": text})
 
     def _pull(self, kind: str, e, p: dict, url: str, row: dict, stage_of: dict) -> None:
-        if p.get("took"):
-            self.own[self.life(p["took"], e["id"])] = None
+        if p.get("took"):                           # an older `sb`: whatever its branch was
+            life = self.life(p["took"], e["id"])
+            self.work.pop(self.branch(self.home.get(life), self.on.get(life)), None)
+        if url in self.prs and counts(self.prs[url]):
+            on = self._pr_key(url)
+            if p.get("state") == "merged" or kind == "pr_merged":
+                if on in self.given and (p.get("ended_at") or 0) >= self.given[on]["at"]:
+                    del self.given[on]
+            elif p.get("stage") and (kind == "pr_claimed" or p.get("given")):
+                self._give(on, p["stage"], e["created_at"])
+        if kind in ("pr_linked", "pr_reopened") and url in self.prs and counts(self.prs[url]):
+            on, home = self.prs[url]["branch"], self._where(e["task_id"])
+            if p.get("was") and self.branch(home, p["was"]) != self.branch(home, on):
+                self._was[(home, on)] = p["was"]
+            for key in {self.branch(tid, on) for tid in (home, self.prs[url]["task_id"])}:
+                was = self.work.get(key)
+                if was and (p.get("state", "open") == "open"
+                            or (p.get("ended_at") or 0) >= was["at"]):
+                    del self.work[key]
         if kind == "pr_linked":
             by = e["agent"] if p.get("how") == "command" else None
             self.linkers[url] = by and self.life(by, e["id"])
@@ -329,22 +410,32 @@ class History:
         """`{stage, at, assumed, counts}`: the stage furthest behind among what counts."""
         found = self.agents.get(tid, [])
         prs = [p for p in self.prs.values() if p["task_id"] == tid and counts(p)]
-        own = [(m, self.own.get((m["name"], m["spawn"]))) for m in found]
+        own = {key: x for key, x in self.work.items() if key[0] == tid}
+        here = {self.branch(tid, self.on.get((m["name"], m["spawn"])))
+                for m in found if not m["closed"]}
         left = [{"stage": p["stage"], "at": p["stage_at"], "assumed": bool(p["stage_assumed"])}
                 for p in prs if p["state"] == "open" and p["stage"]]
-        left += [o for m, o in own if o and not m["closed"]]
+        at_work = [x for key, x in own.items() if key in here]
+        left += [x for x in at_work if x["given"] or x["assumed"]]
+        # A branch no agent gave a stage counts only once every other part is finished.
+        if all(x["stage"] == DONE for x in left):
+            left += [x for x in at_work if not (x["given"] or x["assumed"])]
         if left:
             low = min(left, key=lambda x: (RANK[x["stage"]], x["at"] or 0))
             seen = sorted({x["stage"] for x in left}, key=RANK.get, reverse=True)
-            return {**low, "counts": [{"stage": s, "n": sum(x["stage"] == s for x in left)}
+            return {**_bare(low), "counts": [{"stage": s, "n": sum(x["stage"] == s for x in left)}
                                       for s in seen] if len(seen) > 1 else []}
         past = [{"stage": DONE, "at": p["ended_at"], "assumed": False}
                 for p in prs if p["state"] == "merged"]
-        past += [o for _, o in own if o]
+        past += own.values()
         past += [{"stage": p["stage"], "at": p["stage_at"], "assumed": bool(p["stage_assumed"])}
                  for p in prs if p["state"] == "closed" and p["stage"]]
         last = max(past, key=lambda x: (x["stage"] == DONE, x["at"] or 0), default=None)
-        return {**(last or {"stage": None, "at": None, "assumed": False}), "counts": []}
+        return {**_bare(last or {"stage": None, "at": None, "assumed": False}), "counts": []}
+
+
+def _bare(x: dict) -> dict:
+    return {k: x[k] for k in ("stage", "at", "assumed")}
 
 
 def _newest_first(lines: list[dict]) -> list[dict]:
@@ -377,21 +468,27 @@ def shown(pr) -> dict:
 
 @dataclass
 class Landing:
-    """What one command will set: the pull requests, the agent's own work, or nothing."""
+    """What one command will set: pull requests, or a branch that has none."""
     stage: Optional[str] = None
     prs: list[str] = field(default_factory=list)
     own: bool = False
+    merge: bool = False                 # a question about merging exactly `prs`
     titles: list[str] = field(default_factory=list)
     branch: Optional[str] = None
+    was: Optional[str] = None           # what the branch was called before
     worktree: Optional[str] = None
     notes: list[str] = field(default_factory=list)
 
+    def place(self) -> dict:
+        return {"branch": self.branch, "worktree": self.worktree,
+                **({"was": self.was} if self.was else {})}
+
     def payload(self) -> dict:
         """What the event that carries this stage records about it."""
-        if not (self.prs or self.own):
+        if not self.stage:
             return {}
-        return {"stage": self.stage, "prs": self.prs, "own": self.own,
-                "branch": self.branch, "worktree": self.worktree}
+        out = {"stage": self.stage, "prs": self.prs, "own": self.own}
+        return {**out, "merge": True} if self.merge else {**out, **self.place()}
 
 
 def is_main(db: sqlite3.Connection, name: str, tid: Optional[str]) -> bool:
@@ -422,93 +519,86 @@ def _has_branch(cwd, branch: str) -> bool:
     return tasks._git(cwd, "show-ref", "--verify", f"refs/heads/{branch}") is not None
 
 
-def plan(db: sqlite3.Connection, me: str, *, stage: Optional[str], prs: Sequence[str] = (),
-         cwd: Path, must: Optional[str] = None, line: bool = False) -> Landing:
+class Place(NamedTuple):
+    branch: Optional[str]
+    was: Optional[str]
+
+
+def place(past: History, tid: str, name: str, cwd) -> Place:
+    """The branch an agent's work is on: the one checked out, or its last one when that is
+    the default branch or none. `was` is the branch's earlier name, if the task knows it."""
+    here = (tasks._git(cwd, "branch", "--show-current") or "").strip() or None
+    last = past.on.get(past.life(name, 2 ** 62))
+    if here is None or here == default_branch(cwd):
+        return Place(last or here, None)
+    known = {b for t, b in past.work if t == tid} | {
+        r["branch"] for r in past.prs.values() if r["task_id"] == tid} | {last}
+    log = tasks._git(cwd, "log", "-g", "--format=%gs", f"refs/heads/{here}", "--") or ""
+    old = re.findall(r"^Branch: renamed refs/heads/(\S+) to ", log, re.M)
+    return Place(here, next((b for b in old if b in known and b != here), None))
+
+
+def made_for(db: sqlite3.Connection, name: str) -> bool:
+    """Was this agent's branch made for it, or handed to it? Only such an agent must name a
+    stage. A branch made for an agent has the agent's name."""
+    row = store.get_agent(db, name)
+    if row is None or row["branch"] is None:
+        return False
+    return row["branch"] == name or any(
+        (p["name"], p["spawn"]) == (name, _spawn(db, name)) and p.get("after")
+        for p in (json.loads(e["payload"]) for e in db.execute(
+            "SELECT payload FROM events WHERE kind=?", (STARTED,))))
+
+
+def plan(db: sqlite3.Connection, me: str, *, stage: Optional[str], cwd: Path,
+         must: bool = False, line: bool = False, links: Sequence[str] = (),
+         tid: Optional[str] = None) -> Landing:
     """Work out what a command sets, and refuse it here if it may not run. Saves nothing.
 
-    `must` says the command needs a stage: `report` from a main agent and from one with a pull
-    request open, `spawn` from a main agent only. `line` is an update, which lands somewhere
-    even without a stage.
+    `must` says the command needs a stage from the agent the branch was made for. `line` is an
+    update, which has a place even without a stage. `links` are what a question links: at Merge
+    ready it is about the open pull requests among them. `tid` is the task of a caller in none.
     """
     stage = parse(stage) if stage is not None else None
-    tid = tasks.of_agent(db, me) if ready(db) else None
+    tid = (tasks.of_agent(db, me) or tid) if ready(db) else None
     if tid is None:
         return Landing(notes=["you are in no task, so there is no stage to set"] if stage
                        else [])
-    main, mine = is_main(db, me, tid), linked_open(db, me)
-    if must and stage is None and (main or (must == "report" and mine)):
-        raise Refused(
-            "say what stage " + ("your own work is at" if must == "spawn" else "the work is at")
-            + f". Nothing was sent, saved or started. {_six()}")
+    if must and stage is None and made_for(db, me):
+        raise Refused(f"say what stage the work is at. Nothing was sent, saved or started. "
+                      f"{_six()}")
     if stage is None and not line:
         return Landing()
-    out = Landing(stage=stage, branch=(tasks._git(cwd, "branch", "--show-current") or "").strip()
-                  or None, worktree=str(Path(cwd).resolve()))
-    if not (main or mine):
-        ignored = [w for w, said in (("stage", stage), ("--pr", prs)) if said]
-        if ignored:
-            out.notes.append(f"only your task's main agent sets these, so your "
-                             f"{' and '.join(ignored)} was ignored")
-        out.stage = None
-        return out
-    rows = [_named(db, me, tid, url, main=main, stage=stage) for url in prs] \
-        or _here(db, me, tid, out.branch, cwd, main=main, mine=mine)
+    past = History(db)
+    about = {found[0].lower() for found in map(tasks.github_url, links) if found} \
+        if stage == MERGE_READY else set()
+    rows = [r for url, r in past.prs.items() if url in about and r["task_id"] == tid
+            and r["state"] == "open" and counts(r)]
+    out = Landing(stage=stage, merge=bool(rows))
+    if not rows and tasks.of_agent(db, me) is None:
+        return Landing(notes=["you are in no task, so there is no stage to set"])
+    if not rows:
+        out.branch, out.was = place(past, tid, me, cwd)
+        out.worktree = str(Path(cwd).resolve())
+        rows = past.open_prs(past.branch(tid, out.was or out.branch))
     out.prs = [r["url"] for r in rows]
     out.titles = [r["title"] or r["url"] for r in rows]
-    out.own = main and not rows
-    if not rows and not main and stage:
-        out.stage = None
-        out.notes.append("this branch has no pull request of yours, so your stage was ignored. "
-                         "Name one with --pr")
+    out.own = not rows
     return out
-
-
-def _named(db: sqlite3.Connection, me: str, tid: str, url: str, *, main: bool,
-           stage: Optional[str]) -> sqlite3.Row:
-    found = tasks.github_url(url)
-    if not found or found[1] != "pull":
-        raise Refused(f"--pr {url!r} is not a pull request URL")
-    row = tasks._pr_row(db, found[0])
-    if row is None or row["task_id"] != tid:
-        raise Refused(f"{found[0]} is not in your task. Link it first: sb task link {found[0]}")
-    if not counts(row):
-        raise Refused(f"somebody else opened {found[0]}, so it has no stage and no timeline")
-    if not main and row["linked_by"] != me:
-        raise Refused(f"another agent linked {found[0]}, so only that agent or your task's "
-                      f"main agent can write to it")
-    if stage and row["state"] != "open":
-        raise Refused(f"{found[0]} is already {row['state']}, so its stage is settled")
-    return row
-
-
-def _here(db: sqlite3.Connection, me: str, tid: str, branch: Optional[str], cwd, *, main: bool,
-          mine: list) -> list:
-    """The pull requests the checked-out branch stands for. Empty is the agent's own work."""
-    open_ = mine if not main else db.execute(
-        "SELECT * FROM task_prs WHERE task_id=? AND state='open' AND COALESCE(ours, 1)=1",
-        (tid,)).fetchall()
-    on = [r for r in open_ if branch and r["branch"] == branch]
-    if on:
-        return on
-    if branch is None or branch == default_branch(cwd):
-        if len(mine) > 1:
-            raise Refused(
-                "you have several open pull requests and this checkout is on none of their "
-                "branches. Nothing was sent, saved or started. Say which with --pr (more than "
-                "one is fine):\n" + "\n".join(f"  --pr {r['url']}  {r['title'] or ''}".rstrip()
-                                              for r in mine))
-        return mine
-    renamed = len(mine) == 1 and not (mine[0]["branch"] and _has_branch(cwd, mine[0]["branch"]))
-    return mine if renamed else []
 
 
 def save(db: sqlite3.Connection, landing: Landing) -> dict:
     """Write the stage inside the caller's transaction. -> the fields its event carries."""
     if landing.stage:
-        db.executemany("UPDATE task_prs SET stage=?, stage_at=?, stage_assumed=0 "
-                       "WHERE url=? AND state='open'",
-                       [(landing.stage, store.now(), u) for u in landing.prs])
+        for url in landing.prs:
+            set_pr(db, url, landing.stage, store.now())
     return landing.payload()
+
+
+def set_pr(db: sqlite3.Connection, url: str, stage: str, at: int) -> None:
+    """Save the stage of an open pull request. The same one again keeps its age."""
+    db.execute("UPDATE task_prs SET stage_at=CASE WHEN stage=? THEN stage_at ELSE ? END, "
+               "stage=?, stage_assumed=0 WHERE url=? AND state='open'", (stage, at, stage, url))
 
 
 def others(db: sqlite3.Connection, me: str, landing: Landing) -> list[str]:
@@ -521,19 +611,19 @@ def said(landing: Landing) -> str:
     """`Building, on the pull request "Export"`, for the command that set it."""
     where = " and ".join(f'"{t}"' for t in landing.titles)
     where = f"on the pull request {where}" if where else \
-        "on your own work, which has no pull request yet" if landing.own else "on the task"
+        f"on the branch {landing.branch}" if landing.branch else "on the task"
     return ", ".join(x for x in (landing.stage, where) if x)
 
 
 def update(db: sqlite3.Connection, me: str, text: str, *, more: Optional[str] = None,
-           stage: Optional[str] = None, prs: Sequence[str] = (), cwd: Path) -> Landing:
+           stage: Optional[str] = None, cwd: Path) -> Landing:
     """Add one entry to the timeline, and change the stage if one is given."""
     tid = None if me == tasks.HUMAN else tasks.ensure(db, me)
     if tid is None:
         raise ValueError("`sb update` is for an agent that works in a task, and you are in none")
-    landing = plan(db, me, stage=stage, prs=prs, cwd=cwd, line=True)
+    landing = plan(db, me, stage=stage, cwd=cwd, line=True)
     with store.mutation(db):
-        where = {**save(db, landing), "branch": landing.branch, "worktree": landing.worktree}
+        where = {"prs": landing.prs, **save(db, landing), **landing.place()}
         store.log_event(db, kind=UPDATE, agent=me, task_id=tid, commit=False, text=text,
                         more=more, **where)
     return landing
@@ -544,26 +634,32 @@ def update(db: sqlite3.Connection, me: str, text: str, *, more: Optional[str] = 
 # ---------------------------------------------------------------------------
 
 
-def _start(db: sqlite3.Connection, tid: str, name: str, spawn: Optional[int],
-           stage: Optional[str], **extra) -> None:
+def _start(db: sqlite3.Connection, tid: str, name: str, branch: Optional[str],
+           stage: Optional[str] = None, **extra) -> None:
     """Logged against no agent, because an event that names one counts as its activity."""
-    store.log_event(db, kind=STARTED, task_id=tid, commit=False, name=name, spawn=spawn,
-                    stage=stage, **extra)
+    store.log_event(db, kind=STARTED, task_id=tid, commit=False, name=name,
+                    spawn=_spawn(db, name), branch=branch, stage=stage, **extra)
 
 
 def begin(db: sqlite3.Connection, name: str) -> None:
-    """Start a newly spawned agent's own work, if it is a main agent."""
-    tid = tasks.of_agent(db, name)
-    if is_main(db, name, tid):
-        _start(db, tid, name, _spawn(db, name), FIRST)
+    """Record the branch a newly spawned agent is on, and start that branch if it is new."""
+    row, past = store.get_agent(db, name), History(db)
+    tid = row["task_id"]
+    branch, _ = place(past, tid, name, row["cwd"] or "/")
+    key = past.branch(tid, branch)
+    new = row["branch"] == name or not (key in past.work or past.open_prs(key))
+    _start(db, tid, name, branch, FIRST if new else None)
 
 
-def stepped_out(db: sqlite3.Connection, was: str, children: Iterable[str]) -> None:
-    """Give a stage to each child that became a main agent because `was` handed it up."""
-    for name in children:
-        tid = tasks.of_agent(db, name)
-        if tid and is_main(db, name, tid):
-            _start(db, tid, name, _spawn(db, name), ASSUMED, after=was)
+def hand_over(db: sqlite3.Connection, was: str, children: Sequence[str]) -> Optional[str]:
+    """Give `was`'s branch to the first of these children that works on it. -> which one."""
+    mine = store.get_agent(db, was)["branch"]
+    heir = next((n for n in children if mine and store.get_agent(db, n)["branch"] == mine), None)
+    tid = heir and tasks.of_agent(db, heir)
+    if tid:
+        past = History(db)
+        _start(db, tid, heir, past.on.get(past.life(heir, 2 ** 62)), after=was)
+    return heir
 
 
 def _spawn(db: sqlite3.Connection, name: str) -> Optional[int]:
@@ -587,53 +683,27 @@ def first_day(db: sqlite3.Connection) -> None:
 def settle(db: sqlite3.Connection) -> None:
     """Start each open pull request that has no stage at an assumed one. Safe to repeat.
 
-    An `sb` from before stages saves one without, also after the store was upgraded. The main
-    agent of such a pull request has no own work.
+    An `sb` from before stages saves one without, also after the store was upgraded.
     """
-    blank = db.execute("SELECT * FROM task_prs WHERE state='open' AND task_id IS NOT NULL "
-                       "AND stage IS NULL AND COALESCE(ours, 1)=1").fetchall()
-    every = tasks.members(db) if blank else {}
-    for pr in blank:
-        db.execute("UPDATE task_prs SET stage=?, stage_at=?, stage_assumed=1 WHERE url=?",
-                   (ASSUMED, store.now(), pr["url"]))
-        found = every.get(pr["task_id"], [])
-        for m in found:
-            if (m["name"], m["spawn"]) not in mains(found) or m["deleted"]:
-                continue
-            if pr["linked_by"] == m["name"] or (pr["branch"] and pr["branch"] == m["branch"]):
-                if pr["linked_how"] == "branch":
-                    db.execute("UPDATE task_prs SET linked_by=? WHERE url=?",
-                               (m["name"], pr["url"]))
-                _start(db, pr["task_id"], m["name"], m["spawn"], None)
+    db.execute("UPDATE task_prs SET stage=?, stage_at=?, stage_assumed=1 WHERE state='open' "
+               "AND task_id IS NOT NULL AND stage IS NULL AND COALESCE(ours, 1)=1",
+               (ASSUMED, store.now()))
 
 
-def take_over(db: sqlite3.Connection, tid: str, name: Optional[str], *, stage: Optional[str],
-              worktree: Optional[str]) -> dict:
-    """What a pull request being linked takes from the agent `name` that worked on it.
+def opening(db: sqlite3.Connection, tid: str, branch: Optional[str],
+            was: Optional[str] = None) -> dict:
+    """The stage a pull request opens with, its branch's, and the updates that join it.
 
-    `stage` is one given with the link. A helper's pull request takes no stage over, and work
-    that was Done gives an assumed Building.
+    It is an assumed Building where no agent gave the branch a stage, or gave it Done: that was
+    for work before this pull request.
     """
-    out = {"stage": stage or ASSUMED, "assumed": stage is None, "took": None, "joined": []}
-    row = name and store.get_agent(db, name)
-    if not row:
-        return out
     past = History(db)
-    life = past.life(name, 2 ** 62)
-    if life in past.mains:
-        own = past.own.get(life)
-        out["took"] = name
-        if own and stage is None and own["stage"] != DONE:
-            out.update(stage=own["stage"], assumed=own["assumed"])
-    joined = {i for r in db.execute(
-        "SELECT payload FROM events WHERE kind IN ('pr_linked', 'pr_claimed')")
-        for i in json.loads(r["payload"]).get("joined") or []}
-    for e in db.execute("SELECT id, payload FROM events WHERE kind=? AND agent=? AND id>? "
-                        "ORDER BY id", (UPDATE, name, life[1] or 0)):
-        p = json.loads(e["payload"])
-        if not p.get("prs") and p.get("worktree") == worktree and e["id"] not in joined:
-            out["joined"].append(e["id"])
-    return out
+    key = past.branch(tid, was or branch)
+    now = past.given.get(key)
+    if now and now["stage"] != DONE:
+        return {"stage": now["stage"], "at": now["at"], "assumed": False,
+                "joined": past.unlinked(key)}
+    return {"stage": ASSUMED, "at": store.now(), "assumed": True, "joined": past.unlinked(key)}
 
 
 def wants_summary(pr) -> bool:
