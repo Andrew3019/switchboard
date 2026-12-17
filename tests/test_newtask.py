@@ -130,7 +130,10 @@ class NewTaskTest(unittest.TestCase):
         [real] = self.agents()
         store.claim_agent(self.db, name="worker-dead", role="worker", task_id=real["task_id"])
         store.set_state(self.db, "worker-dead", "failed")
-        self.h.states_by_name = {real["name"]: "idle"}
+        store.log_event(self.db, kind="spawn_failed", agent="worker-dead")
+        self.db.execute("UPDATE events SET created_at=created_at+60 WHERE agent='worker-dead'")
+        self.db.commit()
+        Broker(self.db, self.h, repo=self.repo).cleanup([real["name"]], force=True, me="human")
         with self.decided(job("shop", "More", task=real["task_id"])):
             self.request("request-2").start("also this")
         [told] = self.db.execute("SELECT to_agent FROM messages WHERE kind='request'").fetchall()
