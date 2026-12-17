@@ -170,8 +170,8 @@ class TaskPage(WebTest):
             t = web.task_page(self.repo, cache, tid, entries)[1]["task"]
             return [x["text"] for x in t["timeline"]], t["older"], [q["id"] for q in t["questions"]]
 
-        self.assertEqual(page(1), (["look?"], 1, [qid]))
-        self.assertEqual(page(50), (["look?", "Started"], 0, [qid]))
+        self.assertEqual(page(1), (["look?", "t"], 1, [qid]))
+        self.assertEqual(page(50), (["look?", "Started", "t"], 0, [qid]))
 
     def test_the_page_is_told_which_questions_ask_for_a_merge(self):
         tid = tasks.create(self.db, title="t", by="human")

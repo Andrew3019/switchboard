@@ -36,7 +36,9 @@ APPROVED, TAKEN_BACK = "merge_approved", "merge_taken_back"
 _SETS = (UPDATE, SPAWNED, "question_asked", "done", "done_repeated")
 _READ = _SETS + (STARTED, "question_escalated", "question_answered", "pr_linked",
                  "pr_claimed", "pr_renamed", "pr_merged", "pr_closed", "pr_reopened",
-                 "task_closed", "task_reopened", APPROVED, TAKEN_BACK, YOU_ASKED)
+                 "task_closed", "task_reopened", "question_withdrawn", "question_resolved",
+                 APPROVED, TAKEN_BACK, YOU_ASKED)
+_ENDED = {store.Q_OPEN: "waiting", store.Q_RESOLVED: "answered", store.Q_WITHDRAWN: "withdrawn"}
 SENTENCE_MAX = 300
 
 
@@ -107,7 +109,9 @@ class History:
         self._spawns = {n: sorted(ids) for n, ids in spawns.items()}
         self.prs = {r["url"].lower(): r for r in db.execute(
             "SELECT * FROM task_prs WHERE task_id IS NOT NULL")}
-        self._into = dict(db.execute("SELECT id, moved_to FROM tasks").fetchall())
+        self._tasks = {r["id"]: r for r in db.execute("SELECT * FROM tasks")}
+        self._questions = dict(db.execute("SELECT id, state FROM questions").fetchall())
+        self._into = {tid: r["moved_to"] for tid, r in self._tasks.items()}
         # `(task, branch)` to the stage of what has no pull request, and where each agent is.
         self.work: dict[tuple, dict] = {}
         # `(task, branch)` to the last stage an agent gave it, with a pull request or without.
@@ -122,6 +126,11 @@ class History:
         self.approvals: dict[str, dict] = {}
         self._task: dict[str, list[dict]] = {}
         self._pr: dict[str, list[dict]] = {}
+        # `(task, branch)` to the agent whose branch it is, and to the entry that made it.
+        self._owner: dict[tuple, tuple] = {}
+        self._made: dict[tuple, dict] = {}
+        self._trees: dict[str, list[dict]] = {}
+        self._request: dict[str, str] = {}          # what a person typed that started the task
         self._read(db)
 
     def life(self, name: str, at: int) -> tuple:
@@ -186,13 +195,19 @@ class History:
         began = {(p["name"], p["spawn"]) for e, p in events if e["kind"] == STARTED}
         for tid, found in self.agents.items():
             for m in found:
-                life = (m["name"], m["spawn"])
-                if life in self.mains and life not in began:
-                    self._set((tid, m["branch"]), ASSUMED, m["created_at"] or 0,
-                              assumed=True, given=False)
-                    self._add(tid, None, {"id": m["spawn"] or 0, "at": m["created_at"] or 0,
-                                          "agent": m["name"], "kind": "event",
-                                          "text": "Started"})
+                life, on = (m["name"], m["spawn"]), (tid, m["branch"])
+                self._owner.setdefault(on, life)
+                if life in began:
+                    continue
+                line = {"id": m["spawn"] or 0, "at": m["created_at"] or 0, "agent": m["name"],
+                        "kind": "event", "text": "Started", "life": life, "place": on,
+                        "began": True}
+                if life in self.mains:
+                    self._set(on, ASSUMED, m["created_at"] or 0, assumed=True, given=False)
+                    line["opens"] = ASSUMED
+                    self._add(tid, None, line)
+                if m["branch"] == m["name"]:
+                    self._made.setdefault(on, line)
         stage_of: dict[str, Optional[str]] = {}
         asked: dict[int, dict] = {}
         for e, p in events:
@@ -209,6 +224,11 @@ class History:
                     **row, "text": "Task closed" if kind == "task_closed" else "Task reopened"})
                 continue
             if kind == YOU_ASKED:
+                tid = e["task_id"]
+                row["first"] = tid not in self._request and self._where(tid) == tid and all(
+                    (m["spawn"] or 0) > e["id"] for m in self.agents.get(tid, []))
+                if row["first"]:
+                    self._request[tid] = p["text"]
                 line = {**row, "text": f"{p['by']} started this task because you told it: "
                                        f"\"{' '.join(p['text'].split())}\""} if p.get("by") \
                     else {**row, "kind": "asked", "text": p["text"]}
@@ -220,20 +240,28 @@ class History:
                 if p.get("branch"):
                     self.on[life] = p["branch"]
                 on = self.branch(tid, self.on.get(life))
+                line = {**row, "agent": p["name"], "stage": p.get("stage"), "life": life,
+                        "place": on, "began": not p.get("after"),
+                        "text": "Took over from " + p["after"] if p.get("after")
+                        else "Started"}
+                if p.get("after"):
+                    self._owner[on] = life
+                self._owner.setdefault(on, life)
+                if on[1] == p["name"] and not p.get("after"):
+                    self._made.setdefault(on, line)
                 if p.get("stage"):
                     self._set(on, p["stage"], e["created_at"],
                               assumed=bool(p.get("assumed")), given=False)
                 elif "branch" not in p:
                     self.work.pop(on, None)         # an older `sb`: the pull request has it
                 if life in self.mains:
-                    self._add(tid, None, {
-                        **row, "agent": p["name"], "stage": p.get("stage"),
-                        "text": "Took over from " + p["after"] if p.get("after")
-                        else "Started"})
+                    self._add(tid, None, line)
                 continue
-            if kind == "question_answered":
+            if kind in ("question_answered", "question_withdrawn", "question_resolved"):
                 if p.get("question") in asked:
-                    asked[p["question"]]["answer"] = p.get("text")
+                    asked[p["question"]]["touched"] = e["id"]
+                    if kind == "question_answered":
+                        asked[p["question"]]["answer"] = p.get("text")
                 continue
             life = self.life(agent, e["id"])
             home = self.home.get(life) or self._where(e["task_id"])
@@ -247,6 +275,8 @@ class History:
             on = self.branch(home, here)
             if p.get("branch") and kind != SPAWNED:
                 self.on[life] = here
+            self._owner.setdefault(on, life)
+            row.update(life=life, place=on, urls=urls, finish=kind.startswith("done"))
             changed = False
             if p.get("own") and stage:
                 changed = self._set(on, stage, e["created_at"])
@@ -291,7 +321,8 @@ class History:
                                  "text": first_sentence(said),
                                  "helper": life not in self.mains and not stage}
             elif kind == SPAWNED:
-                full = {**row, "stage": stage, "text": f"Started {p['spawned']}"}
+                full = {**row, "stage": stage, "text": f"Started {p['spawned']}",
+                        "spawned": p["spawned"]}
             else:
                 full = None
             if not full and (moved or changed):
@@ -315,7 +346,7 @@ class History:
             text = f"You took back your approval to merge {commit}"
             self.approvals.pop(url, None)
         if url in self.prs:
-            self._add(self.prs[url]["task_id"], url, {**row, "text": text})
+            self._add(self.prs[url]["task_id"], url, {**row, "text": text, "private": True})
 
     def _pull(self, kind: str, e, p: dict, url: str, row: dict, stage_of: dict) -> None:
         if p.get("took"):                           # an older `sb`: whatever its branch was
@@ -364,7 +395,13 @@ class History:
             said.append(("Closed without merging" if state == "closed"
                          else "Pull request reopened", p.get("ended_at"), None))
         for text, at, stage in said:
-            line = {**row, "text": text, "at": at or row["at"], "stage": stage}
+            line = {**row, "text": text, "at": at or row["at"], "stage": stage,
+                    "opens": p.get("stage") if text == "Pull request opened" else None}
+            if url in self.prs:
+                n = self.prs[url]["number"]
+                line["full"] = f"Pull request {n} closed without merging" \
+                    if text == "Closed without merging" \
+                    else re.sub("(?i)(pull request)", rf"\1 {n}", text)
             self._pr.setdefault(url, []).append(line)
             if url in self.prs:
                 self._add(self.prs[url]["task_id"], url, line)
@@ -399,12 +436,119 @@ class History:
         return _newest_first(out)
 
     def pr_entries(self, url: str) -> list[dict]:
-        """`pr_timeline`, in the form `timeline` gives a task's entries."""
+        """A pull request's own updates and changes, in the form `timeline` gives a task's."""
         return self._entries(self._pr.get(url.lower(), []), False)
 
-    def pr_timeline(self, url: str) -> list[dict]:
-        """The only entries that may go on the pull request itself, newest first."""
-        return _newest_first(self._pr.get(url.lower(), []))
+    def tree(self, tid: str) -> list[dict]:
+        """A task's timeline by branch, newest first: boxes of kind `branch`, with their entries
+        as `rows`, entries that belong to no branch, and last how the task was created."""
+        if tid in self._trees:
+            return self._trees[tid]
+        own: dict[tuple, list[dict]] = {}
+        for raw, x in self._made.items():
+            if raw[0] == tid and self.branch(*raw) not in own:
+                own[self.branch(*raw)] = [{**x, "kind": "made", "text": x["place"][1]}]
+        loose = []
+        for x in self._task.get(tid, []):
+            keys = self._places(tid, x)
+            for key in keys:
+                made = own.setdefault(key, [])
+                if not (x.get("began") and made and made[0]["kind"] == "made"
+                        and made[0]["life"] == x["life"]):
+                    made.append(x)
+            if not keys and not x.get("first"):
+                loose.append(x)
+        rows, _ = self._walk(None, loose)
+        out = rows + [self._box(key, lines) for key, lines in own.items()]
+        self._trees[tid] = _newest_first(out) + [self.created(tid)]
+        return self._trees[tid]
+
+    def pr_tree(self, url: str) -> list[dict]:
+        """What a pull request's own timeline shows, newest first: its branch's entries while
+        it was the branch's pull request, and last how its task was created."""
+        pr = self.prs[url.lower()]
+        key = self._pr_key(url.lower())
+        box = next((x for x in self.tree(pr["task_id"]) if x.get("key") == key), None)
+        since = max((p["ended_at"] or 0 for p in self.prs.values()
+                     if p["state"] == "merged" and p["url"] != pr["url"] and counts(p)
+                     and self._pr_key(p["url"].lower()) == key
+                     and (p["ended_at"] or 0) <= (pr["linked_at"] or 0)), default=0)
+        until = pr["ended_at"] if pr["state"] != "open" else None
+        rows = [x for x in (box["rows"] if box else ())
+                if (pr["url"].lower() in x["urls"] if x["urls"]
+                    else x["kind"] == "made" or (x["at"] >= since
+                                                 and (until is None or x["at"] <= until)))]
+        return rows + [self.created(pr["task_id"])]
+
+    def created(self, tid: str) -> dict:
+        task = self._tasks[tid]
+        return {"id": 0, "at": task["created_at"] or 0, "kind": "created",
+                "text": task["title"], "agent": task["created_by"],
+                "more": self._request.get(tid), "helper": False, "private": False, "touched": 0}
+
+    def _places(self, tid: str, x: dict) -> list[tuple]:
+        """The branches of this task that an entry belongs to, or none."""
+        urls = [x["pr"]] if x.get("pr") else x.get("urls") or []
+        keys = [self._pr_key(u) for u in urls if u in self.prs and counts(self.prs[u])]
+        keys = [k for k in keys if k[0] == tid] or \
+            ([self.branch(*x["place"])] if x.get("place") else [])
+        return list(dict.fromkeys(k for k in keys if k[0] == tid and k[1]))
+
+    def _walk(self, key: Optional[tuple], lines: list[dict]) -> tuple[list[dict], Optional[str]]:
+        """Entries oldest first, each with the stage its branch had then. -> also the last one.
+
+        `now` is true where the stage changed, and `helper` where the agent worked on a branch
+        that another agent owns. A helper that finishes changes no stage here.
+        """
+        owner = self._owner.get(key)
+        at, out = None, []
+        for x in sorted(lines, key=lambda x: (x["at"], x["id"])):
+            life = x.get("life")
+            helper = bool(owner and life and life != owner and self.branch(*x["place"]) == key)
+            stage, opens = x.get("stage"), x.get("opens")
+            if helper and x.get("finish"):
+                if not x["text"]:
+                    continue
+                stage = None
+            if opens and at is None:
+                at = opens
+            elif opens and at == DONE:
+                stage = opens
+            now = bool(stage) and stage != at
+            at = stage or at
+            if x["kind"] == "stage" and not now:
+                continue
+            pr = None if key else self.prs.get(x.get("pr"))
+            out.append({
+                "id": x["id"], "at": x["at"], "kind": x["kind"], "text": x.get("full", x["text"]),
+                "pr": pr and {k: pr[k] for k in ("url", "title", "number")},
+                "more": x.get("more"), "stage": at, "now": now and x["kind"] != "made",
+                "helper": helper and not now, "agent": life[0] if life and life != owner else None,
+                "state": _ENDED[self._questions[x["question"]]] if x["kind"] == "question"
+                else None,
+                "spawned": x.get("spawned"), "private": bool(x.get("private")),
+                "touched": x.get("touched", x["id"]),
+                "urls": [x["pr"]] if x.get("pr") else x.get("urls") or []})
+        return out, at
+
+    def _box(self, key: tuple, lines: list[dict]) -> dict:
+        rows, last = self._walk(key, lines)
+        made = next((x for x in rows if x["kind"] == "made"), None)
+        prs = [p for u, p in self.prs.items() if counts(p) and self._pr_key(u) == key]
+        pr = max(prs, key=lambda p: (p["state"] == "open", p["linked_at"] or 0), default=None)
+        work = self.work.get(key)
+        if pr and not (work and pr["state"] != "open" and work["at"] >= (pr["ended_at"] or 0)):
+            stage = shown(pr)["stage"]
+        else:
+            stage = work["stage"] if work else last
+        about = next((m["about"] for m in self.agents.get(key[0], [])
+                      if (m["name"], m["spawn"]) == self._owner.get(key)), None)
+        first = made or rows[0]
+        return {"kind": "branch", "key": key, "id": first["id"], "at": first["at"],
+                "made": bool(made), "branch": pr["branch"] if pr else key[1],
+                "title": (pr and pr["title"]) or about or key[1], "stage": stage,
+                "pr": pr and {k: pr[k] for k in ("url", "title", "number", "state", "ended_at")},
+                "rows": rows[::-1]}
 
     def stage(self, tid: str) -> dict:
         """`{stage, at, assumed, counts}`: the stage furthest behind among what counts."""

@@ -264,23 +264,33 @@ select option { background: var(--pane); color: var(--ink); }
 .raw { margin: 0; }
 
 /* Timeline */
-.tl h4 { font-size: 12px; padding: 8px 0 2px; grid-column: 1 / -1; }
-.tl-day { display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 0 12px; }
-.tl .w { color: var(--ink3); font-size: 12px; padding: 7px 0 5px; text-align: right; white-space: nowrap; }
-.tl .x { padding: 6px 0 6px 16px; border-left: 1px solid var(--line); position: relative; overflow-wrap: anywhere; }
-.tl .x::before { content: ""; position: absolute; left: -4px; top: 12px; width: 7px; height: 7px; border-radius: 50%; background: var(--pane); border: 1.5px solid var(--ink3); }
-.tl .ask::before { background: var(--you); border-color: var(--you); }
-.tl .stg::before { background: var(--ink); border-color: var(--ink); }
+.tl h4 { font-size: 12px; padding: 8px 0 2px; }
+.tl-box { border: 1px solid var(--line); border-radius: 8px; margin-top: 10px; }
+.tl-box:first-child { margin-top: 0; }
+.tl-head { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; gap: 6px; width: 100%; padding: 9px 12px; text-align: left; border-radius: 8px; overflow-wrap: anywhere; }
+.tl-head:hover { background: var(--hover); }
+.tl-head b { font-weight: 600; }
+.tl-head .q { display: block; }
+.tl-head .tw { color: var(--ink3); }
+.tl-in { padding: 0 12px 10px; }
+.tl-loose { margin-top: 10px; padding: 0 13px; }
+.tl-row { display: grid; grid-template-columns: 58px minmax(0, 1fr); gap: 0 12px; }
+.tl .w { color: var(--ink3); font-size: 12px; padding: 6px 0 5px; text-align: right; white-space: nowrap; }
+.tl .x { padding: 5px 0 5px 16px; border-left: 2px solid var(--c); position: relative; overflow-wrap: anywhere; }
+.tl .x::before { content: ""; position: absolute; left: -6px; top: 10px; width: 6px; height: 6px; box-sizing: content-box; border-radius: 50%; background: var(--pane); border: 2px solid var(--c); }
+.tl .full::before { background: var(--c); }
+.tl .ask::before { background: var(--you); border-color: var(--you); border-radius: 2px; }
+.tl .help { padding-left: 36px; font-size: 12.5px; color: var(--ink2); }
+.tl .end { border-color: transparent; }
+.tl .end::after { content: ""; position: absolute; left: -2px; top: 0; width: 2px; height: 10px; background: var(--c); }
+.tl .two { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.tl .x b { font-weight: 600; }
+.tl .x .lk { font-size: 12px; }
 .tl .x > .q { display: block; }
-.tl .ans, .tl .more { color: var(--ink2); margin-top: 2px; }
-.tl .ans { white-space: pre-wrap; }
-.tl .seen { grid-column: 1 / -1; display: flex; gap: 10px; align-items: center; color: var(--ink2); font-size: 12px; padding: 3px 0; }
+.tl .more { color: var(--ink2); margin-top: 2px; }
+.tl .seen { display: flex; gap: 10px; align-items: center; color: var(--ink2); font-size: 12px; padding: 3px 0; }
 .tl .seen::after { content: ""; flex: 1; height: 1px; background: var(--line2); }
-.helpers { grid-column: 1 / -1; }
-.helpers > summary { margin-left: 74px; cursor: pointer; list-style: none; }
-.helpers > summary::-webkit-details-marker { display: none; }
-.helpers > summary:hover { text-decoration: underline; }
-.older { margin: 10px 0 0 74px; }
+.older { display: block; margin: 10px 0 0 83px; }
 
 /* The bar under a task */
 .bar { display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 10px 0 16px; border-radius: 10px; border: 1px solid var(--line); background: var(--pane); white-space: nowrap; }
@@ -486,8 +496,8 @@ a.chip:hover { border-color: var(--ink); }
 .phone .bar { gap: 8px; }
 .phone .bar.ask > .q { display: none; }
 .phone .ftb .bs > .wait { max-width: 100%; }
-.phone .tl-day { grid-template-columns: 54px minmax(0, 1fr); gap: 0 10px; }
-.phone .helpers > summary, .phone .older { margin-left: 64px; }
+.phone .tl-row { grid-template-columns: 54px minmax(0, 1fr); gap: 0 10px; }
+.phone .older { margin-left: 77px; }
 .phone .trow { grid-template-columns: 16px minmax(0, 1fr) minmax(0, 0.8fr); }
 .phone .trow > :nth-child(3) { display: none; }
 .phone .agp { top: 44px; }

@@ -105,6 +105,35 @@ export type Entry = {
   named: boolean;
 };
 
+/** One entry of the timeline by branch. `stage` is the one its branch had then, and `now` says it began there. */
+export type Row = {
+  id: number;
+  at: number;
+  kind: "update" | "stage" | "question" | "report" | "event" | "asked" | "made" | "created";
+  text: string | null;
+  more: string | null;
+  agent: string | null;
+  stage?: Stage | null;
+  now?: boolean;
+  helper: boolean;
+  state?: "waiting" | "answered" | "withdrawn" | null;
+  pr?: PRName | null;
+};
+
+export type BranchBox = {
+  id: number;
+  at: number;
+  kind: "branch";
+  branch: string;
+  made: boolean;
+  title: string;
+  stage: Stage | null;
+  pr: (PRName & { state: "open" | "merged" | "closed"; ended_at: number | null }) | null;
+  rows: Row[];
+};
+
+export type TimelineItem = Row | BranchBox;
+
 export type TaskPR = Partial<PR> & {
   url: string;
   number: number;
@@ -144,7 +173,7 @@ export type FullTask = Omit<Task, "asking" | "newest"> & {
   issues: { target: string; title: string | null }[];
   files: { target: string; title: string | null }[];
   questions: Question[];
-  timeline: Entry[];
+  timeline: TimelineItem[];
   older: number;
 };
 
@@ -159,7 +188,7 @@ export type Pull = {
   stage?: Stage | null;
   stage_at?: number | null;
   stage_assumed?: boolean;
-  timeline?: Entry[];
+  timeline?: Row[];
   to?: string | null;
   choices?: string[];
   questions: Question[];

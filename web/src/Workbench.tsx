@@ -275,12 +275,10 @@ function TaskView({ state, where, rows, panel, setPanel, up, repo, id, url, pull
     : <p className="q nothing">No pull request yet.{task.stage?.stage && ` The work is at ${task.stage.stage}.`}</p>;
   const pullBody = pull ? <PullSummary pull={pull} read={read} /> : <p className="q">Loading</p>;
   const timeline = url ? (
-    pull?.timeline ? <Timeline entries={pull.timeline} repo={repo.id} task={id} now={now} seen={null} whole /> : <p className="q">Nothing yet</p>
+    pull?.timeline ? <Timeline items={pull.timeline} repo={repo.id} task={id} now={now} seen={null} /> : <p className="q">Nothing yet</p>
   ) : (
     <>
-      <Timeline entries={task.timeline} repo={repo.id} task={id} now={now} seen={seen} whole={task.older === 0} />
-      {task.older > 0 && <button className="lk older" onClick={() => setEntries(entries + PAGE)}>Show older <span className="q">{task.older} more</span></button>}
-      {!task.timeline.length && <p className="q">Nothing yet. What agents report shows here.</p>}
+      <Timeline items={task.timeline} repo={repo.id} task={id} now={now} seen={seen} older={task.older > 0 && <button className="lk older" onClick={() => setEntries(entries + PAGE)}>Show older <span className="q">{task.older} more</span></button>} />
     </>
   );
 
