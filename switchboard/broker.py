@@ -5444,7 +5444,7 @@ class Broker:
         stage: Optional[str] = None,        # `--stage`: for the branch the helper works on
         needs_stage: bool = False,          # refuse an agent with its own branch that gave none
         base: Optional[str] = None,         # what its worktree forks from, else the caller's branch
-        request: Optional[tuple] = None,    # `sb new`: (request id, job number, the person's text)
+        request: Optional[tuple] = None,    # `sb new`: (request id, job number, what a person said)
     ) -> str:
         me = me or self.whoami()
         self.require_capability(me, CAP_SPAWN)
@@ -5765,7 +5765,7 @@ class Broker:
         # the parent/child edge, role, tier, what bound to it, where it runs, the task in
         # full, and the session id that locates its transcript (which is never copied).
         if request and request[2]:
-            store.log_event(self.db, kind=stages.YOU_ASKED, task_id=task_id, text=request[2])
+            store.log_event(self.db, kind=stages.YOU_ASKED, task_id=task_id, **request[2])
         store.log_event(self.db, kind="delegate", agent=name, parent=me, role=role,
                         task_id=task_id, about=about,
                         workspace=ws, tier=model, branch=branch, cwd=str(where),

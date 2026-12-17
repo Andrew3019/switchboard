@@ -475,6 +475,10 @@ unslop = "HOW YOU WRITE"
 # The first message of an agent started for the text.
 brief = "The person wrote this to you. Read and follow all of it, word for word: {path}"
 
+# The same when an agent started the task because the person told it to. The file holds the
+# person's words and the job as `{agent}` wrote it.
+brief_by_agent = "This task was started by {agent}, because the person told it to. You answer to the person, not to {agent}. This file holds the person's own words and the job as {agent} wrote it. Read and follow all of it: {path}"
+
 # A message to an agent already working in the task.
 message = "The person sent this about your task. Read and follow all of it, word for word: {path}"
 
