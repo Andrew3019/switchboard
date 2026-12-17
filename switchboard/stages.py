@@ -607,10 +607,10 @@ def update(db: sqlite3.Connection, me: str, text: str, *, more: Optional[str] = 
 
 
 def _start(db: sqlite3.Connection, tid: str, name: str, branch: Optional[str],
-           **extra) -> None:
+           stage: Optional[str] = None, **extra) -> None:
     """Logged against no agent, because an event that names one counts as its activity."""
     store.log_event(db, kind=STARTED, task_id=tid, commit=False, name=name,
-                    spawn=_spawn(db, name), branch=branch, **extra)
+                    spawn=_spawn(db, name), branch=branch, stage=stage, **extra)
 
 
 def begin(db: sqlite3.Connection, name: str) -> None:
@@ -620,7 +620,7 @@ def begin(db: sqlite3.Connection, name: str) -> None:
     branch, _ = place(past, tid, name, row["cwd"] or "/")
     key = past.branch(tid, branch)
     new = row["branch"] == name or not (key in past.work or past.open_prs(key))
-    _start(db, tid, name, branch, **({"stage": FIRST} if new else {}))
+    _start(db, tid, name, branch, FIRST if new else None)
 
 
 def hand_over(db: sqlite3.Connection, was: str, children: Sequence[str]) -> Optional[str]:
