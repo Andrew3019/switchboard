@@ -150,11 +150,13 @@ effort   = "medium"
 # slug is retired, spawns on this tier fail outright. That is the correct failure. It asks
 # the question again rather than sliding silently onto a different model.
 #
-# All verified live against the installed codex-cli (`codex debug models`): every slug
-# exists and every one lists the effort its tier asks for among its supported reasoning
-# levels. `luna`, `sol` and `astra` are the names a person says, so each points at the
-# version and effort Andrew picked for that family (2026-12-17) and moves when he picks
-# another. A name with a version in it stays on that version. No role defaults to any of them.
+# Verified live against the installed codex-cli (`codex debug models`): every slug but
+# `gpt-5.5` exists and lists the effort its tier asks for among its supported reasoning
+# levels. Codex on a ChatGPT account refuses `gpt-5.5` as of 2026-12-17.
+#
+# `luna`, `sol` and `astra` are the names a person says, so each points at the version and
+# effort Andrew picked for that family (2026-12-17) and moves when he picks another. A name
+# with a version in it stays on that version. No role defaults to any of them.
 
 [tiers.luna]
 # Cheap subagents, simple edits, repetitive tasks. The short name for `gpt-luna-max-effort`
