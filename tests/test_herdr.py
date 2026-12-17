@@ -754,16 +754,20 @@ class WaitTest(unittest.TestCase):
         def runner(argv, **_):
             return ok({}) if argv[1:3] == ["agent", "wait"] else stale
 
+        now = 1000.0
         naps: list[float] = []
-        h = Herdr("herdr", runner=runner, sleep=naps.append)
-        with self.assertRaises(HerdrError) as cm:
-            h.wait("w1", since_seq=88, timeout_ms=1)
+
+        def sleep(seconds):
+            nonlocal now
+            naps.append(seconds)
+            now += seconds
+
+        h = Herdr("herdr", runner=runner, sleep=sleep)
+        with mock.patch.object(herdr_mod, "time", mock.Mock(time=lambda: now)), \
+                self.assertRaises(HerdrError) as cm:
+            h.wait("w1", since_seq=88, timeout_ms=250)
         self.assertEqual(cm.exception.code, "wait_timeout")
-        # No single nap is longer than the wait had left. (The injected sleep does not
-        # actually pass time, so the loop turns over more than once here; what is being
-        # pinned is that each nap is clamped, not how many there are.)
-        self.assertTrue(naps)
-        self.assertLessEqual(max(naps), 0.001)
+        self.assertEqual(naps, [0.25])
 
 
 class ReadTest(unittest.TestCase):
