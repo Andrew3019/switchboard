@@ -10,6 +10,7 @@ from typing import Optional
 from . import codex, conversation, store, tasks
 from .herdr import WORKING, Herdr, HerdrError
 
+CODEX_SCROLLED = "↓ Back to bottom · esc"
 _KEPT = ("name", "session_id", "cwd", "created_at", "role", "parent", "branch", "workspace",
          "about")
 
@@ -81,9 +82,16 @@ def under(agents: list[dict], name: str) -> list[str]:
 
 
 def stop(h: Herdr, pane: str) -> bool:
-    """Press Esc once if a turn is running in this pane. -> whether it was."""
-    if not any(a.pane_id == pane and a.state == WORKING for a in h.list_agents()):
+    """Press Esc if a turn is running in this pane. -> whether it was.
+
+    In a Codex terminal that is scrolled up, the first Esc only goes back to the bottom.
+    """
+    a = next((a for a in h.list_agents() if a.pane_id == pane and a.state == WORKING), None)
+    if a is None:
         return False
+    if a.raw.get("agent") == codex.PROVIDER \
+            and CODEX_SCROLLED in h.read_pane(pane, source="visible"):
+        h.pane_keys(pane, "esc")
     h.pane_keys(pane, "esc")
     return True
 

@@ -24,9 +24,9 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from switchboard import codex, config, models, output, store  # noqa: E402
+from switchboard import agentpage, codex, config, conversation, models, output, store  # noqa: E402
 from switchboard.broker import HUMAN, Broker  # noqa: E402
-from switchboard.herdr import Herdr  # noqa: E402
+from switchboard.herdr import WORKING, Herdr  # noqa: E402
 from tests.test_broker import FakeHerdrAPI  # noqa: E402
 from tests.test_models import _StubBroker  # noqa: E402
 from tests.test_herdr import AGENT_JSON, FakeHerdr, ok  # noqa: E402
@@ -624,6 +624,32 @@ class RolloutRenderTest(unittest.TestCase):
         )
         self.assertIn("user: hello", text)
         self.assertIn("assistant: hi", text)
+
+
+class CodexAgentPageTest(unittest.TestCase):
+    """What `sb web` does differently for a Codex agent."""
+
+    def test_a_turn_that_failed_shows_its_error_in_the_conversation(self):
+        failed = {"type": "event_msg", "payload": {
+            "type": "task_complete", "last_agent_message": None,
+            "error": {"message": "The model is not supported.", "codex_error_info": "other"}}}
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "rollout.jsonl"
+            p.write_text(json.dumps(failed) + "\n")
+            entries = conversation.read(p, mock.Mock())["entries"]
+        self.assertEqual([(e["title"], e["text"]) for e in entries],
+                         [("Error", "The model is not supported.")])
+
+    def test_stop_ends_the_turn_of_a_terminal_that_is_scrolled_up(self):
+        scrolled, bottom = "row 9\n   ↓ Back to bottom · esc\n› Ask Codex", "row 9\n› Ask Codex"
+        for agent, screen, keys in (("codex", scrolled, 2), ("codex", bottom, 1),
+                                    ("claude", scrolled, 1)):
+            h = mock.Mock()
+            h.list_agents.return_value = [
+                mock.Mock(pane_id="w1:p1", state=WORKING, raw={"agent": agent})]
+            h.read_pane.side_effect = lambda pane, source: {"visible": screen}[source]
+            self.assertTrue(agentpage.stop(h, "w1:p1"))
+            self.assertEqual(h.pane_keys.call_args_list, [mock.call("w1:p1", "esc")] * keys)
 
 
 class CodexSpawnTest(unittest.TestCase):
