@@ -8,6 +8,7 @@ const MIN_COLS = 80;
 const WHEEL_PIXELS = 24;
 const REFUSED_FOR_MS = 3000;
 
+const BELOW_CURSOR = 6;
 const LEAVES = "Control `";
 
 type How = "connecting" | "open" | "elsewhere" | "down" | "gone";
@@ -82,6 +83,14 @@ export default function Screen({
     let left = 0;
     let wheel = 0;
 
+    let put = 0;
+    const follow = () => {
+      const view = el.parentElement;
+      if (!view || view.scrollTop !== put) return;
+      view.scrollTop = ((term.buffer.active.cursorY + BELOW_CURSOR) * screen.clientHeight) / term.rows - view.clientHeight;
+      put = view.scrollTop;
+    };
+
     const send = (message: object) => {
       if (!open) return setDropped(true);
       ws!.send(JSON.stringify(message));
@@ -113,7 +122,7 @@ export default function Screen({
           open = true;
           term.reset();
           setHow("open");
-          if (!held) return term.write(new Uint8Array(e.data), () => el.parentElement?.scrollTo({ top: el.parentElement.scrollHeight }));
+          if (!held) return term.write(new Uint8Array(e.data), follow);
           if (!isAgent.current) term.write("\x1b[?1h");
           if (term.cols !== cols || term.rows !== rows) resize(term);
           if (toType.current) {
@@ -123,7 +132,7 @@ export default function Screen({
           }
           term.focus();
         }
-        term.write(new Uint8Array(e.data));
+        term.write(new Uint8Array(e.data), held ? undefined : follow);
       };
       mine.onclose = () => {
         if (ws !== mine) return;
