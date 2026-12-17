@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { GitHub, GitHubRead, Pull, RepoState, TaskPR, ago, enc, plural, post, pullHref, taskHref } from "./api";
 import { canTick, conflictsSay, short } from "./Decide";
 import { usePoll } from "./hooks";
+import { PullLines } from "./Stats";
 import { StageBar } from "./marks";
 import { renderFromGitHub } from "./markdown";
 import { Outside, pullName, setWhen } from "./parts";
@@ -21,7 +22,7 @@ export function PullRow({ repo, p, now, wide }: { repo: string; p: TaskPR; now: 
     <a className={`pr${wide ? " wide" : ""}${open ? "" : " over"}`} href={pullHref(repo, p.url)} title={set ?? undefined}>
       {p.state === "closed" ? <span className="q">Closed, not merged</span>
         : p.stage ? <StageBar stage={p.stage} assumed={p.stage_assumed} /> : <span className="q">Somebody else's</span>}
-      <span className="t el">{pullName(p)}</span>
+      <span className="pr-title"><span className="t el">{pullName(p)}</span><PullLines repo={repo} url={p.url} /></span>
       {wide && <span className="q">{set}</span>}
       <span className="q say">{text.charAt(0).toUpperCase() + text.slice(1)}</span>
     </a>

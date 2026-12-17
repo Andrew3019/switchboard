@@ -59,9 +59,9 @@ def snap(*agents):
 # measured is the wrap every test in here exists to catch.
 STATS = {"turns_last_hour": 47, "spawns_last_hour": 6, "messages_last_hour": 3,
          "store_age": 2.0, "code_added": 1740, "code_deleted": 776,
-         "commits_last_hour": 25, "git_age": 30.0, "cpu_percent": 384.0,
-         "memory_bytes": 1288490188, "memory_available_bytes": 6227702579,
-         "processes": 9, "cpu_cores": 10, "proc_age": 1.0}
+         "commits_last_hour": 25, "git_age": 30.0, "memory_used_percent": 68.4,
+         "memory_pressure": "Warning", "processor_percent": 38.4, "agents": 9,
+         "agents_memory_bytes": 1288490188, "agents_processor_percent": 12.2, "proc_age": 1.0}
 
 
 def frame(s, *, top=0, height=20, width=80, msg="", note_text="", here=None, stats=None,
@@ -280,14 +280,14 @@ class SectionHeadTest(unittest.TestCase):
             rows = frame(self.FLEET, width=70, height=height)
             self.assertEqual(len(rows), height, height)
         lines = self._plain(frame(self.FLEET, width=70, height=20,
-                                  stats={"turns_last_hour": 47, "processes": 9}))
+                                  stats={"turns_last_hour": 47, "processor_percent": 9.0}))
         # The head, in order: the board's bar, the STATS bar, the two lines of fleet
         # numbers, the blank that holds them off the tree, the tree's own bar. Six lines,
         # and every row below is placed off that count.
         self.assertTrue(lines[1].startswith("switchboard"), lines[1])
         self.assertEqual(lines[2], "STATS")
         self.assertEqual(lines[3], "LAST HOUR  47 turns")
-        self.assertEqual(lines[4], "RIGHT NOW  9 procs")
+        self.assertEqual(lines[4], "RIGHT NOW  9% cpu")
         self.assertEqual(lines[5], "")
         self.assertEqual(lines[6], "AGENTS")
         self.assertIn("top", lines[7])

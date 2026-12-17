@@ -4,6 +4,7 @@ import { useTitle } from "./hooks";
 import { ACTIVITY, Glyph, STAGES, StageBar } from "./marks";
 import { Ordering } from "./order";
 import { pullName, setWhen } from "./parts";
+import { TrackWork } from "./Stats";
 import { changedAt } from "./Tasks";
 
 const stageOf = (p: TaskPR): Stage => (p.state !== "open" ? "Done" : p.stage ?? "Building");
@@ -43,6 +44,7 @@ function Row({ repo, t, now, drag }: { repo: RepoState; t: Task; now: number; dr
         );
       })}
       <span className={`q${t.activity === "stuck" ? " bad" : ""}`}>{span(now - (t.finished_at ?? changedAt(t)))}</span>
+      <TrackWork repo={repo.id} task={t.id} />
     </div>
   );
 }
@@ -51,6 +53,7 @@ function PhoneRow({ repo, t, now }: { repo: RepoState; t: Task; now: number }) {
   return (
     <div className="tph">
       <a className="it" href={taskHref(repo.id, t.id)}><Mark t={t} /><span className="t el">{taskName(t)}</span><span className="r">{span(now - changedAt(t))}</span></a>
+      <TrackWork repo={repo.id} task={t.id} />
       {t.prs.map((p) => (
         <a key={p.url} className="tpr" href={pullHref(repo.id, p.url)}>
           {p.state === "closed" ? <span className="q">Closed, not merged</span> : <StageBar stage={stageOf(p)} assumed={p.stage_assumed} />}
@@ -101,6 +104,7 @@ export function TrackView({ state, order, phone }: { state: State; order: Orderi
             <span>Task</span>
             {STAGES.map((s) => <span key={s}>{s}<span className="q">{count(s) || "None"}</span></span>)}
             <span>Last<span className="q">change</span></span>
+            <span>Lines<span className="q">Worked</span></span>
           </div>
           {empty}
           {groups.filter((g) => g.tasks.length).map(({ repo, tasks, folded }) => (

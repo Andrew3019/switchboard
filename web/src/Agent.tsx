@@ -1,3 +1,4 @@
+import { AgentLine } from "./Stats";
 import { RefObject, Suspense, lazy, useEffect, useRef, useState } from "react";
 import { AgentFull, FullTask, Node, RepoState, TaskName, Term, ago, enc, plural, post } from "./api";
 import { Conversation } from "./Conversation";
@@ -493,6 +494,7 @@ export function AgentPanel({ repo, task, now, sel, onSel, running, body, full, e
       >
         {list}
       </Popup>
+      {!isTerm && node && <AgentLine repo={repo} name={node.name} at={node.created_at} />}
       {content}
       {!phone && <Edge of="agent" side="left" label="Width of the agent" />}
     </section>

@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 import threading
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -23,6 +24,30 @@ class WebTest(unittest.TestCase):
         self.repo = web.Repo("repo", self.checkout / ".git", self.checkout)
         self.db = store.connect(path=self.repo.db_path)
         self.addCleanup(self.db.close)
+
+
+class WorkStats(WebTest):
+    def test_deleted_session_is_counted_once_without_exposing_its_contents(self):
+        with mock.patch.dict(os.environ, HOME=str(self.checkout)):
+            prices = self.checkout / "prices.json"
+            prices.write_text("{}")
+            usage = web.web_stats.Usage(prices)
+            store.log_event(self.db, kind="delegate", agent="worker-a", cwd="/demo")
+            for _ in range(2):
+                store.log_event(self.db, kind="done", agent="worker-a", session_id="old")
+            folder = store.transcript_dir("/demo")
+            folder.mkdir(parents=True)
+            record = {"type": "assistant", "timestamp": datetime.now(timezone.utc).isoformat(),
+                      "message": {"id": "m", "content": "private text", "model": "unknown",
+                                  "usage": {"input_tokens": 24, "output_tokens": 11}}}
+            (folder / "old.jsonl").write_text(json.dumps(record) + "\n")
+            result = web.web_stats._work(self.repo, usage, {}, 0)
+            [agent] = result["agents"]
+            self.assertTrue(agent["closed"])
+            self.assertIsNone(agent["task"])
+            [day] = agent["days"].values()
+            self.assertEqual(day["tokens"], 35)
+            self.assertNotIn("private text", json.dumps(result))
 
 
 class Paste(unittest.TestCase):
@@ -83,6 +108,18 @@ class Guard(WebTest):
         self.assertEqual(self.req("POST", "/api/q/repo/1/resolve", body="a=b", headers={
             **jar, "Origin": f"http://127.0.0.1:{self.port}",
             "Content-Type": "application/x-www-form-urlencoded"}).status, 415)
+
+    def test_stop_requires_the_cookie_origin_and_numeric_process_identity(self):
+        path = "/api/computer/local/process/stop"
+        headers = {"Cookie": "sbweb=tok", "Origin": f"http://127.0.0.1:{self.port}",
+                   "Content-Type": "application/json"}
+        for missing in headers:
+            sent = {k: v for k, v in headers.items() if k != missing}
+            r = self.req("POST", path, headers=sent, body='{"pid":2,"start":3}')
+            self.assertIn(r.status, (403, 415))
+        for pid in (True, -1, 0, 1, "2"):
+            r = self.req("POST", path, headers=headers, body=json.dumps({"pid": pid, "start": 3}))
+            self.assertEqual(r.status, 400)
 
     def test_a_terminal_needs_the_cookie_and_this_origin(self):
         jar = {"Cookie": "sbweb=tok"}

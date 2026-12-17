@@ -56,6 +56,12 @@ export function Popup({ label, title, className = "tb", at = "", hover, onOpen, 
     setOver(false);
   };
   useEffect(() => onOpen?.(open), [open]);
+  useEffect(() => {
+    if (!open) return;
+    document.dispatchEvent(new Event("sb-popup"));
+    document.addEventListener("sb-popup", close);
+    return () => document.removeEventListener("sb-popup", close);
+  }, [open]);
   return (
     <span
       ref={box}
