@@ -130,8 +130,10 @@ select option { background: var(--pane); color: var(--ink); }
 .stuck-n { font-weight: 500; font-size: 12px; padding-right: 8px; }
 .lab { padding: 9px 14px 3px 16px; color: var(--ink3); font-size: 12.5px; line-height: 1.5; }
 .lab .lk { display: block; }
-.lab.wrong { color: var(--bad); overflow-wrap: anywhere; padding-top: 2px; }
 .lab.fold { display: flex; justify-content: space-between; width: 100%; padding: 10px 14px 5px 16px; color: var(--ink2); font-size: 12px; font-weight: 600; }
+.lab.fold { gap: 8px; }
+.lab.fold > span { flex: none; }
+.lab.fold > .bad { flex: 1 1 0; font-weight: 400; }
 .lab.fold:hover { background: var(--hover); }
 [data-drag] { touch-action: pan-y; }
 [data-lift] { background: var(--pane) !important; box-shadow: 0 4px 16px #0003, inset 0 0 0 2px var(--you); position: relative; z-index: 3; border-radius: 8px; }

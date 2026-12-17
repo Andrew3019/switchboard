@@ -61,9 +61,10 @@ export function TasksCard({ state, order, at, tab, openRepo, terminals }: {
           return (
             <div key={repo.checkout}>
               <button className="lab fold" aria-expanded={!folded} onClick={() => order.fold(repo)} title={repo.checkout} {...order.row(repo)}>
-                <span>{folded ? "\u25B8" : "\u25BE"} {repo.name}</span><span>{tasks.length}</span>
+                <span>{folded ? "\u25B8" : "\u25BE"} {repo.name}</span>
+                {wrong.length > 0 && <span className="bad el" title={wrong.join("\n")}>{wrong.join(". ")}</span>}
+                <span>{tasks.length}</span>
               </button>
-              {wrong.map((x) => <div key={x} className="lab bad wrong">{x}</div>)}
               {!folded && tasks.map((t) => (
                 <TaskRow key={t.id} repo={repo} t={t} now={state.now} on={here(repo, t)} tab={tab} drag={order.row(repo, t.id)} />
               ))}
