@@ -119,7 +119,7 @@ export function NewTask({ state, from, focus }: { state: State; from: From; focu
   const now = state.now;
   const [text, setText] = useDraft("sb:new");
   const [pending, setPending] = useStored<Pending[]>("sb:new:pending", []);
-  const [dismissed, setDismissed] = useStored<string[]>("sb:new:dismissed", []);
+  const [hidden, setHidden] = useStored("sb:new:hidden", 0);
   const [held, setHeld] = useStored<From>("sb:new:from", null);
   const [picked, setPicked] = useState<string | null>(null);
   const [lastRepo, setLastRepo] = useStored<string | null>("sb:new:repo", null);
@@ -138,14 +138,11 @@ export function NewTask({ state, from, focus }: { state: State; from: From; focu
   const hint = base && base.repo === repo ? state.repos.find((r) => r.id === repo)?.tasks.find((t) => t.id === base.task) : undefined;
 
   const saved = new Set(state.repos.flatMap((r) => r.requests.map((x) => x.id)));
-  const latest = state.repos
-    .flatMap((repo) => repo.requests.map((x) => ({ x, repo })))
-    .sort((a, b) => b.x.at - a.x.at)[0];
-  const waiting = pending.filter((p) => !saved.has(p.id) && !(p.back && latest && latest.x.at > p.at));
+  const waiting = pending.filter((p) => !saved.has(p.id));
   const failed = (p: Pending) => Boolean(p.error) || now > p.at + NOT_STARTED;
   useEffect(() => {
-    const back = waiting.find((p) => failed(p) && !p.back);
-    if (back && !text) write(back.text, { repo: back.repo, task: back.task });
+    const back = !text && waiting.find((p) => failed(p) && !p.back);
+    if (back) write(back.text, { repo: back.repo, task: back.task });
     if (back || waiting.length !== pending.length) setPending(waiting.map((p) => (p === back ? { ...p, back: true } : p)));
   }, [state]);
 
@@ -158,7 +155,7 @@ export function NewTask({ state, from, focus }: { state: State; from: From; focu
     if (!repo || Date.now() - last.current < 1000) return;
     last.current = Date.now();
     const p: Pending = { id: crypto.randomUUID(), repo, task: hint?.id ?? "", text, at: Math.floor(Date.now() / 1000) };
-    setPending((all) => [p, ...all]);
+    setPending((all) => [p, ...all.filter((x) => !x.back)]);
     setText("");
     setHeld(null);
     setLastRepo(repo);
@@ -166,12 +163,19 @@ export function NewTask({ state, from, focus }: { state: State; from: From; focu
     if (!r.ok) setPending((all) => all.map((x) => (x.id === p.id ? { ...x, error: r.error || "no answer" } : x)));
   }
 
-  const unsaved = waiting.find((p) => !latest || p.at >= latest.x.at);
-  const shown = !unsaved && latest && (latest.x.question || !dismissed.includes(latest.x.id)) ? latest : undefined;
-  const dismiss = () => latest && setDismissed((all) => [latest.x.id, ...all].slice(0, 200));
+  const requests = state.repos.flatMap((repo) => repo.requests.map((x) => ({ x, repo }))).sort((a, b) => a.x.at - b.x.at);
+  const asked = new Map<string, typeof requests>();
+  for (const r of requests) {
+    const id = r.x.id.split(".")[0];
+    asked.set(id, [...(asked.get(id) ?? []), r]);
+  }
+  const latest = [...asked.values()].pop() ?? [];
+  const at = latest[0]?.x.at ?? 0;
+  const unsaved = waiting.find(failed) ?? waiting.find((p) => p.at >= at);
+  const shown = !unsaved && (at > hidden || latest.some(({ x }) => x.question)) ? latest : [];
   return (
     <section className="card nt" aria-label="New task">
-      {(unsaved || shown) && (
+      {(unsaved || shown.length > 0) && (
         <div className="jobs scr" role="status">
           {unsaved && (
             <div className="job">
@@ -184,25 +188,25 @@ export function NewTask({ state, from, focus }: { state: State; from: From; focu
                   {unsaved.text && text !== unsaved.text && <CopyText text={unsaved.text} />}
                   <Hide
                     onClick={() => {
-                      setPending((all) => all.filter((x) => x.at > unsaved.at));
-                      dismiss();
+                      setPending((all) => all.filter((x) => x.id !== unsaved.id && !x.back));
+                      if (at <= unsaved.at) setHidden((was) => Math.max(was, at));
                     }}
                   />
                 </span>
               )}
             </div>
           )}
-          {shown && (
+          {shown.map(({ x, repo }) => (
             <RequestLines
-              key={shown.x.id}
-              x={shown.x}
-              repo={shown.repo}
+              key={x.id}
+              x={x}
+              repo={repo}
               now={now}
               draft={text}
-              giveBack={(t) => !localStorage.getItem("sb:new") && write(t, { repo: shown.repo.id, task: "" })}
-              onDismiss={dismiss}
+              giveBack={(t) => !localStorage.getItem("sb:new") && write(t, { repo: repo.id, task: "" })}
+              onDismiss={() => setHidden(at)}
             />
-          )}
+          ))}
         </div>
       )}
       <Grow
