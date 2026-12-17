@@ -32,6 +32,7 @@ from typing import Any, NamedTuple, Optional
 from . import config
 from . import guidance
 from . import models as models_mod
+from . import newtask
 from . import panel as panel_mod
 from . import plugins as plugins_mod
 from . import pr_comment
@@ -157,15 +158,28 @@ def build_parser() -> argparse.ArgumentParser:
                         help="the pull request the stage is for (repeatable). sb picks the one "
                              "for the branch you are on")
 
-    st = cmd("start", help="start a top-level dispatcher in a workspace of its own")
-    st.add_argument("task", nargs="?", help="optional first instruction")
-    st.add_argument("--name", help="name it — and, if an orchestrator of that name is "
-                                   "running, hand the task to that one instead of "
-                                   "starting another")
-    st.add_argument("--model", help=_tier_help())
-    st.add_argument("--about", metavar="LINE",
-                    help="one plain line on what the job is: the title on its card. "
-                         "Optional — without it the card shows the name")
+    nw = cmd("new", help="start or continue work from your own words (for a person)",
+             description="Reads your text once, then starts a new task or continues the one it "
+                         "belongs to. With no text it starts an empty agent.")
+    nw.add_argument("text", nargs="?", help="what you want done, in your own words")
+    nw.add_argument("--file", metavar="PATH", help="read the text from a file")
+    nw.add_argument("--request", metavar="ID", help="an earlier request, to see or act on")
+    nw.add_argument("--go-on", action="store_true",
+                    help="with --request: do what is still missing, starting nothing twice")
+    nw.add_argument("--worker", action="store_true",
+                    help="with --request: start a worker with the text, without the dispatcher")
+    nw.add_argument("--to", metavar="TASK",
+                    help="with --request: send the text to this task, without the dispatcher")
+    nw.add_argument("--undo", type=int, metavar="N", help="with --request: take back job N")
+    for hidden in ("--hint", "--origin"):
+        nw.add_argument(hidden, help=argparse.SUPPRESS)
+    nw.add_argument("--only", action="append", default=[], help=argparse.SUPPRESS)
+    nw.add_argument("--before", type=float, help=argparse.SUPPRESS)
+
+    st = cmd("start", hidden=True)
+    st.add_argument("task", nargs="?")
+    for old in ("--name", "--model", "--about"):
+        st.add_argument(old)
 
     # Hidden on purpose. The board is a human's screen, and `sb` is the vocabulary
     # agents are handed — see the refusal in main(). SUPPRESS keeps it out of
@@ -821,22 +835,13 @@ def _validate(args) -> None:
     """
     cmd = args.cmd
 
-    if cmd == "start":
-        if args.name is not None:
-            args.name = validate.agent_name(args.name, "--name")
-        if args.task is not None:
-            args.task = validate.line(args.task, "task")
-        # NOT `_about`: optional here. `--about` is required so an agent's spawn arrives
-        # with a title the HUMAN can read, and only a human runs `sb start` — they are
-        # the reader, and a card they did not title falls back to the name (web.py).
-        # `--name <running one>` also only switches to it, where an about would be dropped.
-        if args.about is not None:
-            args.about = validate.line(args.about, "--about", max_len=validate.MAX_ABOUT)
-        # Same rule as `delegate --model`, and deliberately the same call: both take a
-        # TIER name out of the same open vocabulary, so a value one accepts and the other
-        # rejects would be two answers to one question.
-        if args.model is not None:
-            args.model = validate.line(args.model, "--model", max_len=validate.MAX_TOKEN)
+    if cmd == "new":
+        acts = [args.go_on, args.worker, args.to is not None, args.undo is not None]
+        if args.text is not None and args.file is not None:
+            raise validate.Invalid("give the text or --file, not both")
+        if sum(acts) > 1 or (any(acts) and (args.text or args.file or not args.request)):
+            raise validate.Invalid("--go-on, --worker, --to and --undo each go alone, with "
+                                   "--request")
 
     elif cmd == "delegate":
         # `--assignment` IS the positional, so exactly one of them may be there. Refused
@@ -1189,7 +1194,7 @@ def _validate_plugin(args) -> None:
 #
 # `workspace` left the list with `workspace new`: what is left of the verb reads and tears
 # down, and a store too old to spawn into is exactly when a human still needs both.
-_NEEDS_FRESH_SCHEMA = {"start", "delegate", "restore", "task", "update"}
+_NEEDS_FRESH_SCHEMA = {"new", "delegate", "restore", "task", "update"}
 
 
 # Markers that say the typing is not being done by a human, any one of which is enough.
@@ -1964,6 +1969,13 @@ def _main(argv: Optional[list[str]], capture: dict[str, Any]) -> int:
               "    code plugins are `sb plugin list`.", file=sys.stderr)
         return 2
 
+    if args.cmd == "start":
+        print("sb: `sb start` is now `sb new`. Say what you want done and it starts or continues "
+              "the work:\n      sb new \"<what you want>\"\n"
+              "    Nothing was started. Dispatchers that are already open keep working.",
+              file=sys.stderr)
+        return 2
+
     # Before the store: it serves every repo, so it must not open or migrate the one it is
     # started in. `whoami` needs a store, so only the environment half of `_agent_caller`
     # can run here.
@@ -2150,6 +2162,37 @@ def _no_reply(m) -> bool:
         return False
 
 
+def _new(args, b: Broker, me: str) -> int:
+    if (who := _agent_caller(me)) is not None:
+        print(f"sb: `sb new` is for a person; {who}.\n"
+              f"    An agent that needs another agent delegates one:\n"
+              f"      sb delegate \"<task>\" --role worker --name \"<topic>\" "
+              f"--about \"<the job>\"", file=sys.stderr)
+        return 1
+    text = args.text
+    if args.file is not None:
+        try:
+            text = Path(args.file).read_bytes().decode()
+        except (OSError, UnicodeDecodeError) as e:
+            raise ValueError(f"--file {args.file}: {e}") from None
+    if text and text.strip():
+        validate.text(text, "the text")
+    request = newtask.Request(b, args.request or newtask.new_id())
+    if args.undo is not None:
+        request.undo(args.undo - 1)
+    elif args.go_on or args.worker or args.to:
+        request.go_on(worker=args.worker, to=args.to)
+    elif text is not None or not args.request or request.readout() is None:
+        request.start(text or "", before=args.before, hint=args.hint, origin=args.origin,
+                      only=args.only)
+    x = request.readout()
+    if x is None:
+        raise ValueError("nothing was started: the request came too late")
+    _emit(args, newtask.say(x), x)
+    return 1 if x["state"] == "failed" or any(
+        j["state"] in ("failed", "unfinished", "undelivered") for j in x["jobs"]) else 0
+
+
 def _dispatch(args, b: Broker, db, h: Herdr) -> int:
     cmd = args.cmd
 
@@ -2233,30 +2276,8 @@ def _dispatch(args, b: Broker, db, h: Herdr) -> int:
         from . import board as board_mod
         return board_mod.main()
 
-    if cmd == "start":
-        # Only a human creates a top dispatcher (DESIGN-TRUTH, confirmed 2026-08-11).
-        # The worktree refusal in `Broker._refuse_outside_main_checkout` used to be the
-        # nearest thing to this, and it does not reach: a clone is its own main checkout,
-        # so the check passes and the agent gets its top. See `_agent_caller` for how the
-        # caller is named and what happens when it cannot be.
-        if (who := _agent_caller(me)) is not None:
-            print(f"sb: `sb start` creates a top-level dispatcher, and only a human "
-                  f"does that — {who}.\n"
-                  f"    An agent that needs another agent delegates one:\n"
-                  f"      sb delegate \"<task>\" --role worker --name \"<topic>\" "
-                  f"--about \"<the job>\"", file=sys.stderr)
-            return 1
-        # Read BEFORE starting, or the one we are about to make is in the list. This is
-        # the only thing left standing between "always start another" and losing track of
-        # the ones you have: nothing here reuses them, so the way back has to be said.
-        others = [] if args.name else b.running_tops()
-        name = b.start(name=args.name, task=args.task, model=args.model, about=args.about)
-        also = (f"\n  still running: {', '.join(others)}"
-                f" — back to one with: sb start --name {others[-1]}") if others else ""
-        _emit(args, f"dispatcher '{name}' ready in its own workspace — switch to it, "
-                    f"or: sb tell {name} \"...\"{also}",
-              {"name": name, "running": others})
-        return 0
+    if cmd == "new":
+        return _new(args, b, me)
 
     if cmd == "delegate":
         # `--with` goes down as NAMES. Resolution and layering live in the broker's
@@ -2561,7 +2582,9 @@ def _dispatch(args, b: Broker, db, h: Herdr) -> int:
 
     if cmd == "answer":
         r = b.answer(args.id, args.answer, me=me)
-        _emit(args, f"answered question {args.id} — {r['asker']} has been woken with it", r)
+        rid = newtask.is_request(r["asker"]) and newtask.bare(r["asker"])
+        _emit(args, f"answered question {args.id}. See what it starts: sb new --request {rid}"
+              if rid else f"answered question {args.id} — {r['asker']} has been woken with it", r)
         return 0
 
     if cmd == "resolve":

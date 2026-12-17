@@ -371,6 +371,9 @@ CREATE TABLE agents (
     task_id       TEXT,               -- the `tasks` row this agent works in. NULL for a
                                       -- dispatcher, which is in none. `task` above is the
                                       -- brief, a different thing.
+    request_id    TEXT,               -- the `sb new` request that started this agent, and
+    request_job   INTEGER,            -- which of its jobs. Written with the row, so that a
+                                      -- repeated request finds the agent it already made.
     created_at    INTEGER NOT NULL,
     ended_at      INTEGER
 );
@@ -1545,19 +1548,21 @@ def mutation(db: sqlite3.Connection):
 # the removal keep the value they were given.
 _INSERT_AGENT = """INSERT {or_ignore} INTO agents
        (name, parent, role, tier, task, state, session_id, cwd, workspace, branch,
-        workspace_id, terminal_id, pane_id, awaiting_task, is_top, about, task_id, created_at)
-       VALUES (?,?,?,?,?,'working',?,?,?,?,?,?,?,?,?,?,?,?)"""
+        workspace_id, terminal_id, pane_id, awaiting_task, is_top, about, task_id, created_at,
+        request_id, request_job)
+       VALUES (?,?,?,?,?,'working',?,?,?,?,?,?,?,?,?,?,?,?,?,?)"""
 
 
 def _agent_values(
     name: str, role: str, parent, task, session_id, cwd, workspace, branch, workspace_id,
     terminal_id, pane_id, awaiting_task, is_top, tier, about, task_id,
+    request_id=None, request_job=None,
 ) -> tuple:
     # `tier or None` rather than `tier`: an unset `--model` arrives as "" from the CLI just
     # as often as it arrives as None, and only NULL reads back as "no override was given".
     return (name, parent, role, tier or None, task, session_id, cwd, workspace, branch,
             workspace_id, terminal_id, pane_id, int(awaiting_task), int(is_top), about,
-            task_id, now())
+            task_id, now(), request_id, request_job)
 
 
 def create_agent(
@@ -1614,6 +1619,8 @@ def claim_agent(
     tier: Optional[str] = None,
     about: Optional[str] = None,
     task_id: Optional[str] = None,
+    request_id: Optional[str] = None,
+    request_job: Optional[int] = None,
 ) -> bool:
     """Take the name, or find out somebody else already has it. -> did we get it?
 
@@ -1630,7 +1637,7 @@ def claim_agent(
         _INSERT_AGENT.format(or_ignore="OR IGNORE"),
         _agent_values(name, role, parent, task, session_id, cwd, workspace, branch,
                       workspace_id, terminal_id, pane_id, awaiting_task, is_top, tier, about,
-                      task_id),
+                      task_id, request_id, request_job),
     )
     db.commit()
     return cur.rowcount == 1
@@ -2668,9 +2675,12 @@ def put_message(
     # children. And it joins `broker.HELD_RING_KINDS`, which is what makes its doorbell
     # coalesce like a `done` burst instead of ringing once per grant.
     #
+    # `request` is a person's text sent from the New task box. It is never pasted inline, so
+    # `read_at` says exactly whether the agent has read it and Undo can still take it back.
+    #
     # `commit=False` writes the row inside the caller's `mutation()` transaction, so the
     # mutation and the message it owes land together or not at all.
-    if kind not in ("ask", "tell", "done", "failed", "signal"):
+    if kind not in ("ask", "tell", "done", "failed", "signal", "request"):
         raise ValueError(f"bad message kind: {kind}")
     # A live fleet may briefly run this code against a store from before this additive
     # column was introduced. `connect()` normally migrates it in place; retaining the old
@@ -2710,6 +2720,13 @@ def put_message(
     if commit:
         db.commit()
     return mid
+
+
+def withdraw_message(db: sqlite3.Connection, mid: int) -> bool:
+    """Take back a message nobody has read. -> False when it was read first."""
+    cur = db.execute("DELETE FROM messages WHERE id=? AND read_at IS NULL", (mid,))
+    db.commit()
+    return cur.rowcount == 1
 
 
 def unread_for(db: sqlite3.Connection, name: str, *, mark: bool = True) -> list[sqlite3.Row]:

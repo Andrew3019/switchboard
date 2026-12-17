@@ -27,7 +27,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Optional
 
-from . import codex, collector, config, output, pulls, stages, store, tasks, usage, validate
+from . import (codex, collector, config, newtask, output, pulls, stages, store, tasks, usage,
+               validate)
 
 HOST = "127.0.0.1"
 COOKIE = "sbweb"
@@ -40,6 +41,7 @@ CLOSE_TIMEOUT = 600
 SYNC_TIMEOUT = 180
 TRANSCRIPT_LINES = 200
 MAX_BODY = 200_000
+NOT_STARTED = 10                # seconds until text `sb new` has not saved is given back
 ENTRIES_SHOWN = 50
 MAX_ENTRIES = 100_000
 HUMAN = "human"
@@ -262,6 +264,13 @@ def _read_repo(repo: Repo, cache: Cache, pull: Optional[str] = None) -> dict:
         past = stages.History(db) if stages.ready(db) else None
         found = tasks.view(db, status or {}, synced.get("prs", ()), past)
         known = pulls.known(db, pull, past, repo.checkout) if pull and past else None
+        requests = newtask.recent(db, repo.id) if past else []
+        typed = [{**dict(r), "parts": _json(r["parts"]), "escalated_from": None,
+                  "last_reply_at": None, "prs": [], "task_title": None, "tree": [],
+                  "request": newtask.bare(r["asker"])} for r in db.execute(
+            "SELECT id, asker, target, body, created_at, escalated_at, parts, task_id "
+            "FROM questions WHERE state = 'open' AND asker LIKE ? ORDER BY id",
+            (newtask.PREFIX + "%",))] if past else []
     finally:
         db.close()
 
@@ -356,8 +365,8 @@ def _read_repo(repo: Repo, cache: Cache, pull: Optional[str] = None) -> dict:
         "comment_errors": synced.get("comments", []),
         "tasks": shown,
         "no_task": [p for p in synced.get("no_task", []) if p["url"] not in settled],
-        "questions": [q for q in questions if q["target"] == HUMAN],
-        "between": [q for q in questions if q["target"] != HUMAN
+        "questions": typed + [q for q in questions if q["target"] == HUMAN],
+        "requests": requests, "between": [q for q in questions if q["target"] != HUMAN
                     and agents.get(q["target"], {}).get("ended_at") is None],
         "stuck": stuck, "pull": known,
     }
@@ -382,8 +391,32 @@ def state(cache: Cache) -> dict:
         except (sqlite3.Error, OSError) as e:
             repos.append({"id": repo.id, "name": repo.checkout.name,
                           "checkout": str(repo.checkout), "error": str(e), "tasks": [],
-                          "no_task": [], "questions": [], "between": [], "stuck": []})
+                          "no_task": [], "questions": [], "requests": [], "between": [],
+                          "stuck": []})
+    _join_sent(repos, cache.discovery.repos)
     return {"now": int(time.time()), "repos": repos}
+
+
+def _join_sent(repos: list[dict], known: dict[str, Repo]) -> None:
+    """Show a job sent on to another repo once, by its line there, or say it never arrived."""
+    shown = {x["id"] for r in repos for x in r["requests"]}
+    for r in repos:
+        kept = []
+        for x in r["requests"]:
+            jobs = []
+            for j in x["jobs"]:
+                if to := j.get("sent"):
+                    if to["request"] in shown:
+                        continue
+                    there = known.get(to["repo"])
+                    if time.time() - to["at"] > NOT_STARTED and not (
+                            there and newtask.known(there.checkout, to["request"])):
+                        j = {**j, "state": "failed", "can": ["retry"],
+                             "lead": f"Did not start in {to['repo']}"}
+                jobs.append(j)
+            if jobs or x["note"] or x["question"] or not x["jobs"]:
+                kept.append({**x, "jobs": jobs})
+        r["requests"] = kept
 
 
 def task_page(repo: Repo, cache: Cache, key: str, entries: int) -> tuple[int, dict]:
@@ -679,6 +712,21 @@ class Handler(BaseHTTPRequestHandler):
             return ["task", "close", "--json", key]
         return [*base, "--yes", key] if verb == "close" else None
 
+    @staticmethod
+    def _new_argv(rid: str, verb: str, body: dict) -> Optional[list[str]]:
+        """The `sb new` command behind a button of the New task box, or None."""
+        base, job, task = ["new", f"--request={rid}"], body.get("job"), body.get("task")
+        task = task if isinstance(task, str) and tasks.ID.match(task) else None
+        text = body.get("text")
+        if verb == "start" and isinstance(text, str):
+            late = f"--before={time.time() + NOT_STARTED - 1:.0f}"
+            return [*base, late, *([f"--hint={task}"] if task else []), "--", text]
+        if verb == "undo" and isinstance(job, int):
+            return [*base, f"--undo={job + 1}"]
+        if verb == "to" and task:
+            return [*base, f"--to={task}"]
+        return {"go-on": [*base, "--go-on"], "worker": [*base, "--worker"]}.get(verb)
+
     def do_POST(self):
         if not self._guard():
             return
@@ -713,6 +761,12 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(400, {"error": "the answer is empty"})
                 return self._json(200, run_sb(repo, ["answer", "--json", key, "--", text]))
             return self._json(200, run_sb(repo, [verb, "--json", key]))
+        if kind == "new" and newtask.ID.match(key) and (argv := self._new_argv(key, verb, body)):
+            try:
+                newtask.launch(repo.checkout, argv)
+            except (OSError, subprocess.SubprocessError) as e:
+                return self._json(200, {"ok": False, "error": f"sb could not be started: {e}"})
+            return self._json(200, {"ok": True})
         if kind == "task" and (argv := self._task_argv(key, verb, body)):
             return self._json(200, run_sb(
                 repo, argv, timeout=CLOSE_TIMEOUT if verb == "close" else SB_TIMEOUT))

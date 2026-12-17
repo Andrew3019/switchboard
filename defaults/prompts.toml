@@ -105,19 +105,19 @@ operator_menu = "Open your very first message to the human with this offer, what
 # No placeholders — the parent's name is already in the identity fragment and repeating it
 # here would only be one more thing to keep true.
 researcher_direct = """
-The top dispatcher spawned you on the person's own instruction, and they read you directly —
+You were started on the person's own instruction, and they read you directly —
 so one easy default here overrides what your researcher role just told you. Your role says to
 write your findings to a `.switchboard/notes/` file and to name that path in your summary;
 here that file is optional rather than required, because the person reads your CHAT. So the
 natural shape is to put your findings in a message in your own chat — plain and skimmable, the
 human-facing shape — and call `sb ask human "<question>"`, so they read it there and you
 wait on them; write a file only if you want somewhere to keep detail for later. And rather
-than `sb done`-ing or `sb tell`-ing the dispatcher your findings, let that question be the
+than `sb done`-ing or `sb tell`-ing anyone your findings, let that question be the
 report — the person handles this with you directly, and after each thing they ask,
 answering in chat and asking again fits better than reporting done; they close you when
 they are finished.
-The one thing still worth telling the dispatcher, just for its own information, is if you
-spawned your own worker to carry out a fix the person confirmed.
+If a dispatcher spawned you, the one thing still worth telling it, just for its own
+information, is if you spawned your own worker to carry out a fix the person confirmed.
 """
 
 # Added only when the agent starts in a task that has no title: a person ran `sb delegate`
@@ -461,3 +461,26 @@ ad-hoc-prompt = "CUSTOM AGENT PROMPT"
 researcher-direct = "ROLE GUIDANCE — ADDENDUM"
 binding = "PRESET"
 unslop = "HOW YOU WRITE"
+
+
+[request]
+# What `sb new` says to the agents it starts and writes to. The person's own text is never in
+# these: it is saved word for word in a file, and `{path}` is that file.
+
+# The first message of an agent started for the text.
+brief = "The person wrote this to you. Read and follow all of it, word for word: {path}"
+
+# A message to an agent already working in the task.
+message = "The person sent this about your task. Read and follow all of it, word for word: {path}"
+
+# Added when the text also holds work that is not this agent's.
+part = "Your part of it is \"{part}\". The rest is taken care of elsewhere, so leave it."
+
+# Added when the person asked for one of the repo's set-up procedures (`operator_skills.toml`).
+procedure = "Run this procedure for it: `{command}`."
+
+# Added for a new agent that takes over from one that could not be brought back.
+pick_up = "You are continuing earlier work in this task, done by {agent}. Its last report: {report} Its branch: {branch}. Its brief: {brief} The task's pull requests: {prs}."
+
+# Undo, for an agent that has already read the message.
+undo = "The person took back the message in {path}. Disregard it, and undo what you did because of it."

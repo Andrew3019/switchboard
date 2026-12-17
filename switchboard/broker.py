@@ -48,6 +48,7 @@ from . import capacity as capacity_mod
 from . import codex as codex_mod
 from . import config
 from . import guidance
+from . import newtask
 from . import output
 from . import plugins as plugins_mod
 from . import pr_comment
@@ -5190,7 +5191,7 @@ class Broker:
         model: Optional[str] = None, as_prompt: Optional[str] = None,
         with_: Sequence[str] = (), workspace: Optional[str] = None,
         path: Optional[Path] = None, task: Optional[str] = None,
-        untitled: bool = False, _report_bindings: bool = False,
+        untitled: bool = False, direct: bool = False, _report_bindings: bool = False,
     ) -> dict:
         """Render the real spawn instruction assembly without creating an agent.
 
@@ -5242,7 +5243,7 @@ class Broker:
             {"kind": "role-vocabulary", "source": roles_source,
              "condition": "always", "ownership": roles_owner,
              "included": True,
-             "text": self._say("spawn.roles", roles=", ".join(sorted(self.roles)))},
+             "text": self._say("spawn.roles", roles=", ".join(sorted(set(self.roles) - {MAIN})))},
         ]
         segments.append({
             "kind": "workspace", "source": workspace_source,
@@ -5289,10 +5290,10 @@ class Broker:
         # the parent defaults to HUMAN, which is not top, so the segment shows as a
         # not-included conditional boundary there.
         direct_source, direct_owner = self._configured_prompt_source("spawn.researcher_direct")
-        direct = role == RESEARCHER_ROLE and self.is_top(parent)
+        direct = role == RESEARCHER_ROLE and (direct or self.is_top(parent))
         segments.append({
             "kind": "researcher-direct", "role": role, "source": direct_source,
-            "condition": "researcher role spawned by the top dispatcher",
+            "condition": "researcher role started by the top dispatcher or by `sb new`",
             "ownership": direct_owner, "included": direct,
             "text": self._say("spawn.researcher_direct") if direct else "",
         })
@@ -5384,7 +5385,7 @@ class Broker:
                       f"without it", file=sys.stderr)
         return note
 
-    def _fork_for(self, name: str, *, parent: str) -> dict:
+    def _fork_for(self, name: str, *, parent: str, base: Optional[str] = None) -> dict:
         """Give this child a worktree of its own. The branch is the agent's NAME.
 
         No prefix and no suffix: the name is already unique (`agents.name` is the primary
@@ -5425,8 +5426,8 @@ class Broker:
             )
         if self._branch_exists(name):
             raise BranchTaken(name)
-        base = self._inherited_base()
-        inherited = base != BASE_BRANCH
+        inherited = base is None and self._inherited_base() != BASE_BRANCH
+        base = base or self._inherited_base()
         # Asked BEFORE the fork, because that is when it is still true, and only when the
         # answer means something: a fork from `origin/main` was never going to carry this
         # checkout's edits and nobody thought it would.
@@ -5553,6 +5554,8 @@ class Broker:
         stage: Optional[str] = None,        # `--stage`: where the CALLER's work is now
         prs: Sequence[str] = (),            # `--pr`: which pull requests that stage is for
         needs_stage: bool = False,          # refuse a main agent that gave none
+        base: Optional[str] = None,         # what its worktree forks from, else the caller's branch
+        request: Optional[tuple] = None,    # `sb new`: (request id, job number, the person's text)
     ) -> str:
         me = me or self.whoami()
         self.require_capability(me, CAP_SPAWN)
@@ -5708,7 +5711,7 @@ class Broker:
             print(f"sb: --isolation own ignored for {name}: it was placed in workspace "
                   f"{ws!r} by name, and a named workspace wins", file=sys.stderr)
         if self.isolates(me, inherited=inherited, isolation=isolation, role=role):
-            forked = self._fork_for(name, parent=me)
+            forked = self._fork_for(name, parent=me, base=base)
             ws, branch = forked["workspace"], forked["branch"]
             workspace_id = workspace_id or forked["workspace_id"]
             cwd = cwd or forked["path"]
@@ -5732,6 +5735,7 @@ class Broker:
             role=role, name=name, parent=me, model=model, as_prompt=as_prompt,
             with_=with_, workspace=ws, path=where, task=task,
             untitled=not (is_top or (in_task["title"] if in_task else about)),
+            direct=request is not None,
             _report_bindings=True)
         prompts = labelled_segments(manifest["segments"])
 
@@ -5780,6 +5784,7 @@ class Broker:
             tier=model,
             about=about,
             task_id=task_id,
+            request_id=request and request[0], request_job=request and request[1],
         )
         claimed = store.claim_agent(self.db, **claim)
         if not claimed and self._spawn_husk(name):
@@ -5867,6 +5872,8 @@ class Broker:
         # The spawn as it happened, for the history view and for metrics derived later:
         # the parent/child edge, role, tier, what bound to it, where it runs, the task in
         # full, and the session id that locates its transcript (which is never copied).
+        if request and request[2]:
+            store.log_event(self.db, kind=stages.YOU_ASKED, task_id=task_id, text=request[2])
         store.log_event(self.db, kind="delegate", agent=name, parent=me, role=role,
                         task_id=task_id, about=about,
                         workspace=ws, tier=model, branch=branch, cwd=str(where),
@@ -6372,7 +6379,7 @@ class Broker:
             "SELECT 1 FROM events WHERE agent=? AND kind IN ('delegate', 'fork') LIMIT 1",
             (name,)).fetchone() is not None
 
-    def _compose_name(self, role: str, topic: Optional[str]) -> str:
+    def _compose_name(self, role: str, topic: Optional[str], *, fresh: bool = False) -> str:
         """`<role>-<topic>`: what it is, and what it is for, in the one string.
 
         THE NAME IS THE WHOLE OF AN AGENT'S IDENTITY ON THE BOARD — it is also its
@@ -6412,7 +6419,7 @@ class Broker:
         # runner, whose fixed case-topic names collide on every pass from a clone.
         herdr_names = self._herdr_names()
         taken = lambda n: (store.get_agent(self.db, n) is not None or n in herdr_names
-                           or (topic == UNTITLED and self._spawned_before(n)))
+                           or ((fresh or topic == UNTITLED) and self._spawned_before(n)))
         if not taken(stem):
             return stem
         # A collision is a second job on the same subject, so the number counts THOSE and
@@ -7671,6 +7678,10 @@ class Broker:
     def _deliver_answer(self, q, text: Optional[str], *, by: str) -> None:
         """Put the answer in the asker's mailbox and ring for it. Never raises on a gone row."""
         asker = q["asker"]
+        if newtask.is_request(asker):
+            if text:
+                newtask.launch(self.repo, ["new", f"--request={newtask.bare(asker)}", "--go-on"])
+            return
         if store.get_agent(self.db, asker) is None:
             return
         body = (text if text

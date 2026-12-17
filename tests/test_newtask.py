@@ -1,0 +1,115 @@
+"""`sb new`: the text arrives unchanged, work starts once, another repo needs a click."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from switchboard import newtask, store, web  # noqa: E402
+from switchboard.broker import Broker  # noqa: E402
+
+from test_broker import FakeHerdrAPI  # noqa: E402
+
+TEXT = "  The export is slow.\n\n\tIt \"hangs\" on $HOME & 10% of rows \u2014 caf\u00e9\n"
+
+
+def job(repo: str, title: str, **more) -> dict:
+    return {"repo": repo, "task": "", "agent": "", "new_agent": False, "blank": False,
+            "role": "worker", "title": title, "name": title, "part": "", "model": "",
+            "procedure": "", **more}
+
+
+class NewTaskTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name).resolve()
+        self.repos = {}
+        for name in ("shop", "blog"):
+            at = root / name
+            at.mkdir()
+            git = ["git", "-c", "user.email=t@t", "-c", "user.name=t"]
+            subprocess.run(["git", "init", "-q", "-b", "main"], cwd=at, check=True)
+            subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "x"], cwd=at, check=True)
+            self.repos[name] = web.Repo(name, at / ".git", at)
+        for target, new in (("switchboard.web.Discovery.refresh", lambda _: self.repos),
+                            ("switchboard.capacity.refusal", lambda *a, **k: None)):
+            p = mock.patch(target, new)
+            p.start()
+            self.addCleanup(p.stop)
+        env = mock.patch.dict(os.environ,
+                              {"SWITCHBOARD_MODELS_CONFIG": str(root / "none.toml")})
+        env.start()
+        self.addCleanup(env.stop)
+        self.repo = self.repos["shop"].checkout
+        self.db = store.connect(path=root / "state.db")
+        self.addCleanup(self.db.close)
+        self.h = FakeHerdrAPI()
+
+    def request(self, rid: str = "request-1") -> newtask.Request:
+        return newtask.Request(Broker(self.db, self.h, repo=self.repo), rid)
+
+    def agents(self) -> list:
+        return self.db.execute("SELECT * FROM agents").fetchall()
+
+    def decided(self, *jobs: dict, **more):
+        return mock.patch("switchboard.dispatcher.decide", return_value={
+            "jobs": list(jobs), "question": "", "choices": [], "not_work": "", **more})
+
+    def test_the_text_reaches_the_agent_byte_for_byte(self):
+        with self.decided(job("shop", "Slow export")):
+            self.request().start(TEXT)
+        [agent] = self.agents()
+        brief = self.repo / ".switchboard" / "briefs" / agent["name"] / "brief.md"
+        self.assertEqual(brief.read_bytes(), TEXT.encode())
+        self.assertIn(str(brief), self.h.prompts[0][1])
+
+    def test_a_request_starts_its_work_once_whoever_repeats_it(self):
+        """Pressing again, trying again after a failure, and a run that died after the agent
+        started but before it was written down."""
+        real, calls = Broker.delegate, []
+
+        def once(b, *a, **k):
+            calls.append(k["name"])
+            if len(calls) == 2:
+                raise ValueError("no room")
+            return real(b, *a, **k)
+
+        with self.decided(job("shop", "Slow export"), job("shop", "Broken login")), \
+                mock.patch.object(Broker, "delegate", once):
+            self.request().start(TEXT)
+            self.assertFalse(self.request().start(TEXT))
+            self.assertEqual(len(self.agents()), 1)
+            self.db.execute("DELETE FROM events WHERE kind=?", (newtask.STARTED,))
+            self.db.commit()
+            self.request().go_on()
+            self.request().go_on()
+        self.assertEqual([calls[0], calls[1], calls[1]], calls)
+        self.assertEqual(sorted(a["name"] for a in self.agents()), sorted(set(calls)))
+
+    def test_another_repo_waits_for_a_click_and_so_does_the_rest(self):
+        with self.decided(job("shop", "Slow export"), job("blog", "Fix the footer")), \
+                mock.patch("switchboard.newtask.launch") as launch:
+            self.request().start(TEXT)
+            self.request().go_on()
+            launch.assert_not_called()
+            self.assertEqual(self.agents(), [])
+            [q] = store.open_questions(self.db)
+            store.end_question(self.db, q["id"], state=store.Q_RESOLVED, by="human",
+                               answer="Start in blog")
+            self.request().go_on()
+        self.assertEqual(len(self.agents()), 1)
+        [(checkout, argv)] = [c.args for c in launch.call_args_list]
+        self.assertEqual(checkout, self.repos["blog"].checkout)
+        self.assertEqual(argv[-1], TEXT)
+
+
+if __name__ == "__main__":
+    unittest.main()

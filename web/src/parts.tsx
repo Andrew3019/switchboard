@@ -21,7 +21,9 @@ export const setWhen = (now: number, at: number | null | undefined, assumed: boo
   assumed ? "stage assumed" : at ? `set ${ago(now, at)}` : null;
 
 export const entryText = (x: Entry) =>
-  `${x.kind === "question" ? "Asked you: " : ""}${x.text || "Stage changed"}`;
+  `${x.kind === "question" ? "Asked you: " : x.kind === "asked" ? "You asked: " : ""}${x.text || "Stage changed"}`;
+
+export const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max).trimEnd()}...` : text);
 
 export function TaskLink({ repo, task }: { repo: string; task: { id: string; title: string | null } }) {
   return <a href={taskHref(repo, task.id)} className="strong">{taskName(task)}</a>;

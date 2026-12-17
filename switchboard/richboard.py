@@ -738,7 +738,7 @@ def layout(snap, *, top: int, height: int, width: int, msg: str,
 
     # --- the body -----------------------------------------------------------
     if not rows:
-        why = note_text or "nothing running — sb start"
+        why = note_text or "nothing running — sb new"
         emit(Text(_clip("  (" + why + ")", inner), style=DIM, no_wrap=True,
                   overflow="crop"))
         drawn = 1

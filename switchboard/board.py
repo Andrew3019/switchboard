@@ -1614,7 +1614,7 @@ def layout(snap, *, top: int, height: int, width: int, msg: str,
     emit(_c(" AGENTS", DIM))
 
     if not agents:
-        why = note_text or "nothing running — sb start"
+        why = note_text or "nothing running — sb new"
         emit(_c(f"  ({why})", DIM))
         used = 1                                 # what the panel's padding is measured off
     else:
