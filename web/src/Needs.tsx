@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Question, RepoState, State, post, enc, plural, pullHref, span, taskHref, taskName } from "./api";
+import { Question, RepoState, State, TaskPR, post, enc, plural, pullHref, span, taskHref, taskName } from "./api";
 import { Glyph, Mark } from "./marks";
 import { AgentLink, agentHref } from "./parts";
 import { Dialog } from "./Window";
@@ -22,6 +22,12 @@ export const NEXT = { terminal: "an agent waiting", question: "a question", merg
 export const questionHref = (repo: string, q: { id: number; task_id: string | null }) =>
   q.task_id ? taskHref(repo, q.task_id, "decision", q.id) : `#/needs?at=${enc(`q-${repo}-${q.id}`)}`;
 
+export const asksMerge = (p: TaskPR) => p.state === "open" && p.stage === "Merge ready" && !p.approved_at;
+
+/** A merge question is shown by its pull requests while one of them waits for approval. */
+export const shownByPull = (q: Question, prs: TaskPR[]) =>
+  q.merge && prs.some((p) => asksMerge(p) && !p.draft && q.prs.some((x) => x.url === p.url));
+
 /** Everything that waits on the person, in the order the page shows it. */
 export function needs(state: State): Need[] {
   const all = <T,>(list: (r: RepoState) => T[]) => state.repos.flatMap((r) => list(r).map((x) => ({ x, r })));
@@ -30,7 +36,10 @@ export function needs(state: State): Need[] {
     key: `terminal ${r.id} ${x.name}`, kind: "terminal", title: x.name, at: x.last_activity, task: x.task && `${r.id} ${x.task.id}`,
     where: `Waiting in its terminal, ${inTask(x.task, r)}`, href: agentHref(r.id, x.name, x.created_at, "terminal", x.task?.id),
   }));
-  const asked = all((r) => r.questions).sort((a, b) => b.x.created_at - a.x.created_at).map(({ x, r }): Need => ({
+  const asked = all((r) => {
+    const prs = r.tasks.flatMap((t) => t.prs);
+    return r.questions.filter((q) => !shownByPull(q, prs));
+  }).sort((a, b) => b.x.created_at - a.x.created_at).map(({ x, r }): Need => ({
     key: `question ${r.id} ${x.id}`, kind: "question", title: x.body, at: x.created_at, task: x.task_id && `${r.id} ${x.task_id}`, href: questionHref(r.id, x),
     where: x.request ? `About your new task in ${r.name}` : x.task_id ? `Question in ${taskName({ id: x.task_id, title: x.task_title })}` : `Question from ${x.asker}`,
   }));

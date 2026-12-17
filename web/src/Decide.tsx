@@ -171,6 +171,14 @@ export function PickAgent({ names, value, onChange }: { names: string[]; value: 
 
 export type PullAct = (verb: "approve" | "take-back" | "changes", body: object) => Promise<string | null>;
 
+const Options = ({ q }: { q: Question }) => (
+  <>
+    {q.parts?.options?.map((o) => (
+      <span key={o.label} className="q more">{o.label}{o.recommended && " (recommended)"}{o.detail && `: ${o.detail}`}</span>
+    ))}
+  </>
+);
+
 /** Everything worth a look before a merge, and the one click that approves it. */
 export function MergeView({ repo, pull, read, now, act, changes, onDone, title }: {
   repo: string; pull: Pull; read: GitHubRead | null; now: number; act: PullAct; changes: () => void; onDone: () => void; title: string;
@@ -218,8 +226,9 @@ export function MergeView({ repo, pull, read, now, act, changes, onDone, title }
   const conflicts = g && conflictsSay(g);
   const boxes = openBoxes(g?.comment?.text ?? "");
   const review = g?.comment && section(g.comment.text, "Verified and reviewed");
-  const asked = held ? [] : pull.questions.filter((q) => q.asker === to);
-  const others = pull.questions.filter((q) => !asked.includes(q));
+  const merging = held ? [] : pull.questions.filter((q) => q.merge);
+  const asked = held ? [] : pull.questions.filter((q) => q.asker === to && !q.merge);
+  const others = pull.questions.filter((q) => !asked.includes(q) && !merging.includes(q));
   const moved = g && head && g.head !== head;
   const why = !read ? "Waiting for GitHub." : read.error || !g ? "You can approve when GitHub answers again." : g.draft ? "This is a draft, so it cannot be approved yet." : !to ? "Choose which agent merges it." : null;
   const open = <Outside href={pull.url} className="b">Open on GitHub </Outside>;
@@ -283,6 +292,19 @@ export function MergeView({ repo, pull, read, now, act, changes, onDone, title }
         {g && !g.comment && <div>{g.comment_error || "No summary from the agent yet"}</div>}
         {review && <div className="md" dangerouslySetInnerHTML={{ __html: renderFromGitHub(review, g!.comment!.url) }} />}
       </div>
+      {merging.map((q) => (
+        <div key={q.id} className="alsoq">
+          <span>
+            <b>{q.body}</b>
+            {q.parts?.context && <span className="q more">{q.parts.context}</span>}
+            <Options q={q} />
+            <span className="more">
+              {q.prs.length > 1 ? `It asks about ${q.prs.length} pull requests, and closes when you have approved them all. ` : "Approving the merge answers it. "}
+              <a className="lk" href={questionHref(repo, q)}>Answer in words instead</a>
+            </span>
+          </span>
+        </div>
+      ))}
       {asked.map((q) => (
         <label key={q.id} className="alsoq">
           <input
@@ -293,9 +315,7 @@ export function MergeView({ repo, pull, read, now, act, changes, onDone, title }
           <span>
             This also answers its open question:<br /><b>{q.body}</b>
             {q.parts?.context && <span className="q more">{q.parts.context}</span>}
-            {q.parts?.options?.map((o) => (
-              <span key={o.label} className="q more">{o.label}{o.recommended && " (recommended)"}{o.detail && `: ${o.detail}`}</span>
-            ))}
+            <Options q={q} />
           </span>
         </label>
       ))}
