@@ -31,7 +31,7 @@ SHOWN_FOR = 86400
 RECENT = 10
 ANSWER_WAIT = 15                # seconds `sb answer` may take to start the next command
 WORKER, RESEARCHER = dispatcher.ROLES
-ID = re.compile(r"[a-z0-9][a-z0-9.-]{7,79}\Z")
+ID = re.compile(r"[a-z0-9][a-z0-9._-]{7,79}\Z")
 
 ASKED, RUN, ENDED = "request_asked", "request_run", "request_ended"
 DECIDED, OFF = "request_decided", "request_called_off"
