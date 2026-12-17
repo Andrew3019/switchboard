@@ -7,9 +7,8 @@ whether that number is a reading or a memory. All of them can be pinned on canne
 a fake clock, without teaching a fake anything.
 
 Deliberately NOT tested here, and named so the gap is visible rather than assumed: the
-`lsof`/`ps` scan and the git walk. Proving those needs real processes in a real repository
-— done live, against a clone with agents in it — and a fake that answered them would only
-be pinning the fake.
+git walk. Proving it needs a real repository, and a fake that answered it would only be
+pinning the fake.
 """
 
 from __future__ import annotations
@@ -176,7 +175,6 @@ class CacheBoundaries(unittest.TestCase):
 
     def test_nothing_sampled_yet_is_unknown_with_no_age(self):
         self.assertEqual(self.s.get(lambda: None, wait=True), (None, None))
-        self.assertTrue(self.s.due())
 
 
 if __name__ == "__main__":

@@ -15,14 +15,14 @@ keeping the expensive ones off the caller's clock:
   work for a number that changes when somebody commits. Every worktree shares one `.git`,
   so one walk over all refs already covers all of them — ~0.3 s of CPU, 1.5-5 s of wall
   time while fifteen agents are running their own git in the same repository.
-- **From the machine** — CPU and resident memory across the fleet's process tree. `lsof`
-  plus `ps`, ~0.4 s, and the reason the caching in here exists at all.
+- **From the machine** — memory, processor and the agents' share of them, from
+  `machine.Machine`, which `sb web` reads too.
 
 **CALL THIS FROM THE COLLECTOR, NEVER FROM A RENDERER.** `switchboard/panel.py` states the
 load-bearing property of the panel split — a renderer imports `status` and not `store`, and
 spawns no subprocess at all — and `tests/test_panel.py::RendererImports` pins both. This
-module reads the store (through a handle its caller opens) and shells out to `git`, `lsof`
-and `ps`, so a renderer that imported it would break the second half of that property and,
+module reads the store (through a handle its caller opens) and shells out to `git` and
+`herdr`, so a renderer that imported it would break the second half of that property and,
 if it passed a connection, the first. The way these numbers reach forty panes is the way
 every other number does: the collector computes them once and publishes them in the
 snapshot, and the panes read a dict. `Stats.as_dict()` is here for exactly that.
@@ -40,19 +40,17 @@ a stale reading, it is a wrong one.
 from __future__ import annotations
 
 import dataclasses
-import os
 import re
 import sqlite3
 import subprocess
 import sys
-import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Optional
 
 from . import config
-from . import live
+from .machine import Machine, Sampler
 
 SUBPROCESS_TIMEOUT = config.setting("timeouts.subprocess")
 
@@ -116,14 +114,12 @@ class Stats:
     git_age: Optional[float] = None
 
     # From the machine.
-    cpu_percent: Optional[float] = None       # summed across the tree; >100 on many cores
-    memory_bytes: Optional[int] = None        # summed RSS; shared pages counted per process
-    # What the machine would hand out right now, asked of the OS and not of the fleet. Its
-    # own field because it is a different measurement from the one above — that one is what
-    # the fleet holds, this is what is left — and either can be unknown without the other.
-    memory_available_bytes: Optional[int] = None
-    processes: Optional[int] = None
-    cpu_cores: Optional[int] = None           # so a caller can turn cpu_percent into a share
+    memory_used_percent: Optional[float] = None
+    memory_pressure: Optional[str] = None
+    processor_percent: Optional[float] = None
+    agents: Optional[int] = None
+    agents_memory_bytes: Optional[int] = None
+    agents_processor_percent: Optional[float] = None
     proc_age: Optional[float] = None
 
     def as_dict(self) -> dict:
@@ -155,15 +151,7 @@ def collect(db: Optional[sqlite3.Connection] = None, *,
     counts, store_age = ((None, None) if db is None
                          else _STORE.get(lambda: _store_counts(db), wait=True))
     lines, git_age = _GIT.get(lambda: _git_lines(repo), wait=wait)
-    # The checkouts are read HERE, on the caller's thread, and handed to the sampler as
-    # plain paths — same connection-affinity rule as above, and the reason this is not
-    # simply `lambda: _proc_sample(_checkouts(db))`. Behind `due()` so a warm call does no
-    # SQL at all: this one runs at the caller's rate, not the sampler's. If the ttl expires
-    # in the microseconds between `due()` and `get()`, the sampler gets no roots, declines
-    # to answer and leaves the previous value standing — one skipped sample, and the next
-    # call finds `due()` true and takes it.
-    roots = _checkouts(db) if (wait or _PROC.due()) else []
-    procs, proc_age = _PROC.get(lambda: _proc_sample(roots), wait=wait)
+    procs, proc_age = _PROC.get(_machine_sample, wait=wait)
 
     counts = counts or {}
     lines = lines or {}
@@ -177,11 +165,12 @@ def collect(db: Optional[sqlite3.Connection] = None, *,
         code_deleted=lines.get("deleted"),
         commits_last_hour=lines.get("commits"),
         git_age=git_age,
-        cpu_percent=procs.get("cpu"),
-        memory_bytes=procs.get("rss"),
-        memory_available_bytes=procs.get("available"),
-        processes=procs.get("count"),
-        cpu_cores=os.cpu_count(),
+        memory_used_percent=procs.get("memory"),
+        memory_pressure=procs.get("pressure"),
+        processor_percent=procs.get("processor"),
+        agents=procs.get("agents"),
+        agents_memory_bytes=procs.get("agents_memory"),
+        agents_processor_percent=procs.get("agents_processor"),
         proc_age=proc_age,
     )
 
@@ -191,95 +180,10 @@ def collect(db: Optional[sqlite3.Connection] = None, *,
 # ---------------------------------------------------------------------------
 
 
-class Sampler:
-    """One value, refreshed off the caller's clock. The whole of the caching story.
-
-    Three states and they are deliberately distinct: fresh (serve it), stale-but-usable
-    (serve it AND start a refresh), and too old (serve `None`, still start a refresh). The
-    last is what stops a sampler whose subprocess has started timing out from quietly
-    presenting a reading from ten minutes ago as the current one.
-
-    A refresh runs on a daemon thread, one at a time — `_running` is not an optimisation
-    but the thing that stops a slow sampler being started again on every one of the two
-    hundred redraws it takes to finish. Daemon, so a sample in flight can never hold up a
-    process that wants to exit.
-
-    A sample that raises or returns `None` leaves the previous value alone and ages it; it
-    does not blank it. The failure is a failure to LEARN something new, and the last thing
-    known is still the last thing known — until `max_age`, which is where that stops being
-    true.
-
-    `clock` is monotonic, not wall clock: these are elapsed times, and the one thing a
-    cadence must survive is the system clock moving under it.
-    """
-
-    def __init__(self, ttl: float, max_age: float,
-                 clock: Callable[[], float] = time.monotonic):
-        self.ttl = ttl
-        self.max_age = max_age
-        self.clock = clock
-        self._lock = threading.Lock()
-        self._value = None
-        self._at: Optional[float] = None
-        self._running = False
-
-    def due(self) -> bool:
-        """Would the next `get()` start a refresh? Asked by a caller that has to prepare one."""
-        with self._lock:
-            at = self._at
-        return at is None or (self.clock() - at) >= self.ttl
-
-    def get(self, sample: Callable[[], Optional[dict]], *, wait: bool = False):
-        """-> (value or None, age in seconds or None). Never raises."""
-        with self._lock:
-            value, at, running = self._value, self._at, self._running
-        age = None if at is None else self.clock() - at
-
-        if age is None or age >= self.ttl:
-            if wait:
-                self._store(_guard(sample))
-                with self._lock:
-                    value, at = self._value, self._at
-                age = None if at is None else self.clock() - at
-            elif not running:
-                self._spawn(sample)
-
-        if age is None or age > self.max_age:
-            return None, age
-        return value, age
-
-    def _spawn(self, sample: Callable[[], Optional[dict]]) -> None:
-        with self._lock:
-            if self._running:
-                return
-            self._running = True
-        threading.Thread(target=self._run, args=(sample,), daemon=True).start()
-
-    def _run(self, sample: Callable[[], Optional[dict]]) -> None:
-        try:
-            self._store(_guard(sample))
-        finally:
-            with self._lock:
-                self._running = False
-
-    def _store(self, value: Optional[dict]) -> None:
-        if value is None:
-            return                              # a failed sample ages the old one
-        with self._lock:
-            self._value, self._at = value, self.clock()
-
-
-def _guard(sample: Callable[[], Optional[dict]]) -> Optional[dict]:
-    """A sample that raises is a sample that did not happen, not a crashed board."""
-    try:
-        return sample()
-    except Exception:                           # noqa: BLE001 — any failure is "unknown"
-        return None
-
-
 _STORE = Sampler(STORE_TTL, STORE_MAX_AGE)
 _GIT = Sampler(GIT_TTL, GIT_MAX_AGE)
 _PROC = Sampler(PROC_TTL, PROC_MAX_AGE)
+_MACHINE = Machine()
 
 
 def reset() -> None:
@@ -318,22 +222,6 @@ def _count(db: sqlite3.Connection, sql: str, *args) -> Optional[int]:
         return int(db.execute(sql, args).fetchone()[0])
     except (sqlite3.Error, TypeError, ValueError):
         return None
-
-
-def _checkouts(db: Optional[sqlite3.Connection]) -> list[str]:
-    """Every live workspace's checkout — the roots the process scan is scoped to.
-
-    Retired workspaces are left out; a checkout recorded for one that no longer exists on
-    disk costs nothing here, since a path nothing is standing in simply never matches.
-    """
-    if db is None:
-        return []
-    try:
-        rows = db.execute("SELECT checkout FROM workspaces "
-                          "WHERE retired_at IS NULL AND checkout IS NOT NULL").fetchall()
-    except sqlite3.Error:
-        return []
-    return [r[0] for r in rows if r[0]]
 
 
 # ---------------------------------------------------------------------------
@@ -432,62 +320,22 @@ def is_docs(path: str) -> bool:
 # From the machine
 # ---------------------------------------------------------------------------
 
-# pid, parent, resident set in KB, and %CPU. One process for the whole table, the same
-# shape `broker._parents` reads and for the same reason: `ps` is the only place a parent
-# link comes from, and here it is also the only place the numbers do.
-_PS = ("ps", "-Ao", "pid=,ppid=,rss=,pcpu=")
 
-
-def _proc_sample(roots: list[str]) -> Optional[dict]:
-    """Aggregate CPU% and RSS for everything working in a fleet checkout. **None** if unaskable.
-
-    "The sb process tree" is defined here as: every process of ours whose cwd is inside a
-    live workspace's checkout, plus everything descended from those. The first half is what
-    `live.scan` already answers and covers the agent panes and the short-lived `git`, `sb`
-    and test processes they run; the second catches a child that changed directory, which
-    a cwd scan alone would drop. It walks DOWN only — the pane's own parents are tmux and
-    herdr, which are not this fleet's cost.
-
-    Three honesty notes, because all three are visible on screen as a number:
-
-    - Bare workspaces have no checkout, so an agent in one is not counted.
-    - `%CPU` from `ps` is not instantaneous. On macOS it is a decaying average over up to a
-      minute of real time, on Linux an average over the process's whole life. Summed across
-      a tree it can exceed 100 on a multi-core machine, which is why `Stats.cpu_cores` is
-      published beside it.
-    - Summed RSS counts a shared page once per process sharing it, so this is an upper
-      bound on real memory rather than a measurement of it.
-    - `available` is the machine's, not the fleet's: what the OS says it could hand out
-      right now. It is sampled here so it shares the fleet's RSS reading's instant — a
-      share computed from two figures taken seconds apart is a ratio of two moments.
-
-    Unprivileged `lsof` sees only the caller's own processes (see `live`'s module note),
-    which is the right scope here — agents run as the caller — and is still narrower than
-    "asked the machine".
-    """
-    if not roots:
-        return None                             # nothing to be under: unknown, not zero
-    procs = live.scan()
-    if procs is None:
-        return None
-    table = _ps_table()
-    if table is None:
-        return None
-
-    under = _resolved(roots)
-    seeds = {p.pid for p in procs if _inside(p.cwd, under)}
-    tree = _descendants(seeds, table)
-    cpu = sum(table[pid][2] for pid in tree if pid in table)
-    rss = sum(table[pid][1] for pid in tree if pid in table)
-    return {"cpu": round(cpu, 1), "rss": rss * 1024, "count": len(tree),
-            "available": _available_memory()}
+def _machine_sample() -> dict:
+    """The whole computer, and the agents of this herdr session over every repo."""
+    got = _MACHINE.read(system=False)
+    agents = got["agents"]
+    known = got["rest"]["processor"] is not None
+    return {"memory": got["memory_used"], "pressure": got["pressure"],
+            "processor": got["processor"], "agents": len(agents),
+            "agents_memory": sum(a["memory"] for a in agents),
+            "agents_processor": sum(a["processor"] for a in agents) if known else None}
 
 
 def _available_memory() -> Optional[int]:
     """Bytes the machine would hand out right now, or **None** if it will not say.
 
-    Asked of the OS, once per proc sample, because it is a machine query and belongs on the
-    same slow cadence as `ps` rather than on a redraw. `None` on anything unexpected — an
+    `capacity` asks it before a spawn. `None` on anything unexpected — an
     unknown platform, a `vm_stat` that would not run, a `/proc` that is not there — for the
     module's usual reason: a zero here would say the machine is full.
 
@@ -551,84 +399,3 @@ def _available_linux() -> Optional[int]:
             except (ValueError, IndexError):
                 return None
     return None
-
-
-def _ps_table() -> Optional[dict]:
-    """pid -> (ppid, rss_kb, pcpu) for every process, or **None** if `ps` would not say.
-
-    Strict about the shape for `broker._parents`' reason: a line the parser did not
-    understand is a line it does not understand, and skipping it would quietly shrink the
-    fleet's measured memory rather than admitting the scan failed.
-    """
-    try:
-        out = subprocess.run(list(_PS), capture_output=True, text=True,
-                             timeout=SUBPROCESS_TIMEOUT)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    if out.returncode != 0:
-        return None
-    found = {}
-    for line in out.stdout.splitlines():
-        parts = line.split()
-        if len(parts) != 4:
-            return None
-        try:
-            found[int(parts[0])] = (int(parts[1]), int(parts[2]), float(parts[3]))
-        except ValueError:
-            return None
-    return found or None
-
-
-def _resolved(roots: list[str]) -> set:
-    """The checkout paths as `Path`s, resolved and unresolved both.
-
-    Both, because the two sides come from different places: a checkout path is whatever
-    herdr recorded, and a cwd is whatever `lsof` printed. Resolving is what makes
-    `/tmp/...` and `/private/tmp/...` the same directory; keeping the raw one costs a set
-    entry and covers a root that cannot be resolved at all because it has been deleted.
-    """
-    out = set()
-    for r in roots:
-        p = Path(r)
-        out.add(p)
-        try:
-            out.add(p.resolve())
-        except (OSError, RuntimeError):          # unreadable, or a symlink loop
-            pass
-    return out
-
-
-def _inside(cwd: str, roots: set) -> bool:
-    """Is `cwd` one of `roots` or under one? Component-wise, never `str.startswith`.
-
-    Sibling worktrees genuinely nest as strings here — `.../fix-options-2` starts with
-    `.../fix-options` — and `live.is_under` exists because of it. This is that comparison
-    with the roots hoisted out: `is_under` resolves its root on every call, which is one
-    filesystem walk per process per root and the difference between a 5 ms answer and a
-    slow one.
-    """
-    p = Path(cwd)
-    if p in roots:
-        return True
-    return any(parent in roots for parent in p.parents)
-
-
-def _descendants(seeds: set, table: dict) -> set:
-    """`seeds` and everything below them in the process tree. Cycle-safe.
-
-    Cycle-safe for `broker._ancestry`'s reason rather than because a process table is
-    expected to contain a loop: this runs on a background thread of a process that must
-    keep drawing, and a hang there is invisible.
-    """
-    children: dict = {}
-    for pid, (ppid, _rss, _cpu) in table.items():
-        children.setdefault(ppid, []).append(pid)
-    seen = set()
-    queue = [pid for pid in seeds if pid in table]
-    while queue:
-        pid = queue.pop()
-        if pid in seen:
-            continue
-        seen.add(pid)
-        queue.extend(children.get(pid, ()))
-    return seen

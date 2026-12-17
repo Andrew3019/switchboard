@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ago } from "./api";
 import { usePoll } from "./hooks";
+import { LimitStats } from "./Stats";
 import { Popup } from "./Window";
 
 type Limit = { name: string; percent: number; window: number; resets_at: number };
@@ -97,6 +98,7 @@ function Details({ tools, now }: { tools: Tool[]; now: number }) {
               </div>
             );
           })}
+          <LimitStats tool={t.tool} />
         </section>
       ))}
       <div className="uk q"><i />Used<i className="pj" />By the reset, at this pace<span className="sp" />{ago(now, newest)}</div>

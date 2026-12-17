@@ -565,8 +565,8 @@ def _compose(bits, cols: int) -> str:
 # SAYS is decided once, so the panel and the plain board cannot come to report different
 # numbers, and only the drawing of it differs. The dict comes from
 # `panel.Reading.stats` — already computed by the collector — and NOTHING in here or
-# below may import `switchboard/stats.py`, which reads the store and shells out to `git`,
-# `lsof` and `ps`. See that module's note, and `tests/test_panel.py::RendererImports`.
+# below may import `switchboard/stats.py`, which reads the store and shells out to `git`
+# and `herdr`. See that module's note, and `tests/test_panel.py::RendererImports`.
 
 # The label each line is read by. TIME FRAMES rather than a heading, because that is the
 # half a reader cannot get from the numbers: `47 turns` says nothing about whether it is
@@ -613,7 +613,7 @@ def fmt_count(n) -> str:
 
 
 def fmt_bytes(n) -> str:
-    """Bytes as a glance figure: `640K`, `12M`, `1.2G`. Binary units, as `ps` reports."""
+    """Bytes as a glance figure: `640K`, `12M`, `1.2G`. Binary units."""
     n = float(n)
     if n < 1024 ** 2:
         return f"{max(0, int(n // 1024))}K"
@@ -634,7 +634,7 @@ def stats_rows(stats: Optional[dict]) -> list[tuple[str, list[str]]]:
     varies is how much of each line a pane has room for — whole pieces, dropped from the
     right, the same way the header above drops its counts.
 
-    AN UNKNOWN IS NOT DRAWN AT ALL. On the first tick every one of the fourteen fields is
+    AN UNKNOWN IS NOT DRAWN AT ALL. On the first tick every one of the fields is
     None by design (the numbers join a tick later), and a `0 turns` there would be a
     measurement this board never made. A line left with nothing to say draws `STATS_NONE`,
     which is that fact in the one place a reader would otherwise see a gap.
@@ -643,10 +643,12 @@ def stats_rows(stats: Optional[dict]) -> list[tuple[str, list[str]]]:
     back None from `stats.collect` already, so an age here could only decorate a number
     that is already known to be current enough to show.
 
-    The three ages are the only fields with no piece of their own; `cpu_cores` has none
-    either, but it is read — as the denominator that turns summed CPU into a share. What is
-    drawn is what a person glancing at a fleet acts on: whether it is moving, what came of
-    it, and what it is costing the machine.
+    RIGHT NOW is the whole computer and every agent of this herdr session, read by the same
+    `machine.Machine` as `sb web`'s This Mac, so the two agree.
+
+    The three ages are the only fields with no piece of their own. What is drawn is what a
+    person glancing at a fleet acts on: whether it is moving, what came of it, and what it is
+    costing the machine.
     """
     hour: list[str] = []
     turns = _num(stats, "turns_last_hour")
@@ -680,40 +682,21 @@ def stats_rows(stats: Optional[dict]) -> list[tuple[str, list[str]]]:
         hour.append(f"{fmt_count(messages)} mail")
 
     now: list[str] = []
-    cpu = _num(stats, "cpu_percent")
-    cores = _num(stats, "cpu_cores")
-    rss = _num(stats, "memory_bytes")
-    avail = _num(stats, "memory_available_bytes")
-    procs = _num(stats, "processes")
-    if cpu is not None and cores:
-        # A SHARE OF THE WHOLE MACHINE. `ps` sums %CPU across the fleet's process tree, so
-        # on any multi-core machine the raw figure goes over 100 and reads as a broken
-        # gauge; divided by the core count it is the one percentage a person can size at a
-        # glance — half the machine is half the machine whatever the box has in it.
-        # Unknown cores means no piece at all: a share has no meaning without its
-        # denominator, and guessing one would be inventing the measurement.
-        # Clamped, because a summed decaying average can momentarily overshoot the machine
-        # and a `104% cpu` would read as a bug rather than as a busy fleet.
-        share = min(100, max(0, round(cpu / cores)))
-        now.append(f"{share}% cpu")
-    if rss is not None:
-        # `rss` and not "memory". This is summed resident set, so a page shared by ten
-        # processes is counted ten times — an upper bound, ~6% high where it was measured.
-        # The word names which number it is rather than dressing it up as the footprint.
-        now.append(f"{fmt_bytes(rss)} rss")
-    if avail is not None:
-        # What is LEFT, straight from the OS — the fleet's number above says nothing about
-        # whether the machine is near its limit, which is the thing a person watching forty
-        # panes actually wants to know.
-        now.append(f"{fmt_bytes(avail)} free")
-    if rss is not None and avail is not None and (rss + avail) > 0:
-        # The fleet's share of the memory it COULD use: its own plus what is free. Not a
-        # share of physical RAM — that denominator includes everything other programs are
-        # holding, which the fleet cannot have, and would report a busy machine as a light
-        # one. Both halves come from the same proc sample, so this is one moment's ratio.
-        now.append(f"{min(100, max(0, round(100 * rss / (rss + avail))))}% mem")
-    if procs is not None:
-        now.append(_plural(procs, "proc"))
+    memory = _num(stats, "memory_used_percent")
+    pressure = (stats or {}).get("memory_pressure")
+    processor = _num(stats, "processor_percent")
+    agents = _num(stats, "agents")
+    held = _num(stats, "agents_memory_bytes")
+    used = _num(stats, "agents_processor_percent")
+    if memory is not None:
+        now.append(f"{round(memory)}% memory")
+    if pressure:
+        now.append(f"pressure {pressure}")
+    if processor is not None:
+        now.append(f"{round(processor)}% cpu")
+    if agents is not None and held is not None:
+        now.append(f"{_plural(agents, 'agent')} {fmt_bytes(held)}"
+                   + ("" if used is None else f" {round(used)}% cpu"))
 
     return [(STATS_HOUR, hour), (STATS_NOW, now)]
 
@@ -2048,8 +2031,8 @@ def refresh(sup: panel.Supervisor):
 
     `stats` is the fleet's numbers for the top section, `stats.Stats.as_dict()` as
     the collector computed them and `{}` when it published none. READ here, never
-    computed: `stats.collect()` reads the store and shells out to `git`, `lsof`
-    and `ps`, which is both halves of what a renderer must not do. It rides in the
+    computed: `stats.collect()` reads the store and shells out to `git`
+    and `herdr`, which is both halves of what a renderer must not do. It rides in the
     same file as everything else this function reads, so it costs no second look.
     """
     sup.tick()

@@ -784,7 +784,7 @@ class TheFleetNumbersRideAlong(PanelTest):
         measurement. Nothing on screen would look wrong if that distinction were flattened
         in transit, which is exactly why it is pinned rather than trusted.
         """
-        landed = self._stats(turns_last_hour=41, spawns_last_hour=0, cpu_percent=317.5)
+        landed = self._stats(turns_last_hour=41, spawns_last_hour=0, processor_percent=31.5)
 
         class Stub:
             def prime(self):
@@ -799,7 +799,7 @@ class TheFleetNumbersRideAlong(PanelTest):
         self.assertEqual([a.name for a in r.snap.agents], ["w1", "w2"])   # tree undisturbed
         self.assertEqual(r.stats["turns_last_hour"], 41)
         self.assertEqual(r.stats["spawns_last_hour"], 0)          # a real, measured zero
-        self.assertEqual(r.stats["cpu_percent"], 317.5)
+        self.assertEqual(r.stats["processor_percent"], 31.5)
         self.assertIn("code_added", r.stats)                      # present, and unknown —
         self.assertIsNone(r.stats["code_added"])                  # never dropped, never 0
 

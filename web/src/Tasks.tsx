@@ -7,7 +7,7 @@ import { Dialog } from "./Window";
 
 export const changedAt = (t: Task) => t.newest?.at ?? t.created_at;
 
-export const TABS = ["decision", "pulls", "timeline", "files", "agent"] as const;
+export const TABS = ["decision", "pulls", "timeline", "files", "agent", "stats"] as const;
 export type Tab = (typeof TABS)[number];
 
 function TaskRow({ repo, t, now, on, tab, drag }: {
