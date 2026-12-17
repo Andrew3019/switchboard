@@ -83,6 +83,12 @@
 # so it sits closest to that segment. The file's own editor notes carry the research.
 all = ["@report-bug", "@suggestions", "code-style"]
 
+# Bindings in `all` that a role does without. A researcher writes no code, and a reviewer makes
+# only small fixes to somebody else's.
+[except]
+researcher = ["code-style"]
+reviewer   = ["code-style"]
+
 # Per-role additions, appended to `all`.
 #
 # These three came up out of `.switchboard/presets.toml`, where they had been sitting as

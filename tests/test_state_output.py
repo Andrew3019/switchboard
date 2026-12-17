@@ -133,9 +133,9 @@ class CommandRuleTest(unittest.TestCase):
         what it is given", which the lead role no longer promises — and kept its id, so what
         is matched here is the current text rather than the old convention."""
         first = self.out("delegate", "delegate")
-        self.assertIn("WHO OWNS IT", first)
+        self.assertIn("Three things to get right at a spawn", first)
         self.assertIn(guidance.MARK, first)
-        self.assertNotIn("WHO OWNS IT", self.out("delegate", "delegate"))
+        self.assertNotIn("Three things to get right at a spawn", self.out("delegate", "delegate"))
 
     def test_isolation_is_offered_through_the_same_call_site(self):
         """The second `command = "delegate"` row, proved at the real call site rather than

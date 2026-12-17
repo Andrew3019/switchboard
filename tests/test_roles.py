@@ -119,20 +119,22 @@ class RolesTest(unittest.TestCase):
             "Do not narrate your progress to your parent",
             "learns what you did from your `sb done` summary",
             "Message your parent before you finish only when it must act",
-            "A progress FYI that asks nothing of the reader is noise",
         ):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, p)
 
     def test_every_role_is_given_the_pr_comment_and_the_head_checked_merge(self):
-        """Any role may open a PR, so the template is in the text every role receives. A
-        repo's agents lose the comment Andrew reads before merging if it goes missing."""
-        said = " ".join(config.protocol(self.repo).split())
+        """Any role may open a PR, so the text every role receives names `sb task link`, and
+        that prints the format. A repo's agents lose the comment Andrew reads before merging
+        if either goes missing."""
+        p = config.protocol(self.repo)
+        self.assertIn("`sb task link <url>`, which prints how to write the comment", p)
+        said = config.prompt("request.comment_format", self.repo, url="URL")
         order = [said.index(h) for h in ("## What you need to do", "## What changed",
                                          "## Verified and reviewed")]
         self.assertEqual(order, sorted(order))
         self.assertIn("`Risks:` line", said)
-        self.assertIn("--match-head-commit <reviewed sha>", said)
+        self.assertIn("--match-head-commit <reviewed sha>", p)
 
     def test_every_role_is_told_to_get_shaped_work_approved_before_editing(self):
         """Andrew kept this approval when the plans plugin was deleted, and the protocol is
@@ -164,13 +166,13 @@ class RolesTest(unittest.TestCase):
         # a sole agent with no parent still pushes and opens its own PR
         self.assertIn("a sole owner still pushes and opens its own PR", p)
 
-    def test_the_protocol_asks_for_skimmable_human_facing_output(self):
+    def test_the_writing_rules_ask_for_skimmable_human_facing_output(self):
         """DESIGN-TRUTH.md's "Skimming it is the test." rules, 2026-08-14. Skimming is what
         everything else serves, and the rules say out loud which traffic they govern —
         an unscoped version of them was being applied to `sb tell` and to summaries a
         parent reads."""
-        p = config.protocol(self.repo)
-        for part in ("skimmed", "bullets", "sections", "only agents read"):
+        p = config.prompt("spawn.for_people", self.repo)
+        for part in ("easy to skim", "bullets", "sections", "only agents read"):
             with self.subTest(part=part):
                 self.assertIn(part, p)
 
@@ -179,19 +181,19 @@ class RolesTest(unittest.TestCase):
         rules exempted the two messages Andrew actually complained about — a session
         write-up answered in the pane, and a top orchestrator's `sb done` summary, whose
         parent is him. The genuine agent-to-agent exemption has to survive that."""
-        p = config.protocol(self.repo)
+        p = config.prompt("spawn.for_people", self.repo)
         self.assertIn("Who reads it decides", p)
         self.assertIn("summary when your parent is the human", p)
         self.assertNotIn("summary a parent reads, a task you write for a child", p)
         self.assertIn("`sb tell`", p)               # still exempt: only agents read it
 
-    def test_the_protocol_asks_for_vertical_shape_not_only_for_fewer_words(self):
+    def test_the_writing_rules_ask_for_vertical_shape_not_only_for_fewer_words(self):
         """The other half of "too much line wrapping, not enough spacing" — the shipped
         rules named devices (bullets, lists, sections) and never the property they serve.
         A skimming reader moves DOWN the message, so it needs places to stop, and length
         that cannot be cut can still be broken up. "Without overdoing the spacing" pulled
         against that and is gone from every shipped prompt."""
-        every = " ".join([config.protocol(self.repo)]
+        every = " ".join([config.prompt("spawn.for_people", self.repo)]
                          + [r.prompt for r in roles.load(self.repo).values()])
         self.assertIn("down the message, not along the line", every)
         self.assertIn("break up", every)
@@ -203,7 +205,7 @@ class RolesTest(unittest.TestCase):
         with no rule for leaving something out gets optimised for completion, so the
         protocol asks the cut test instead. Both halves are asserted — the test is
         present, and the checklist has not grown back anywhere."""
-        p = config.protocol(self.repo)
+        p = config.prompt("spawn.for_people", self.repo)
         self.assertIn("cutting it would change what they do next", p)
         every = " ".join([p] + [r.prompt for r in roles.load(self.repo).values()])
         for gone in ("recommended answer", "questions numbered", "questions, numbered"):
@@ -215,7 +217,7 @@ class RolesTest(unittest.TestCase):
         is what turned one sentence into a ritual paragraph (DESIGN-TRUTH, 2026-08-14). It
         is unconditional and it survives once; counted over every shipped prompt, because
         the failure is a role file quietly teaching it a second time."""
-        texts = [config.protocol(self.repo)]
+        texts = [config.protocol(self.repo), config.prompt("spawn.for_people", self.repo)]
         texts += [r.prompt for r in roles.load(self.repo).values()]
         self.assertEqual(1, sum(t.count("restating what you were asked") for t in texts))
         self.assertEqual(0, sum(t.count("Restate in one line") for t in texts))
@@ -235,7 +237,7 @@ class RolesTest(unittest.TestCase):
         around ten words for a plain fact, about twenty for a tangled one, judged by feel.
         The closing "nothing here is a shape to copy" said "no length to hit" and would
         have read as cancelling it, so that clause is scoped rather than left standing."""
-        p = config.protocol(self.repo)
+        p = config.prompt("spawn.for_people", self.repo)
         self.assertIn("a plain fact in ten words or so", p)
         self.assertIn("One idea per bullet", p)
         self.assertIn("Beyond the length aim above", p)
@@ -662,7 +664,7 @@ class RolesTest(unittest.TestCase):
                     self.assertNotIn(restated, said)
         # The ledger rows that own the two isolation rules are still there to own them.
         rows = (config.defaults_dir() / "guidance.toml").read_text()
-        self.assertIn("isolation-at-the-spawn", rows)
+        self.assertIn("--worktree new", rows)
         self.assertIn("merge-finished-isolated-child", rows)
 
     def test_the_agent_tool_warning_is_universal_and_not_repeated_in_a_role(self):

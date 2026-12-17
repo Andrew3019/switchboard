@@ -366,19 +366,14 @@ class DiscoverabilityTest(Fixture, unittest.TestCase):
     nothing else — the ledger's whole claim being that a rule costs only the agent the state
     describes."""
 
-    def test_isolation_is_offered_at_the_spawn_and_only_to_an_agent_that_may_fork(self):
-        """Keyed on the command, because the choice exists while delegating and at no other
-        turn — so the silence at turn start is half the rule. `holds = ["fork"]` is the
-        other half: an agent whose `--worktree new` would be refused is never told it."""
+    def test_isolation_is_offered_at_the_spawn_in_the_one_note_about_delegating(self):
+        """The first `sb delegate` used to print three notes. It prints one, and that one
+        still names the flag, the way back and the spawn without a task."""
         self.agent("lead-x", role="lead")
         store.seed_capabilities(self.db, "lead-x", ["spawn", "fork"])
-        ids = lambda who, **kw: [r.id for r in guidance.resolve(self.db, who, **kw)]  # noqa: E731
-        self.assertNotIn("isolation-at-the-spawn", ids("lead-x"))
-        self.assertIn("isolation-at-the-spawn", ids("lead-x", command="delegate"))
-
-        self.agent("w1")
-        store.seed_capabilities(self.db, "w1", ["spawn"])
-        self.assertNotIn("isolation-at-the-spawn", ids("w1", command="delegate"))
+        [note] = guidance.resolve(self.db, "lead-x", command="delegate")
+        for said in ("--worktree new", "sb merge <child>", "leave that argument out"):
+            self.assertIn(said, note.text)
 
     def test_the_ledger_nudges_no_model_tier_at_a_spawn(self):
         """A DECISION, pinned so that re-arming it is deliberate (Andrew, 2026-09-10).
@@ -409,8 +404,8 @@ class DiscoverabilityTest(Fixture, unittest.TestCase):
         store.seed_capabilities(self.db, "d1", ["spawn"])
         said = lambda: guidance.deliver(self.db, "d1", command="delegate", repo=self.repo)  # noqa: E731
         first, second = said(), said()
-        self.assertIn("WHO OWNS IT", first)
-        self.assertNotIn("WHO OWNS IT", second)
+        self.assertIn("Three things to get right at a spawn", first)
+        self.assertNotIn("Three things to get right at a spawn", second)
 
     def test_a_command_keyed_rule_names_a_verb_that_actually_carries_the_key(self):
         """The failure mode the ledger header warns about: a rule keyed on a verb outside

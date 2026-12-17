@@ -233,10 +233,12 @@ def for_role(repo: Path, role: str, extra: Iterable[str] = ()) -> list[str]:
     """Layered, most general first: every-agent -> this role -> the caller's `--with`.
 
     Each layer APPENDS. A role adds to the repo baseline and a caller adds to both, so
-    neither can silently drop something the repo decided every agent should have.
+    neither can silently drop something the repo decided every agent should have. Only
+    `[except]` in `presets.toml` takes an every-agent binding away from a role.
     """
     every, per_role = bindings(repo)
-    out = list(every)
+    without = config.preset_exceptions(repo).get(role, ())
+    out = [n for n in every if n not in without]
     for n in (*per_role.get(role, ()), *extra):
         if n not in out:
             out.append(n)
