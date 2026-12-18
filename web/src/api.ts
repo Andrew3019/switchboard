@@ -65,6 +65,7 @@ export type Question = {
 };
 
 export type Job = {
+  destination?: string;
   n: number;
   state: string;
   lead: string;
@@ -298,6 +299,7 @@ export type Stuck = {
 };
 
 export type RepoState = {
+  working: number;
   id: string;
   name: string;
   checkout: string;
@@ -318,6 +320,7 @@ export type RepoState = {
 export type State = { now: number; repos: RepoState[]; herdr: Herdr };
 
 export type Result = {
+  repo?: string;
   ok: boolean;
   error?: string | null;
   result?: unknown;
