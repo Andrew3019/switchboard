@@ -83,8 +83,13 @@ function Said({ text }: { text: string }) {
         if (!button) return;
         const code = button.closest(".code")?.querySelector("pre")?.textContent?.replace(/\n$/, "");
         const ok = await navigator.clipboard.writeText(code ?? text).then(() => true, () => false);
+        const was = button.title;
         button.innerHTML = ok ? COPIED : FAILED;
-        setTimeout(() => (button.innerHTML = COPY), 1500);
+        button.title = ok ? "Copied" : "Not copied";
+        setTimeout(() => {
+          button.innerHTML = COPY;
+          button.title = was;
+        }, 1500);
       }}
     >
       <div className="md" dangerouslySetInnerHTML={{ __html: html }} />

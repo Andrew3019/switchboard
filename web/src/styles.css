@@ -357,10 +357,11 @@ p.main { flex: none; padding: 10px 14px; }
 .cv .who { display: block; }
 .cv .earlier { justify-self: center; font-size: 12.5px; }
 .said, .code { position: relative; }
+.said { padding-right: 28px; }
 .copy { position: absolute; display: grid; border: 0; border-radius: 5px; background: none; color: var(--ink3); padding: 4px; cursor: pointer; opacity: 0; }
+.code > .copy { top: 4px; right: 4px; background: var(--side); }
+.said > .copy { top: 0; right: 0; }
 .copy:hover { color: var(--ink); background: var(--hover); }
-.code > .copy { top: 4px; right: 4px; }
-.said > .copy { top: 0; right: -30px; }
 .code:hover > .copy, .said:hover > .copy, .copy:focus-visible { opacity: 1; }
 .found-here { display: grid; border-radius: 8px; background: var(--sel); box-shadow: 0 0 0 8px var(--sel); }
 .tool { color: var(--ink3); font-size: 12px; }
