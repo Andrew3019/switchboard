@@ -620,15 +620,18 @@ which only `sb` sets.** — confirmed 2026-12-16, Merging 2026-12-17
 
 A stage blocks nothing, and Merge ready is not permission to merge. A stage belongs to a branch
 in a task. Any agent working on that branch can set it, the latest one wins, and it can go back
-and forth. The agent the branch was made for, or was handed to, must name the stage when it
-asks Andrew something, finishes, or starts a helper, and the command is refused without one.
-The stage given with a new helper is for the branch that helper works on. Between those, `sb
-update` adds a line to the timeline and can change the stage. A pull request shows its branch's
-stage: opening one changes nothing, and merging it on GitHub sets Done. The task shows the part
-furthest behind, among its open pull requests and its branches that have none. A branch no
-agent gave a stage, such as a coordinating agent's own, does not count while another part is
-unfinished. A pull request is assumed to be Building only when no agent gave its branch a
-stage, or the last work on that branch was already Done.
+and forth. The agent the branch was made for, or was handed to, must name the stage when it asks
+Andrew something, finishes, or starts a helper, and the command is refused without one. The
+stage given with a new helper is for the branch that helper works on. Between those, `sb update`
+adds a line to the timeline and can change the stage. A pull request shows its branch's stage:
+opening one changes nothing, and merging it on GitHub sets Done. The task shows the part
+furthest behind, among its open pull requests and its branches that have none. A branch no agent
+gave a stage, such as a coordinating agent's own, does not count while another part is
+unfinished. An agent that gives its pull requests a stage gives it to its own branch too, when
+that branch has no pull request, was given a stage before those pull requests were linked, and
+is not Done, so an empty branch does not hold the task back. A pull request is assumed to be
+Building only when no agent gave its branch a stage, or the last work on that branch was already
+Done.
 
 A question asked at Merge ready that links pull requests is about those pull requests.
 Approving the merge also answers the question, once nothing else in it waits for approval. `sb
