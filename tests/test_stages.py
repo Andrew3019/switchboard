@@ -152,7 +152,9 @@ class StageTest(unittest.TestCase):
         clock = iter(range(2 ** 31, 2 ** 32))
         self.enterContext(mock.patch.object(store, "now", lambda: next(clock)))
         for n, how, shows in ((1, "link", "Merge ready"), (2, "question", "Merge ready"),
-                              (3, "newer work", "Building, 1 merge ready, 1 building")):
+                              (3, "newer work at Building", "Building, 1 merge ready, 1 building"),
+                              (4, "newer work at In review",
+                               "In review, 1 merge ready, 1 in review")):
             with self.subTest(how=how):
                 tid = self.agent(f"lead{n}", branch=f"b{n}")
                 self.branch = f"b{n}"
@@ -164,8 +166,8 @@ class StageTest(unittest.TestCase):
                                stage="Merge ready")
                 else:
                     tasks.link(self.db, pr["url"], me=f"lead{n}", cwd=self.repo)
-                    if how == "newer work":
-                        self.update("started the next part", "Building", me=f"lead{n}")
+                    if how != "question":
+                        self.update("next part", how.split(" at ")[1], me=f"lead{n}")
                     landing = stages.plan(self.db, f"lead{n}", stage="Merge ready",
                                           cwd=self.repo, links=[pr["url"]])
                     store.log_event(self.db, kind="question_asked", agent=f"lead{n}",

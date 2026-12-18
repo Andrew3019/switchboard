@@ -160,12 +160,13 @@ class History:
         return self._loose.get(key, [])
 
     def _set(self, key: tuple, stage: str, at: int, *, assumed: bool = False,
-             given: bool = True) -> bool:
+             given: bool = True, followed: bool = False) -> bool:
         """Save the stage of a branch. The same one again keeps its age. -> whether it changed."""
         was = self.work.get(key)
         same = was is not None and was["stage"] == stage
         self.work[key] = {"stage": stage, "at": was["at"] if same else at, "assumed": assumed,
-                          "given": given or bool(same and was["given"])}
+                          "given": given or bool(same and was["given"]),
+                          "own_at": was["own_at"] if followed else at}
         if given:
             self._give(key, stage, at)
         return not same
@@ -175,9 +176,9 @@ class History:
         that branch has no pull request and its stage, not Done, is older than them."""
         was = self.work.get(key)
         linked = [self.prs[u]["linked_at"] or 0 for u in urls if u in self.prs]
-        if was and was["stage"] != DONE and linked and (was["at"] or 0) <= min(linked) \
+        if was and was["stage"] != DONE and linked and (was["own_at"] or 0) <= min(linked) \
                 and not self.open_prs(key):
-            self._set(key, stage, at)
+            self._set(key, stage, at, followed=True)
 
     def _give(self, key: tuple, stage: str, at: int) -> None:
         if self.given.get(key, {}).get("stage") != stage:
