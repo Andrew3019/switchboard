@@ -170,6 +170,12 @@ class History:
             self._give(key, stage, at)
         return not same
 
+    def _follow(self, key: tuple, stage: str, at: int) -> None:
+        """An agent that sets the stage of its pull requests sets its own branch's too, when
+        that branch has a stage and no pull request."""
+        if key in self.work and not self.open_prs(key):
+            self._set(key, stage, at)
+
     def _give(self, key: tuple, stage: str, at: int) -> None:
         if self.given.get(key, {}).get("stage") != stage:
             self.given[key] = {"stage": stage, "at": at}
@@ -268,6 +274,8 @@ class History:
             changed = False
             if p.get("own") and stage:
                 changed = self._set(on, stage, e["created_at"])
+            elif stage and urls:
+                self._follow(on, stage, e["created_at"])
             elif kind == "done" and "stage" not in p and life not in began \
                     and life in self.mains:
                 self._set(on, DONE, e["created_at"], assumed=True, given=False)
@@ -374,6 +382,9 @@ class History:
                     del self.given[on]
             elif p.get("stage") and (kind == "pr_claimed" or p.get("given")):
                 self._give(on, p["stage"], e["created_at"])
+                life = self.life(e["agent"], e["id"])
+                self._follow(self.branch(self.home.get(life), self.on.get(life)), p["stage"],
+                             e["created_at"])
         if kind in ("pr_linked", "pr_reopened") and url in self.prs and counts(self.prs[url]):
             on, home = self.prs[url]["branch"], self._where(e["task_id"])
             if p.get("was") and self.branch(home, p["was"]) != self.branch(home, on):
