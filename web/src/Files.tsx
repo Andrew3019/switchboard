@@ -237,7 +237,7 @@ function Changes({ left, url, blob, range, span, picked, branch, agents, main: t
   const mine = notes.filter((c) => c.branch === branch.name);
   const all = (to: boolean) => setShut(Object.fromEntries(files.map((f) => [pathOf(f), to])));
   return (
-    <section className="card files">
+    <section className="card files" onKeyDown={(e) => e.key === "Escape" && (e.target as HTMLElement).matches("textarea, input") && e.preventDefault()}>
       <aside className="fl scr">
         {left}
         <input className="fi filter" type="search" placeholder="Filter files" value={filter} onChange={(e) => setFilter(e.target.value)} />

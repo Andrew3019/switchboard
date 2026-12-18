@@ -11,6 +11,7 @@ import os
 import sqlite3
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 from typing import Optional
 
@@ -18,7 +19,8 @@ from . import collector, pulls, stages, store, tasks
 
 WORK = "work"
 TIMEOUT = 30
-_PR_HEADS: dict[str, Optional[str]] = {}
+GH_AGAIN = 60
+_PR_HEADS: dict[str, tuple[Optional[str], float, Optional[str]]] = {}
 
 
 class Refused(Exception):
@@ -65,12 +67,16 @@ def _names(db: sqlite3.Connection, checkout: Path, tid: str) -> tuple[list[str],
 
 
 def _pr_head(checkout: Path, url: str) -> Optional[str]:
-    """The newest commit of a pull request whose branch is gone, as GitHub has it, asked once."""
-    if url not in _PR_HEADS:
-        got, _ = tasks._gh(["pr", "view", url, "--json", "headRefOid"], checkout)
-        _PR_HEADS[url] = (got or {}).get("headRefOid")
-    sha = _PR_HEADS[url]
-    return _rev(checkout, sha) if sha else None
+    """The newest commit of a pull request whose branch is gone, as GitHub has it. A failed
+    ask is tried again after `GH_AGAIN` seconds."""
+    sha, at, why = _PR_HEADS.get(url, (None, 0.0, None))
+    if not sha and time.time() - at > GH_AGAIN:
+        got, why = tasks._gh(["pr", "view", url, "--json", "headRefOid"], checkout)
+        sha = (got or {}).get("headRefOid")
+        _PR_HEADS[url] = (sha, time.time(), why)
+    if not sha:
+        raise Refused(502, f"its branch is gone and GitHub did not give its head: {why}")
+    return _rev(checkout, sha)
 
 
 def _is_ancestor(cwd, a: str, b: str) -> bool:
@@ -232,7 +238,11 @@ def diff(db: sqlite3.Connection, checkout: Path, tid: str, branch: str, first: s
     while len(words) > 1:
         status, words = words[0], words[1:]
         n = 2 if status[0] in "RC" else 1
-        names.append({"status": status[0], "old": words[0], "new": words[n - 1]})
+        if status[0] == "T":
+            names += [{"status": "D", "old": words[0], "new": words[0]},
+                      {"status": "A", "old": words[0], "new": words[0]}]
+        else:
+            names.append({"status": status[0], "old": words[0], "new": words[n - 1]})
         words = words[n:]
     return {**s, "patch": patch, "names": names}
 
