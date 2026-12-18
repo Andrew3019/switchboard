@@ -2,7 +2,7 @@
 
 **Run a team of AI coding agents from one page.**
 
-<img width="1440" alt="The switchboard page" src="https://github.com/user-attachments/assets/7e7631c5-7453-49a7-b2e2-2810cb6a4204" />
+https://github.com/user-attachments/assets/7f727623-3317-4592-8e9f-089cf50d39d2
 
 One coding agent on a real repository can run out of context partway through a job. switchboard lets an agent bring in other agents when the job needs them, and gives you one page where you watch the work and make the calls that are yours.
 
