@@ -1,0 +1,80 @@
+<template>
+  <style>
+    @font-face { font-family: "Geist"; src: url("assets/fonts/geist.woff2") format("woff2"); font-weight: 100 900; }
+    @font-face { font-family: "Geist Mono"; src: url("assets/fonts/geist-mono.woff2") format("woff2"); font-weight: 100 900; }
+    #root { position: absolute; inset: 0; overflow: hidden; background: radial-gradient(1200px 700px at 50% 40%, #17191d, #0c0d0f); font-family: "Geist", sans-serif; color: #e7ecf7; }
+    #s06-stage { position: absolute; left: 0; right: 0; top: 0; height: 860px; display: flex; align-items: center; justify-content: center; }
+    #s06-card { width: 1580px; background: #1a1c20; border: 1px solid #2c2f35; border-radius: 22px; box-shadow: 0 40px 90px rgba(0,0,0,0.55); padding: 30px 36px 18px; box-sizing: border-box; }
+    #s06-head { display: flex; align-items: center; gap: 22px; padding-bottom: 18px; border-bottom: 1px solid #2a2d33; }
+    #s06-title { font-size: 42px; font-weight: 650; letter-spacing: -0.02em; flex: 1; white-space: nowrap; }
+    .stage { display: flex; align-items: center; gap: 10px; font-size: 28px; font-weight: 600; }
+    .dots { display: flex; gap: 4px; }
+    .dots b { width: 10px; height: 10px; border-radius: 2px; background: #3a3d44; }
+    #s06-prs { display: flex; gap: 10px; }
+    .pr { font-size: 24px; font-weight: 600; color: #3fc3d3; background: rgba(63,195,211,0.12); border-radius: 8px; padding: 5px 12px; opacity: 0; }
+    .row-wrap { overflow: hidden; height: 0; }
+    .row { height: 84px; display: flex; align-items: center; gap: 16px; padding-left: var(--in); box-sizing: border-box; }
+    .dot { width: 14px; height: 14px; border-radius: 50%; flex: none; }
+    .role { font-family: "Geist Mono", monospace; font-size: 22px; font-weight: 600; padding: 3px 10px; border-radius: 7px; }
+    .worker { color: #6a98ff; background: rgba(106,152,255,0.13); }
+    .reviewer { color: #3fc3d3; background: rgba(63,195,211,0.13); }
+    .researcher { color: #b18cf5; background: rgba(177,140,245,0.14); }
+    .who { display: flex; flex-direction: column; gap: 2px; flex: 1; }
+    .name { font-family: "Geist Mono", monospace; font-size: 32px; font-weight: 600; }
+    .sub { font-size: 22px; color: #8d929c; }
+    .state { font-size: 25px; font-weight: 600; }
+    .working { color: #5cc98a; }
+    .idle { color: #8d929c; }
+    .kin { position: absolute; left: 0; right: 0; bottom: 0; height: 230px; padding: 0 96px 64px; box-sizing: border-box; display: flex; flex-wrap: wrap; align-content: flex-end; font-size: 84px; font-weight: 800; letter-spacing: -0.035em; line-height: 1.02; color: #fff; opacity: 0; }
+    .kin .w { display: inline-block; margin-right: 0.24em; }
+  </style>
+  <div id="root" data-composition-id="s06" data-width="1920" data-height="1080">
+    <div id="s06-stage">
+      <div id="s06-card">
+        <div id="s06-head">
+          <div id="s06-title">Files tab with branch diffs and line comments</div>
+          <div id="s06-prs"><span class="pr" id="s06-pr1">#431</span><span class="pr" id="s06-pr2">#432</span><span class="pr" id="s06-pr3">#433</span></div>
+          <div class="stage" id="s06-stg"><span class="dots"><b></b><b></b><b></b><b></b><b></b><b></b><b></b></span><span id="s06-stgtxt">Building</span></div>
+        </div>
+        <div class="row-wrap" id="s06-r0" style="height:84px"><div class="row" style="--in:0px"><span class="dot" style="background:#8d929c"></span><span class="role worker">worker</span><div class="who"><span class="name">files-tab</span><span class="sub">Add a Files tab with branch diffs and line comments</span></div><span class="state idle">Waiting on helpers</span></div></div>
+        <div class="row-wrap" id="s06-r1" style="height:84px"><div class="row" style="--in:44px"><span class="dot" style="background:#3a3d44;border:2px solid #8d929c;box-sizing:border-box"></span><span class="role researcher">researcher</span><div class="who"><span class="name">diff-viewer</span><span class="sub">Compared react-diff-view and Monaco · you chose react-diff-view</span></div><span class="state idle">Done</span></div></div>
+        <div class="row-wrap" id="s06-r2"><div class="row" style="--in:44px"><span class="dot" style="background:#5cc98a"></span><span class="role worker">worker</span><div class="who"><span class="name">diff-api</span><span class="sub">Codex · Serve each branch's diff</span></div><span class="state working">Working</span></div></div>
+        <div class="row-wrap" id="s06-r3"><div class="row" style="--in:88px"><span class="dot" style="background:#5cc98a"></span><span class="role reviewer">reviewer</span><div class="who"><span class="name">diff-api</span><span class="sub">Claude · Reviews diff-api</span></div><span class="state working">Working</span></div></div>
+        <div class="row-wrap" id="s06-r4"><div class="row" style="--in:44px"><span class="dot" style="background:#5cc98a"></span><span class="role worker">worker</span><div class="who"><span class="name">diff-view</span><span class="sub">Claude · Show diffs in the Files tab</span></div><span class="state working">Working</span></div></div>
+        <div class="row-wrap" id="s06-r5"><div class="row" style="--in:88px"><span class="dot" style="background:#5cc98a"></span><span class="role reviewer">reviewer</span><div class="who"><span class="name">diff-view</span><span class="sub">Codex · Reviews diff-view</span></div><span class="state working">Working</span></div></div>
+        <div class="row-wrap" id="s06-r6"><div class="row" style="--in:44px"><span class="dot" style="background:#5cc98a"></span><span class="role worker">worker</span><div class="who"><span class="name">review-send</span><span class="sub">Codex · Send line comments to the agent</span></div><span class="state working">Working</span></div></div>
+        <div class="row-wrap" id="s06-r7"><div class="row" style="--in:88px"><span class="dot" style="background:#5cc98a"></span><span class="role reviewer">reviewer</span><div class="who"><span class="name">review-send</span><span class="sub">Claude · Reviews review-send</span></div><span class="state working">Working</span></div></div>
+      </div>
+    </div>
+    <div class="kin" id="s06-k1"><span class="w">Three</span><span class="w">builders.</span></div>
+    <div class="kin" id="s06-k2"><span class="w">Claude</span><span class="w">and</span><span class="w">Codex</span><span class="w">review</span><span class="w">each</span><span class="w">other.</span></div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    const kin = (sel, t, out) => {
+      tl.fromTo(sel, { opacity: 0 }, { opacity: 1, duration: 0.1 }, t);
+      tl.fromTo(sel + " .w", { y: 60, opacity: 0, filter: "blur(10px)" }, { y: 0, opacity: 1, filter: "blur(0px)", duration: 0.35, ease: "expo.out", stagger: 0.06 }, t);
+      tl.to(sel, { opacity: 0, y: -16, filter: "blur(8px)", duration: 0.2, ease: "power2.in" }, out);
+    };
+    const dots = document.querySelectorAll("#s06-stg .dots b");
+    const pop = (id, t) => {
+      tl.fromTo(id, { height: 0 }, { height: 84, duration: 0.45, ease: "power3.out" }, t);
+      tl.fromTo(id + " .row", { opacity: 0, x: -36, scale: 0.96, transformOrigin: "0% 50%" }, { opacity: 1, x: 0, scale: 1, duration: 0.5, ease: "back.out(1.7)" }, t + 0.08);
+      tl.fromTo(id + " .row", { backgroundColor: "rgba(106,152,255,0.16)" }, { backgroundColor: "rgba(106,152,255,0)", duration: 0.9, ease: "power2.out" }, t + 0.15);
+    };
+    tl.fromTo("#s06-card", { y: 40, scale: 0.94, opacity: 0, filter: "blur(10px)" }, { y: 0, scale: 1, opacity: 1, filter: "blur(0px)", duration: 0.55, ease: "expo.out" }, 0);
+    dots.forEach((d, i) => tl.fromTo(d, { backgroundColor: "#3a3d44" }, { backgroundColor: i < 3 ? "#eda23a" : "#3a3d44", duration: 0.01 }, 0));
+    tl.fromTo("#s06-stgtxt", { color: "#eda23a" }, { color: "#eda23a", duration: 0.01 }, 0);
+    pop("#s06-r2", 0.6); pop("#s06-r4", 1.0); pop("#s06-r6", 1.4);
+    kin("#s06-k1", 0.75, 2.35);
+    pop("#s06-r3", 2.5); pop("#s06-r5", 2.85); pop("#s06-r7", 3.2);
+    kin("#s06-k2", 2.6, 5.6);
+    tl.to("#s06-stgtxt", { color: "#3fc3d3", duration: 0.2 }, 4.0);
+    tl.set("#s06-stgtxt", { textContent: "In review" }, 4.0);
+    tl.to(dots[3], { backgroundColor: "#3fc3d3", duration: 0.2 }, 4.0);
+    [0, 1, 2].forEach((i) => tl.to(dots[i], { backgroundColor: "#3fc3d3", duration: 0.2 }, 4.0));
+    ["#s06-pr1", "#s06-pr2", "#s06-pr3"].forEach((id, i) => tl.fromTo(id, { opacity: 0, y: 10, scale: 0.8 }, { opacity: 1, y: 0, scale: 1, duration: 0.35, ease: "back.out(2)" }, 4.15 + i * 0.12));
+    tl.fromTo("#s06-card", { scale: 1 }, { scale: 1.02, duration: 5.4, ease: "none" }, 0.55);
+    window.__timelines["s06"] = tl;
+  </script>
+</template>

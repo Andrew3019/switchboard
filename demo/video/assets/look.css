@@ -1,0 +1,18 @@
+@font-face { font-family: "Geist"; src: url("fonts/geist.woff2") format("woff2"); font-weight: 100 900; }
+@font-face { font-family: "Geist Mono"; src: url("fonts/geist-mono.woff2") format("woff2"); font-weight: 100 900; }
+.lk { position: absolute; inset: 0; overflow: hidden; background: radial-gradient(1200px 700px at 50% 40%, #17191d, #0c0d0f); font-family: "Geist", sans-serif; color: #e7ecf7; }
+.lk .stagearea { position: absolute; left: 0; right: 0; top: 0; height: 860px; display: flex; align-items: center; justify-content: center; }
+.lk .panel { background: #1a1c20; border: 1px solid #2c2f35; border-radius: 22px; box-shadow: 0 40px 90px rgba(0,0,0,0.55); box-sizing: border-box; }
+.lk .ph { display: flex; align-items: center; gap: 22px; padding: 26px 36px 20px; border-bottom: 1px solid #2a2d33; }
+.lk .pt { font-size: 40px; font-weight: 650; letter-spacing: -0.02em; flex: 1; white-space: nowrap; }
+.lk .lbl { font-size: 24px; color: #8d929c; font-weight: 600; }
+.lk .stg { display: flex; align-items: center; gap: 10px; font-size: 26px; font-weight: 600; white-space: nowrap; }
+.lk .dots { display: flex; gap: 4px; }
+.lk .dots b { width: 10px; height: 10px; border-radius: 2px; background: #3a3d44; }
+.lk .mono { font-family: "Geist Mono", monospace; }
+.lk .sub { font-size: 22px; color: #8d929c; }
+.lk .btn { display: inline-flex; align-items: center; font-size: 26px; font-weight: 600; padding: 12px 24px; border-radius: 12px; background: #2a2d33; color: #e7ecf7; }
+.lk .btn.p { background: #6a98ff; color: #0b0c0e; }
+.lk .kin { position: absolute; left: 0; right: 0; bottom: 0; height: 220px; padding: 0 96px 64px; box-sizing: border-box; display: flex; flex-wrap: wrap; align-content: flex-end; font-size: 84px; font-weight: 800; letter-spacing: -0.035em; line-height: 1.02; color: #fff; opacity: 0; z-index: 6; }
+.lk .kin .w { display: inline-block; margin-right: 0.24em; }
+.lk .cursor { position: absolute; left: 0; top: 0; width: 44px; height: 64px; transform-origin: 0 0; z-index: 7; opacity: 0; }

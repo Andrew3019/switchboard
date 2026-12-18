@@ -1,0 +1,46 @@
+<template>
+  <link rel="stylesheet" href="assets/look.css">
+  <style>
+    #root { position: absolute; inset: 0; }
+    #s10-p { width: 1780px; position: relative; overflow: hidden; }
+    #s10-head { position: relative; height: 56px; border-bottom: 1px solid #2a2d33; }
+    .ch { position: absolute; top: 16px; width: 174px; font-size: 22px; font-weight: 700; color: #8d929c; }
+    .trow { position: relative; border-bottom: 1px solid #24272c; }
+    .trow.hero { background: rgba(106,152,255,0.07); }
+    .tn { position: absolute; left: 32px; top: 17px; width: 390px; font-size: 25px; font-weight: 600; line-height: 1.2; }
+    .trow.hero .tn { white-space: normal; }
+    .chip { position: absolute; width: 170px; height: 40px; box-sizing: border-box; border: 2px solid #4a4e57; border-radius: 10px; font-size: 20px; font-weight: 600; padding: 0 9px; display: flex; align-items: center; white-space: nowrap; overflow: hidden; background: #1f2226; color: #c9ced8; }
+    .chip.ready { border-color: #5cc98a; color: #5cc98a; }
+    .chip.nopr { border-style: dashed; color: #8d929c; background: transparent; }
+  </style>
+  <div id="root" data-composition-id="s10" data-width="1920" data-height="1080"><div class="lk">
+    <div class="stagearea"><div class="panel" id="s10-p">
+      <div class="ph"><span class="pt">Track</span><span class="lbl">7 tasks</span></div>
+      <div id="s10-head"><span class="ch" style="left:440px">Clarifying</span><span class="ch" style="left:622px">Investigating</span><span class="ch" style="left:804px">Building</span><span class="ch" style="left:986px">In review</span><span class="ch" style="left:1168px">Merge ready</span><span class="ch" style="left:1350px">Merging</span><span class="ch" style="left:1532px">Done</span></div>
+      <div><div class="trow hero" style="height:160px"><span class="tn">Files tab with branch diffs and line comments</span><span class="chip" id="s10-c00" style="left:1532px;top:10px">#431 diff API</span><span class="chip" id="s10-c01" style="left:1532px;top:56px">#432 diff view</span><span class="chip" id="s10-c02" style="left:1532px;top:102px">#433 notes</span></div><div class="trow" style="height:68px"><span class="tn">Speed up sb web start</span><span class="chip ready" id="s10-c10" style="left:1168px;top:10px">Lazy GitHub</span></div><div class="trow" style="height:68px"><span class="tn">Fix login race</span><span class="chip" id="s10-c20" style="left:804px;top:10px">Session retry</span></div><div class="trow" style="height:68px"><span class="tn">Docs refresh</span><span class="chip ready" id="s10-c30" style="left:1168px;top:10px">README</span></div><div class="trow" style="height:114px"><span class="tn">Search old conversations</span><span class="chip" id="s10-c40" style="left:986px;top:10px">Index</span><span class="chip" id="s10-c41" style="left:804px;top:56px">Search box</span></div><div class="trow" style="height:68px"><span class="tn">Flaky CI retries</span><span class="chip nopr" id="s10-c50" style="left:804px;top:10px">No PR yet</span></div><div class="trow" style="height:68px"><span class="tn">Pin the terminal font</span><span class="chip nopr" id="s10-c60" style="left:622px;top:10px">No PR yet</span></div></div>
+    </div></div>
+    <div class="kin" id="s10-k1" data-layout-allow-overlap><span class="w">All</span><span class="w">of</span><span class="w">it,</span><span class="w">on</span><span class="w">one</span><span class="w">page.</span></div>
+    <svg class="cursor" id="s10-cur" viewBox="0 0 22 32" aria-hidden="true"><path d="M1 1v26l6.5-6.2 4.3 10 4-1.7-4.2-9.9H21z" fill="#fff" stroke="#000" stroke-width="1.6" stroke-linejoin="round"/></svg>
+  </div></div>
+  <script>
+{{LOOK}}
+    document.querySelectorAll('[data-composition-id="s10"] .stg[data-n]').forEach((e) => setStage(e, +e.dataset.n));
+    tl.fromTo("#s10-p", { y: 40, scale: 0.95, opacity: 0, filter: "blur(10px)" }, { y: 0, scale: 1, opacity: 1, filter: "blur(0px)", duration: 0.45, ease: "expo.out" }, 0);
+    tl.fromTo("#s10-p", { scale: 1 }, { scale: 1.03, duration: 5.3, ease: "none", immediateRender: false }, 0.45);
+    tl.to("#s10-c10", { x: 182, borderColor: "#4a4e57", color: "#c9ced8", duration: 0.55, ease: "power3.inOut" }, 1.2);
+    tl.to("#s10-c10", { x: 364, borderColor: "#4a4e57", color: "#c9ced8", duration: 0.55, ease: "power3.inOut" }, 3.0);
+    tl.to("#s10-c20", { x: 182, borderColor: "#4a4e57", color: "#c9ced8", duration: 0.55, ease: "power3.inOut" }, 1.6);
+    tl.to("#s10-c20", { x: 364, borderColor: "#5cc98a", color: "#5cc98a", duration: 0.55, ease: "power3.inOut" }, 3.4);
+    tl.to("#s10-c30", { x: 182, borderColor: "#4a4e57", color: "#c9ced8", duration: 0.55, ease: "power3.inOut" }, 2.0);
+    tl.to("#s10-c30", { x: 364, borderColor: "#4a4e57", color: "#c9ced8", duration: 0.55, ease: "power3.inOut" }, 4.0);
+    tl.to("#s10-c40", { x: 182, borderColor: "#5cc98a", color: "#5cc98a", duration: 0.55, ease: "power3.inOut" }, 1.4);
+    tl.to("#s10-c41", { x: 182, borderColor: "#4a4e57", color: "#c9ced8", duration: 0.55, ease: "power3.inOut" }, 2.6);
+    tl.to("#s10-c50", { x: 182, borderColor: "#4a4e57", color: "#c9ced8", duration: 0.55, ease: "power3.inOut" }, 3.8);
+    tl.to("#s10-c60", { x: 182, borderColor: "#4a4e57", color: "#8d929c", duration: 0.55, ease: "power3.inOut" }, 2.8);
+    tl.set("#s10-c50", { textContent: "CI retries", borderStyle: "solid", backgroundColor: "#1f2226" }, 3.8);
+    kin("#s10-k1", 2.0, 5.6);
+    tl.to("#s10-p", { y: -20, opacity: 0, filter: "blur(12px)", duration: 0.3, ease: "power3.in" }, 5.68);
+
+    window.__timelines["s10"] = tl;
+  </script>
+</template>

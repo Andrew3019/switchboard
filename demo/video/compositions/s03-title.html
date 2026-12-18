@@ -1,0 +1,43 @@
+<template>
+  <style>
+    @font-face { font-family: "Geist"; src: url("assets/fonts/geist.woff2") format("woff2"); font-weight: 100 900; }
+    #root { position: absolute; inset: 0; background: #121316; overflow: hidden; font-family: "Geist", sans-serif; color: #dfe2e6; }
+    #s03-say { position: absolute; left: 0; right: 0; top: 0; bottom: 0; display: flex; align-items: center; justify-content: center; font-family: "Geist", sans-serif; font-size: 150px; font-weight: 800; letter-spacing: -0.045em; color: #fff; }
+    #s03-say .w { display: inline-block; margin-right: 0.22em; }
+    .s03-blue { color: #6a98ff; }
+    .s03-half { position: absolute; top: 150px; width: 840px; height: 700px; background: #0b0c0e; border: 2px solid #ff8d80; border-radius: 14px; }
+    #s03-lock { position: absolute; left: 0; right: 0; top: 0; bottom: 0; display: flex; align-items: center; justify-content: center; gap: 44px; }
+    #s03-mark { width: 200px; height: 200px; }
+    #s03-mark circle { fill: none; stroke: #6a98ff; stroke-width: 1.5; }
+    #s03-mark path { fill: none; stroke: #dfe2e6; stroke-width: 1.5; stroke-linecap: round; stroke-dasharray: 100 120; stroke-dashoffset: 110; }
+    #s03-word { font-size: 132px; font-weight: 700; letter-spacing: -0.035em; clip-path: inset(0 100% 0 0); }
+  </style>
+  <div id="root" data-composition-id="s03" data-width="1920" data-height="1080">
+    <div id="s03-say"><span class="w">Give</span><span class="w">every</span><span class="w">job</span><span class="w">a</span><span class="w s03-blue">team.</span></div>
+    <div id="s03-root-box" style="position:absolute;left:0;top:0;width:1920px;height:1080px"></div>
+    <div id="s03-lock">
+      <svg id="s03-mark" viewBox="0 0 18 18" aria-hidden="true">
+        <circle id="s03-c1" cx="4" cy="4" r="2.2"></circle>
+        <circle id="s03-c2" cx="14" cy="9" r="2.2"></circle>
+        <circle id="s03-c3" cx="4" cy="14" r="2.2"></circle>
+        <path id="s03-p1" pathLength="100" d="M6 4.8 12 8"></path>
+        <path id="s03-p2" pathLength="100" d="M6 13.2l6-3.2"></path>
+      </svg>
+      <div id="s03-word">switchboard</div>
+    </div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo("#s03-say .w", { y: 90, opacity: 0, filter: "blur(12px)" }, { y: 0, opacity: 1, filter: "blur(0px)", duration: 0.3, ease: "expo.out", stagger: 0.11 }, 0.05);
+    tl.fromTo("#s03-say", { scale: 1, opacity: 1 }, { scale: 1.06, opacity: 1, duration: 1.1, ease: "none" }, 0.1);
+    tl.to("#s03-say", { opacity: 0, scale: 0.92, filter: "blur(10px)", duration: 0.2, ease: "power3.in" }, 1.2);
+    tl.fromTo("#s03-c1", { scale: 0, transformOrigin: "50% 50%" }, { scale: 1, duration: 0.35, ease: "back.out(1.6)" }, 1.35);
+    tl.fromTo("#s03-c3", { scale: 0, transformOrigin: "50% 50%" }, { scale: 1, duration: 0.35, ease: "back.out(1.6)" }, 1.45);
+    tl.to("#s03-p1", { strokeDashoffset: 0, duration: 0.3, ease: "power2.out", autoRound: false }, 1.60);
+    tl.to("#s03-p2", { strokeDashoffset: 0, duration: 0.3, ease: "power2.out", autoRound: false }, 1.66);
+    tl.fromTo("#s03-c2", { scale: 0, transformOrigin: "50% 50%" }, { scale: 1, duration: 0.35, ease: "back.out(1.6)" }, 1.85);
+    tl.fromTo("#s03-word", { clipPath: "inset(0 100% 0 0)" }, { clipPath: "inset(0 0% 0 0)", duration: 0.5, ease: "expo.out" }, 2.00);
+    tl.to("#s03-lock", { scale: 0.92, opacity: 0, filter: "blur(10px)", duration: 0.3, ease: "power3.in" }, 2.65);
+    window.__timelines["s03"] = tl;
+  </script>
+</template>
