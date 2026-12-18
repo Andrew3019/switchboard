@@ -29,7 +29,7 @@ export const Logo = () => (
   </svg>
 );
 
-const SAYS = {
+export const SAYS = {
   you: "Needs you", merge: "Ready to merge", working: "Working", stuck: "Stuck", idle: "Idle",
   open: "Done, still open", done: "Closed",
 };

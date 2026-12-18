@@ -187,7 +187,12 @@ class TaskPage(WebTest):
         cache = web.Cache(web.Discovery([]))
         cache.discovery.repos = {"repo": self.repo}
         with mock.patch.object(cache.discovery, "refresh", lambda: cache.discovery.repos):
-            [row] = web.state(cache)["repos"][0]["tasks"]
+            [summary] = web.state(cache)["repos"]
+            [row] = summary["tasks"]
+            self.assertNotIn("trees", summary)
+            [detail] = web.state(cache, agents="repo")["repos"]
+            [node] = detail["trees"][tid]
+            self.assertEqual((node["name"], node["question"]["id"]), ("w", qid))
         self.assertEqual((row["newest"]["text"], row["asking"]), ("look?", 1))
         self.assertNotIn("timeline", row)
 

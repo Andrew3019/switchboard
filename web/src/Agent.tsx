@@ -53,7 +53,7 @@ function say(n: Node, now: number): string {
   return n.last_activity ? `Last active ${ago(now, n.last_activity)}` : "Open";
 }
 
-const shut = (n: Node) => Boolean(n.closed || n.deleted);
+export const shut = (n: Node) => Boolean(n.closed || n.deleted);
 
 /** The task's agents as a tree, then its terminals. Closed agents are folded. */
 export function Picker({ repo, task, nodes, now, sel, terminals, onSel }: {

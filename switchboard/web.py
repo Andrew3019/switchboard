@@ -554,12 +554,14 @@ _ROW = ("id", "title", "created_at", "finished", "finished_at", "unchecked", "ac
         "prs")
 
 
-def state(cache: Cache) -> dict:
+def state(cache: Cache, agents: Optional[str] = None) -> dict:
     repos = []
     for repo in cache.discovery.refresh().values():
         try:
             r = _read_repo(repo, cache)
             del r["pull"]
+            if agents == repo.id:
+                r["trees"] = {t["id"]: t["nodes"] for t in r["tasks"] if not t["finished"]}
             r["tasks"] = [{
                 **{k: t[k] for k in _ROW},
                 "asking": sum(q["target"] == HUMAN for q in t["questions"]),
@@ -1013,7 +1015,7 @@ class Handler(BaseHTTPRequestHandler):
         q = urllib.parse.parse_qs(url.query)
         parts = [urllib.parse.unquote(p) for p in url.path.strip("/").split("/")]
         if url.path == "/api/state":
-            return self._json(200, state(self.server.cache))
+            return self._json(200, state(self.server.cache, q.get("agents", [None])[0]))
         if len(parts) == 3 and parts[:2] == ["api", "icon"]:
             if repo := self._repo(parts[2]):
                 self._send(200, *_icon(repo), {"Content-Security-Policy": "sandbox; default-src 'none'"})
