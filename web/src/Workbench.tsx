@@ -2,7 +2,7 @@ import { ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { FullTask, GitHubRead, Pull, Question, RepoState, State, ago, enc, plural, post, pullHref, taskHref, taskName } from "./api";
 import { AgentBody, AgentPanel, Changes, Sel, View } from "./Agent";
 import { MergeView, Opened, PullAct, QuestionView, lateCommits, short, mergingSay } from "./Decide";
-import { useEscape, usePoll, useStored, useTitle } from "./hooks";
+import { useEscape, usePoll, useStored } from "./hooks";
 import { ACTIVITY, Glyph, Icon, Mark, StageBar } from "./marks";
 import { openBoxes } from "./markdown";
 import { NEXT, Need, asksMerge, questionHref, shownByPull } from "./Needs";
@@ -171,7 +171,6 @@ function TaskView({ state, where, rows, panel, setPanel, up, repo, id, url, pull
   const g = read?.github ?? null;
   const row = url ? task?.prs.find((p) => p.url === url) : undefined;
   const pullTitle = g?.title || pull?.title || row?.title || "Pull request";
-  useTitle(url ? pullTitle : task ? taskName(task) : "Task");
 
   if (missing) return <NotThere what="There is no such task." />;
   if (!task || task.id !== id) return <Waiting error={error} />;

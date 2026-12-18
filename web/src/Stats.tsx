@@ -1,7 +1,6 @@
 import { createContext, useContext, useState } from "react";
 import { State, FullTask, plural, pullHref, taskHref, taskName } from "./api";
 import { LeftRunning, Machine, memory, percent } from "./Computer";
-import { useTitle } from "./hooks";
 import { agentHref, pullName } from "./parts";
 
 type Value = number | null;
@@ -225,11 +224,15 @@ function TaskTable({ state, work, days }: { state: State; work: Work; days: stri
 }
 
 export function StatsView({ state }: { state: State }) {
-  useTitle("Stats");
   const [period, setPeriod] = useState(7);
   const [cost, setCost] = useState(false);
-  const machine = useContext(Machine);
-  const work = useContext(WorkContext);
+  const repo = state.repos[0].id;
+  const agents = useContext(Machine)?.agents?.filter(a => a.repo === repo);
+  const all = useContext(WorkContext);
+  const work = all && {
+    ...all, agents: all.agents.filter(a => a.repo === repo),
+    waits: { [repo]: all.waits[repo] ?? [] }, lines: { [repo]: all.lines[repo] ?? {} },
+  };
   const days = work?.days.slice(-period) ?? [];
   const x = work && summary(work, days);
   const unmatched = work?.agents.filter(a => a.closed && !a.tool && a.at >= work.starts[work.starts.length - period]).length;
@@ -250,10 +253,10 @@ export function StatsView({ state }: { state: State }) {
             <Chart days={days} data={days.map(d => [usage(x.agents, [d])[cost ? "cost" : "tokens"]])} fmt={cost ? price : compact} /></div>
         </div>
         <h4>Tasks <span className="q">Lines include work in progress</span></h4><TaskTable state={state} work={work} days={days} />
-        <h4>Open agents {!!machine?.agents?.length && <span className="q">{memory(sum(machine.agents.map(a => a.memory)))} of memory together</span>}</h4><Agents agents={work.agents.filter(a => !a.closed)} days={days} state={state} />
+        <h4>Open agents {!!agents?.length && <span className="q">{memory(sum(agents.map(a => a.memory)))} of memory together</span>}</h4><Agents agents={work.agents.filter(a => !a.closed)} days={days} state={state} />
 
       </> : <Reading />}
-      <LeftRunning />
+      <LeftRunning repo={repo} />
       {work && <Notes loading={work.loading} />}
     </div></div></section>
   </div>;

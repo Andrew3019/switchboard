@@ -4,7 +4,7 @@ import { agentHref } from "./parts";
 import { Popup } from "./Window";
 
 type Program = { name: string; memory: number; processor: number | null; processes: number };
-type Process = Program & { pid: number; start: number; agent: string; runs: string; closed_at: number };
+type Process = Program & { repo: string; pid: number; start: number; agent: string; runs: string; closed_at: number };
 export type Computer = {
   name: string; at: number; memory_total: number; memory_used: number; pressure: string; processor: number; cores: number;
   disk?: { free: number; total: number }; worktrees?: { count: number; bytes: number };
@@ -37,8 +37,8 @@ function LeftRow({ p }: { p: Process }) {
   </div>;
 }
 
-export function LeftRunning() {
-  const left = useContext(Machine)?.left;
+export function LeftRunning({ repo }: { repo?: string }) {
+  const left = useContext(Machine)?.left?.filter(p => !repo || p.repo === repo);
   return left?.length ? <section className="left-running"><h4>Left running by closed agents</h4>
     {left.map(p => <LeftRow key={p.pid + "-" + p.start} p={p} />)}
   </section> : null;

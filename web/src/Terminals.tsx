@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { State, Term, enc, plural, post, taskHref, taskName } from "./api";
 import { AgentBody, ClosedTalk, StartHerdr, TerminalBody, View, ViewSwitch, nodeMark, runs, useTerminals } from "./Agent";
-import { useEscape, usePoll, useStored, useTitle } from "./hooks";
+import { useEscape, usePoll, useStored } from "./hooks";
 import { Glyph, Icon } from "./marks";
 import { NotThere, agentHref, terminalHref } from "./parts";
 import { Where, go } from "./route";
@@ -30,7 +30,7 @@ export function OpenRepo({ onClose }: { onClose: () => void }) {
     setBusy(true);
     const r = await post("/api/repo/-/-/open", { folder: path });
     setBusy(false);
-    if (r.ok) onClose();
+    if (r.ok) location.assign(`/${r.repo}`);
     else setError(r.error || "It did not open.");
   }
   return (
@@ -60,7 +60,6 @@ export function OpenRepo({ onClose }: { onClose: () => void }) {
 
 /** Terminals and agents that belong to no open task, by repo. */
 export function TerminalsView({ state, openRepo }: { state: State; openRepo: () => void }) {
-  useTitle("Terminals");
   const { data, error } = useTerminals();
   const [failed, setFailed] = useState<string | null>(null);
   const free = (data?.terminals ?? []).filter((t) => t.tasks.length === 0);
@@ -125,8 +124,7 @@ const Crumb = ({ name, mono, about }: { name: string; mono?: boolean; about?: Re
 /** One terminal that is in no task, filling the right side. */
 export function FreeTerminal({ where }: { where: Where }) {
   const { data, error, load } = useTerminals();
-  const t = data?.terminals.find((x) => x.id === where.get("id"));
-  useTitle(t?.name || "Terminal");
+  const t = data?.terminals.find((x) => x.id === where.get("id") && (x.repo || "") === where.get("repo"));
   useEscape(() => go("#/terminals"));
   if (data && !t) return <NotThere what="That terminal is closed." />;
   if (!t) return <section className="card quiet"><p>{error ? error.message : "Loading"}</p></section>;
@@ -148,7 +146,6 @@ export function FreeAgent({ where, state }: { where: Where; state: State }) {
   const [stored, setStored] = useStored<View>("sb:agent-view", "conversation");
   const [view, setView] = useState<View>(where.get("show") === "terminal" ? "terminal" : stored);
   const [focused, setFocused] = useState<string | null>(null);
-  useTitle(name);
   useEscape(() => go("#/terminals"));
   const waiting = state.repos.find((r) => r.id === repo)?.questions.filter((q) => q.asker === name).length;
   return (

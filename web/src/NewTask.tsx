@@ -79,6 +79,7 @@ function RequestLines({ x, repo, now, draft, giveBack, onDismiss }: {
         <div key={j.n} className="job">
           <span>
             {j.lead}
+            {j.destination && <a className="lk" href={`/${j.destination}`}>Open it</a>}
             {j.task && <a className="lk" href={taskHref(repo.id, j.task.id)}>{taskName(j.task)}</a>}
             {j.tail}
             {j.links.map((url) => (
@@ -114,28 +115,22 @@ function RequestLines({ x, repo, now, draft, giveBack, onDismiss }: {
   );
 }
 
-/** Where a person says what they want. Its repo follows the selected task until the first character. */
 export function NewTask({ state, from, focus }: { state: State; from: From; focus: string | null }) {
   const now = state.now;
-  const [text, setText] = useDraft("sb:new");
-  const [pending, setPending] = useStored<Pending[]>("sb:new:pending", []);
-  const [hidden, setHidden] = useStored("sb:new:hidden", 0);
-  const [held, setHeld] = useStored<From>("sb:new:from", null);
-  const [picked, setPicked] = useState<string | null>(null);
-  const [lastRepo, setLastRepo] = useStored<string | null>("sb:new:repo", null);
+  const repo = state.repos[0].id;
+  const key = `sb:${repo}:new`;
+  const [text, setText] = useDraft(key);
+  const [pending, setPending] = useStored<Pending[]>(`${key}:pending`, []);
+  const [hidden, setHidden] = useStored(`${key}:hidden`, 0);
+  const [held, setHeld] = useStored<From>(`${key}:from`, null);
   const last = useRef(0);
   const box = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => setPicked(null), [from?.repo, from?.task]);
   useEffect(() => {
     if (focus) box.current?.focus();
   }, [focus]);
 
-  const newest = state.repos
-    .flatMap((r) => r.tasks.map((t) => ({ id: r.id, at: t.created_at })))
-    .sort((a, b) => b.at - a.at)[0];
   const base = text && held ? held : from;
-  const repo = [text && held ? null : picked, base?.repo, lastRepo, newest?.id].find((id) => state.repos.some((r) => r.id === id)) || "";
-  const hint = base && base.repo === repo ? state.repos.find((r) => r.id === repo)?.tasks.find((t) => t.id === base.task) : undefined;
+  const hint = state.repos[0].tasks.find(t => t.id === base?.task);
 
   const saved = new Set(state.repos.flatMap((r) => r.requests.map((x) => x.id)));
   const waiting = pending.filter((p) => !saved.has(p.id));
@@ -158,7 +153,6 @@ export function NewTask({ state, from, focus }: { state: State; from: From; focu
     setPending((all) => [p, ...all.filter((x) => !x.back)]);
     setText("");
     setHeld(null);
-    setLastRepo(repo);
     const r = await post(`/api/new/${enc(repo)}/${p.id}/start`, { text: p.text, task: hint?.id });
     if (!r.ok) setPending((all) => all.map((x) => (x.id === p.id ? { ...x, error: r.error || "no answer" } : x)));
   }
@@ -203,7 +197,7 @@ export function NewTask({ state, from, focus }: { state: State; from: From; focu
               repo={repo}
               now={now}
               draft={text}
-              giveBack={(t) => !localStorage.getItem("sb:new") && write(t, { repo: repo.id, task: "" })}
+              giveBack={(t) => !localStorage.getItem(key) && write(t, { repo: repo.id, task: "" })}
               onDismiss={() => setHidden(at)}
             />
           ))}
@@ -223,16 +217,6 @@ export function NewTask({ state, from, focus }: { state: State; from: From; focu
         <button className={`b${text.trim() ? " p" : ""}`} disabled={!repo} onClick={(e) => (text.trim() || e.detail > 0) && start()}>
           {text.trim() ? "Start" : "Start empty agent"}
         </button>
-        <span className="sp" />
-        <select
-          className="repo"
-          aria-label="Repo for the new task"
-          value={repo}
-          onChange={(e) => (text ? setHeld({ repo: e.target.value, task: e.target.value === from?.repo ? from.task : "" }) : setPicked(e.target.value))}
-        >
-          {!repo && <option value="">Choose a repo</option>}
-          {state.repos.map((r) => <option key={r.id} value={r.id}>{r.id}</option>)}
-        </select>
       </div>
     </section>
   );

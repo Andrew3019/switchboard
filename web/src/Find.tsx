@@ -24,6 +24,7 @@ export function Find({ state, back, onClose }: { state: State; back: string; onC
   const [at, setAt] = useState(0);
   const [found, setFound] = useState<Found | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const repo = state.repos[0].id;
   const terminals = useTerminals().data?.terminals ?? [];
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -43,15 +44,15 @@ export function Find({ state, back, onClose }: { state: State; back: string; onC
     ].map(({ r, p, say }) => ({ key: p.url, href: pullHref(r.id, p.url), mark: null, text: pullName(p), say: `#${p.number}, ${say}`, also: `#${p.number}` }))],
     ["Agents", [
       ...state.repos.flatMap((r) => r.dispatchers.map((n) => ({ r: r.id, n: { ...n, closed: false }, task: undefined }))),
-      ...(found?.repos ?? []).flatMap((r) => r.agents.map((n) => ({ r: r.id, n, task: n.task }))),
+      ...(found?.repos ?? []).filter(r => r.id === repo).flatMap((r) => r.agents.map((n) => ({ r: r.id, n, task: n.task }))),
     ].filter(({ n }) => q || !n.closed).map(({ r, n, task }) => ({
       key: `${r} ${n.name} ${n.created_at}`, href: agentHref(r, n.name, n.created_at, undefined, task?.id), mono: true,
       mark: <Glyph mark={n.closed ? "done" : "idle"} />, text: n.name, say: `${task ? taskName(task) : "in no task"}${n.closed ? ", closed" : ""}`,
     }))],
-    ["Terminals", terminals.map((t) => ({
+    ["Terminals", terminals.filter(t => t.repo === repo).map((t) => ({
       key: t.id, href: terminalHref(t, t.tasks[0]), mark: <Icon name="terminal" />, text: t.name, say: runs(t), also: `${t.running ?? ""} ${t.agent ?? ""}`,
     }))],
-    ["Files", (found?.repos ?? []).flatMap((r) => r.files.map((f) => ({
+    ["Files", (found?.repos ?? []).filter(r => r.id === repo).flatMap((r) => r.files.map((f) => ({
       key: `${r.id} ${f.target} ${f.task.id}`, mark: null, text: f.title || f.target.split("/").pop()!, say: taskName(f.task), also: f.target,
       href: f.target.toLowerCase().endsWith(".md") ? readerHref(r.id, f.target, back) : taskHref(r.id, f.task.id, "files"),
     })))],

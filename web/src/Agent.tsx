@@ -441,7 +441,7 @@ type PanelProps = {
 export function AgentPanel({ repo, task, now, sel, onSel, running, body, full, expand, phone }: PanelProps & { full: boolean; expand?: string; phone: boolean }) {
   const terms = useTerminals();
   const terminals = (terms.data?.terminals ?? []).filter((t) => t.repo === repo && (t.tasks.includes(task.id) || t.finished?.id === task.id));
-  const term = sel && "terminal" in sel ? terms.data?.terminals.find((t) => t.id === sel.terminal) : undefined;
+  const term = sel && "terminal" in sel ? terminals.find((t) => t.id === sel.terminal) : undefined;
   const node = sel && "agent" in sel ? task.nodes.find((n) => n.name === sel.agent && (sel.at === null || n.created_at === sel.at)) ?? task.nodes.find((n) => n.name === sel.agent) : undefined;
   const open = task.nodes.filter((n) => !shut(n)).length;
   const pick = (next: Sel) => {

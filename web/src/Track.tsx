@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { RepoState, State, Stage, Task, TaskPR, plural, pullHref, span, taskHref, taskName } from "./api";
-import { useTitle } from "./hooks";
 import { ACTIVITY, Glyph, STAGES, StageBar } from "./marks";
 import { Ordering } from "./order";
 import { pullName, setWhen } from "./parts";
@@ -67,7 +66,6 @@ function PhoneRow({ repo, t, now }: { repo: RepoState; t: Task; now: number }) {
 
 /** How far every task is: a row each, with its pull requests in the column of their stage. */
 export function TrackView({ state, order, phone }: { state: State; order: Ordering; phone: boolean }) {
-  useTitle("Track");
   const [finished, setFinished] = useState(false);
   const { groups } = order;
   const open = groups.flatMap((g) => g.tasks);
