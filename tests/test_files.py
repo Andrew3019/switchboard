@@ -50,7 +50,8 @@ class FilesTest(unittest.TestCase):
         self.write("login.py", "x\n")
         self.commit("Main moves")
         self.git("checkout", "-q", "work")
-        subprocess.run(["git", "-C", str(self.repo), "merge", "-q", "main"], capture_output=True)
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.git("merge", "-q", "main")
         self.write("app.py", "a = 110\nb = 2\n")
         merge = self.commit("Merge main")
         after = self.commit_file("notes.md", "n\n", "Notes")
