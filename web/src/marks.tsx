@@ -48,13 +48,17 @@ export const ACTIVITY: Record<Task["activity"], { mark: Mark; say: string }> = {
 
 export const STAGES: Stage[] = ["Clarifying", "Investigating", "Building", "In review", "Merge ready", "Merging", "Done"];
 
-/** How far the work is: a bar of seven, then the word. */
-export function StageBar({ stage, assumed }: { stage: Stage | null | undefined; assumed?: boolean }) {
-  if (!stage) return null;
+const Pips = ({ stage }: { stage: Stage }) => {
   const at = STAGES.indexOf(stage);
+  return <i aria-hidden="true" className={stage === "Merge ready" ? "rdy" : undefined}>{STAGES.map((s, i) => <b key={s} className={i < at ? "on" : i === at ? "now" : ""} />)}</i>;
+};
+
+/** How far the work is: a bar of seven, then the word. Bars in `under` stack below the first. */
+export function StageBar({ stage, assumed, under = [] }: { stage: Stage | null | undefined; assumed?: boolean; under?: Stage[] }) {
+  if (!stage) return null;
   return (
     <span className={`st${stage === "Merge ready" ? " rdy" : ""}`}>
-      <i aria-hidden="true">{STAGES.map((s, i) => <b key={s} className={i < at ? "on" : i === at ? "now" : ""} />)}</i>
+      {under.length ? <span className="stk"><Pips stage={stage} />{under.map((s, n) => <Pips key={n} stage={s} />)}</span> : <Pips stage={stage} />}
       <span>{stage}{assumed && <span className="q"> assumed</span>}</span>
     </span>
   );

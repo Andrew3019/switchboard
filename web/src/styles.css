@@ -76,7 +76,9 @@ select option { background: var(--pane); color: var(--ink); }
 .st b { border-radius: 1px; background: var(--track); }
 .st b.on { background: var(--ink2); }
 .st b.now { background: var(--ink); }
-.st.rdy b.on, .st.rdy b.now { background: var(--ok); }
+.st i.rdy b.on, .st i.rdy b.now { background: var(--ok); }
+.st .stk { display: grid; gap: 2px; }
+.st .stk i { height: 3px; }
 
 /* Top bar */
 .app { display: grid; grid-template-rows: 48px minmax(0, 1fr); height: 100%; }

@@ -14,12 +14,12 @@ function TaskRow({ repo, t, now, on, tab, drag }: {
   repo: RepoState; t: Task; now: number; on: boolean; tab?: Tab; drag?: ReturnType<Ordering["row"]>;
 }) {
   return (
-    <a href={taskHref(repo.id, t.id, tab)} className={`it${on ? " on" : ""}`} title={[t.newest ? entryText(t.newest) : taskName(t), t.stage?.stage && `${t.stage.stage}${t.stage.assumed ? ", assumed" : ""}${t.stage.at ? `, set ${ago(now, t.stage.at)}` : ""}`].filter(Boolean).join("\n")} {...drag}>
+    <a href={taskHref(repo.id, t.id, tab)} className={`it${on ? " on" : ""}`} title={[t.newest ? entryText(t.newest) : taskName(t), ...(t.stage?.latest.length ? t.stage.latest : t.stage?.stage ? [t.stage] : []).map((x) => `${x.stage}${x.assumed ? ", assumed" : ""}${x.at ? `, set ${ago(now, x.at)}` : ""}`)].filter(Boolean).join("\n")} {...drag}>
       <Glyph mark={ACTIVITY[t.activity].mark} />
       <span className={`t el${t.finished ? " over" : ""}`}>{taskName(t)}</span>
       <span className={`r${t.activity === "stuck" ? " bad" : ""}`}>{span(now - (t.finished_at ?? changedAt(t)))}</span>
       <span className="s">
-        <StageBar stage={t.stage?.stage} assumed={t.stage?.assumed} />
+        <StageBar stage={t.stage?.stage} assumed={t.stage?.assumed} under={t.stage?.latest.slice(1).map((x) => x.stage)} />
         {t.prs.length > 0 && <span>{plural(t.prs.length, "PR")}{t.unchecked && ", not checked"}</span>}
       </span>
     </a>
