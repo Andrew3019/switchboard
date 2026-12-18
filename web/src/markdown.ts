@@ -20,7 +20,12 @@ DOMPurify.addHook("afterSanitizeAttributes", (node) => {
     node.setAttribute("target", "_blank");
     node.setAttribute("rel", "noopener noreferrer");
   } else if (file) {
-    const path = decodeURI(file[1]);
+    let path = file[1];
+    try {
+      path = decodeURI(path);
+    } catch {
+      path = file[1];
+    }
     node.setAttribute("href", pathHref(path, file[2] ? Number(file[2]) : null));
     node.setAttribute("data-path", path);
     node.setAttribute("data-rel", "1");
@@ -81,7 +86,8 @@ export function render(text: string): Document {
 /** Markdown from GitHub: pictures become links to `source`, and links that only work there go. */
 export function renderFromGitHub(text: string, source: string): string {
   const doc = render(text);
-  doc.querySelectorAll("a:not([data-path])").forEach((a) => {
+  doc.querySelectorAll("a:not([data-path]), a[data-rel]").forEach((a) => {
+    a.removeAttribute("data-path");
     if (!safeUrl(a.getAttribute("href") || "")) a.removeAttribute("href");
   });
   doc.querySelectorAll("img, video, audio, picture").forEach((pic) => {

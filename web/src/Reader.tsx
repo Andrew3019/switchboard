@@ -45,7 +45,7 @@ export function Reader({ repo, path, back, agent, line, now }: { repo: string; p
   const html = useMemo(() => {
     if (file?.kind !== "md") return "";
     const doc = render(file.text!);
-    doc.querySelectorAll<HTMLElement>("a[data-rel]").forEach((a) => {
+    doc.querySelectorAll<HTMLElement>("a[data-rel][data-path]").forEach((a) => {
       const path = a.dataset.path!;
       if (!path.startsWith("/") && !path.startsWith("~")) a.dataset.path = resolvePath(file.path, path);
       a.setAttribute("href", readerHref(repo, a.dataset.path!, back, null, Number(a.dataset.line) || null));
