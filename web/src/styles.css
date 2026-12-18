@@ -263,6 +263,9 @@ select option { background: var(--pane); color: var(--ink); }
 .md.page h1 { font-size: 21px; } .md.page h2 { font-size: 17px; margin-top: 22px; } .md.page h3 { font-size: 15px; }
 .md.page p, .md.page ul, .md.page ol, .md.page pre, .md.page table { margin: 9px 0; }
 .raw { margin: 0; }
+.raw.lines .hit { background: var(--sel); }
+.page-frame { display: block; width: 100%; height: 70vh; border: 1px solid var(--line); border-radius: 7px; background: #fff; }
+.pic { display: block; max-width: 100%; margin: 0 auto; }
 
 /* Timeline */
 .tl h4 { font-size: 12px; padding: 8px 0 2px; }
@@ -438,9 +441,9 @@ a.chip:hover { border-color: var(--ink); }
 .trg .n { font-weight: 400; color: var(--ink3); }
 
 /* Find */
-.dlg.bare { top: 56px; width: 600px; }
+.dlg.bare { top: 56px; width: 760px; max-height: calc(100% - 80px); }
 .dlg .find { height: 54px; font-size: 16px; padding: 0 22px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; outline: 0; flex: none; }
-.found { height: 400px; }
+.found { height: calc(70vh - 54px); }
 .found .lab { padding: 10px 0 4px; }
 .found .agr { cursor: pointer; }
 .found .agr:has(.said-in) { height: auto; align-items: flex-start; padding-block: 8px; }

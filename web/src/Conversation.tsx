@@ -1,7 +1,7 @@
 import { Fragment, ReactNode, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AgentFull, Talk, enc, getJSON, plural } from "./api";
 import { render } from "./markdown";
-import { Pictures, agentHref, clip, withoutPictures } from "./parts";
+import { Paths, Pictures, agentHref, clip, withoutPictures } from "./parts";
 
 const POLL_MS = 2000;
 const NEAR_BOTTOM = 40;
@@ -121,7 +121,7 @@ const Line = memo(function Line({
   if (x.kind === "agent") return <Said text={x.text || ""} />;
   if (x.kind === "user") {
     const from = x.from === null ? "You, in the terminal" : x.from === "human" ? null : <a href={agentHref(repo, x.from!, x.at, undefined, task)} className="m lnk">{x.from}</a>;
-    return <div className={`me${x.from === "human" || x.from === null ? "" : " not-you"}`}>{from && <span className="q who">{from}</span>}{withoutPictures(x.text || "")}<Pictures text={x.text || ""} /></div>;
+    return <div className={`me${x.from === "human" || x.from === null ? "" : " not-you"}`}>{from && <span className="q who">{from}</span>}<Paths text={withoutPictures(x.text || "")} /><Pictures text={x.text || ""} /></div>;
   }
   if (x.kind === "step") {
     const input = x.input || {};
@@ -251,6 +251,7 @@ export function Conversation({
     <div
       ref={box}
       className="cv scr"
+      data-agent={agent.name}
       tabIndex={0}
       aria-label={`Conversation with ${agent.name}`}
       onScroll={stillFollows}
