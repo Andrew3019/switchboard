@@ -1,7 +1,7 @@
 import { ReactNode, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AgentFull, Talk, enc, getJSON } from "./api";
 import { render } from "./markdown";
-import { agentHref, clip } from "./parts";
+import { Paths, agentHref, clip } from "./parts";
 
 const POLL_MS = 2000;
 const NEAR_BOTTOM = 40;
@@ -45,7 +45,7 @@ const Line = memo(function Line({
   if (x.kind === "agent") return <div className="md" dangerouslySetInnerHTML={{ __html: html }} />;
   if (x.kind === "user") {
     const from = x.from === null ? "You, in the terminal" : x.from === "human" ? null : <a href={agentHref(repo, x.from!, x.at, undefined, task)} className="m lnk">{x.from}</a>;
-    return <div className={`me${x.from === "human" || x.from === null ? "" : " not-you"}`}>{from && <span className="q who">{from}</span>}{x.text}</div>;
+    return <div className={`me${x.from === "human" || x.from === null ? "" : " not-you"}`}>{from && <span className="q who">{from}</span>}<Paths text={x.text || ""} /></div>;
   }
   if (x.kind === "step") {
     const input = x.input || {};
@@ -159,6 +159,7 @@ export function Conversation({
     <div
       ref={box}
       className="cv scr"
+      data-agent={agent.name}
       tabIndex={0}
       aria-label={`Conversation with ${agent.name}`}
       onScroll={(e) => {

@@ -3,7 +3,7 @@ import { GitHub, GitHubRead, Pull, Question, ago, enc, plural, post, pullHref } 
 import { answerKey, pickKey, useDraft } from "./hooks";
 import { hasBoxes, openBoxes, renderFromGitHub, section } from "./markdown";
 import { questionHref } from "./Needs";
-import { AgentLink, Grow, LinkItem, Outside, agentHref, pullName } from "./parts";
+import { AgentLink, Grow, LinkItem, Outside, Paths, agentHref, pullName } from "./parts";
 import { Dialog } from "./Window";
 
 /** The middle of an opened part: it scrolls, and what sits at the bottom does not move. */
@@ -81,16 +81,16 @@ export function QuestionView({ q, repo, now, back, others, closed, onSent }: {
           </>
         )}
       </div>
-      <h3 className="dq">{q.body}</h3>
-      {p.about && <p className="ctx first">{p.about}</p>}
-      {p.context && <p className="ctx">{p.context}</p>}
+      <h3 className="dq"><Paths text={q.body} /></h3>
+      {p.about && <p className="ctx first"><Paths text={p.about} /></p>}
+      {p.context && <p className="ctx"><Paths text={p.context} /></p>}
       {((!q.merge && q.prs.length > 0) || (p.links?.length ?? 0) > 0) && (
         <div className="bs links">
           {p.links?.map((l, i) => <LinkItem key={i} link={l} repo={repo} back={back} className="b" />)}
           {!q.merge && q.prs.map((x) => <a key={x.url} className="b" href={pullHref(repo, x.url)}>{pullName(x)}</a>)}
         </div>
       )}
-      {p.catch_up && <p className="q since">{q.last_reply_at ? `Since your last reply, ${ago(now, q.last_reply_at)}` : "So far"}: {p.catch_up}</p>}
+      {p.catch_up && <p className="q since">{q.last_reply_at ? `Since your last reply, ${ago(now, q.last_reply_at)}` : "So far"}: <Paths text={p.catch_up} /></p>}
       {!q.parts && !q.request && (
         <p className="q">The agent's own chat has the full message. <a className="lk" href={agentHref(repo, q.asker, q.created_at, undefined, q.task_id ?? undefined)}>Open it</a></p>
       )}

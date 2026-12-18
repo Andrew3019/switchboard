@@ -13,6 +13,7 @@ import { From, NewTask } from "./NewTask";
 import { useOrder } from "./order";
 import { LoosePull } from "./Pull";
 import { Reader } from "./Reader";
+import { readerHref } from "./parts";
 import { Where, go, parse, useWhere } from "./route";
 import { RepoList, Switcher } from "./Repos";
 import { Settings } from "./Settings";
@@ -121,6 +122,20 @@ function RepoWindow({ all, current, asked, error, look }: { look: ReturnType<typ
     if (!list && !loose && at) setLast({ hash: under.hash, from: at });
   }, [under.hash, at?.repo, at?.task]);
 
+  useEffect(() => {
+    const click = (e: MouseEvent) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const a = e.target instanceof Element && e.target.closest<HTMLElement>("a[data-path]");
+      if (!a) return;
+      e.preventDefault();
+      const now = parse(window.location.hash);
+      const back = now.view === "read" ? now.get("back") : now.hash.replace(/^#\/?/, "");
+      go(readerHref(current.id, a.dataset.path!, back, a.closest("[data-agent]")?.getAttribute("data-agent"), Number(a.dataset.line) || null));
+    };
+    document.addEventListener("click", click);
+    return () => document.removeEventListener("click", click);
+  }, [current.id]);
+
   const focus = under.get("new");
   useEffect(() => {
     if (focus) setLeft(true);
@@ -207,7 +222,7 @@ function RepoWindow({ all, current, asked, error, look }: { look: ReturnType<typ
               </nav>
             )}
           </div>
-          {!phone && <button className="tb jump" onClick={() => setFinding(true)}><span className="el">Find a task, agent or file</span><kbd>{MAC ? "\u2318K" : "Ctrl K"}</kbd></button>}
+          {!phone && <button className="tb jump" onClick={() => setFinding(true)}><span className="el">Find a task, file, pull request or issue</span><kbd>{MAC ? "\u2318K" : "Ctrl K"}</kbd></button>}
           <div className="half end">
             {phone && <button className="tb" aria-label="Find" onClick={() => setFinding(true)}><Icon name="find" /></button>}
             {!left && !phone && (
@@ -255,7 +270,7 @@ function RepoWindow({ all, current, asked, error, look }: { look: ReturnType<typ
             </nav>
           </>
         )}
-        {asked.view === "read" && <Reader repo={asked.get("repo")} path={asked.get("path")} back={asked.get("back")} now={state.now} />}
+        {asked.view === "read" && <Reader repo={asked.get("repo") || current.id} path={asked.get("path")} back={asked.get("back")} agent={asked.get("agent")} line={Number(asked.get("line")) || null} now={state.now} />}
         {loose && <LoosePull repo={loose.r} url={loose.p.url} title={loose.p.title} onClose={() => go(phone ? up.current : home || "#/needs")} />}
         {repoWindow && <OpenRepo onClose={() => setRepoWindow(false)} />}
         {finding && <Find state={state} back={(asked.view === "read" ? under.hash : where.hash).replace(/^#\//, "")} onClose={() => setFinding(false)} />}
