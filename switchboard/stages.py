@@ -1,8 +1,8 @@
 """Stages and the timeline: how far a task is, and what happened on the way.
 
 A stage belongs to a branch in a task. While the branch has an open pull request it is saved on
-that `task_prs` row, and otherwise it is the one the latest event set. A task shows whichever
-part is furthest behind. The timeline is a filtered read of `events`, never a second copy.
+that `task_prs` row, and otherwise it is the one the latest event set. A task shows the stage of
+the part an agent named a stage for most recently. The timeline is a filtered read of `events`, never a second copy.
 """
 
 from __future__ import annotations
@@ -124,6 +124,9 @@ class History:
         self.work: dict[tuple, dict] = {}
         # `(task, branch)` to the last stage an agent gave it, with a pull request or without.
         self.given: dict[tuple, dict] = {}
+        # `(task, branch)` to `(time, event id)` of the last stage named for it, a repeat included.
+        self.named: dict[tuple, tuple] = {}
+        self._event = 0
         self.on: dict[tuple, Optional[str]] = {
             (m["name"], m["spawn"]): m["branch"] for found in self.agents.values() for m in found}
         self._was: dict[tuple, str] = {}
@@ -175,9 +178,10 @@ class History:
         """Save the stage of a branch. The same one again keeps its age. -> whether it changed."""
         was = self.work.get(key)
         same = was is not None and was["stage"] == stage
+        self.named[key] = max(self.named.get(key, (0, 0)), (at, self._event))
         self.work[key] = {"stage": stage, "at": was["at"] if same else at, "assumed": assumed,
                           "given": given or bool(same and was["given"]),
-                          "own_at": was["own_at"] if followed else at}
+                          "own_at": was["own_at"] if followed else at, "followed": followed}
         if given:
             self._give(key, stage, at)
         return not same
@@ -239,6 +243,7 @@ class History:
         stage_of: dict[str, Optional[str]] = {}
         asked: dict[int, dict] = {}
         for e, p in events:
+            self._event = e["id"]
             kind, agent = e["kind"], e["agent"]
             row = {"id": e["id"], "at": e["created_at"], "agent": agent, "kind": "event"}
             if kind.startswith("pr_"):
@@ -322,6 +327,7 @@ class History:
             for u in urls:
                 if stage and u in self.prs and counts(self.prs[u]):
                     self._give(self._pr_key(u), stage, e["created_at"])
+                    self.named[self._pr_key(u)] = (e["created_at"], e["id"])
             moved = {u for u in urls if stage and stage_of.get(u) != stage}
             stage_of.update({u: stage for u in urls if stage})
             if kind == UPDATE:
@@ -422,6 +428,7 @@ class History:
                     del self.given[on]
             elif p.get("stage") and (kind == "pr_claimed" or p.get("given")):
                 self._give(on, p["stage"], e["created_at"])
+                self.named[on] = (e["created_at"], e["id"])
                 life = self.life(e["agent"], e["id"])
                 self._follow(self.branch(self.home.get(life), self.on.get(life)), p["stage"],
                              e["created_at"], [url])
@@ -625,31 +632,46 @@ class History:
                 "rows": rows[::-1]}
 
     def stage(self, tid: str) -> dict:
-        """`{stage, at, assumed, counts}`: the stage furthest behind among what counts."""
+        """`{stage, at, assumed, counts, latest}`: the stage of the unfinished part an agent named
+        a stage for most recently, or Done when every part is.
+
+        `latest` is the stages of up to three parts, newest first, when there are two or more.
+        """
         found = self.agents.get(tid, [])
         prs = [p for p in self.prs.values() if p["task_id"] == tid and counts(p)]
         own = {key: x for key, x in self.work.items() if key[0] == tid}
         here = {self.branch(tid, self.on.get((m["name"], m["spawn"])))
                 for m in found if not m["closed"]}
-        left = [{"stage": p["stage"], "at": p["stage_at"], "assumed": bool(p["stage_assumed"])}
-                for p in prs if p["state"] == "open" and p["stage"]]
-        at_work = [x for key, x in own.items() if key in here]
-        left += [x for x in at_work if x["given"] or x["assumed"]]
+        left = [{"stage": p["stage"], "at": p["stage_at"], "assumed": bool(p["stage_assumed"]),
+                 "named": max((0 if p["stage_assumed"] else p["stage_at"] or 0, 0),
+                              self.named.get(self._pr_key(u), (0, 0)))}
+                for u, p in self.prs.items()
+                if p["task_id"] == tid and counts(p) and p["state"] == "open" and p["stage"]]
+        at_work = [{**x, "named": max((x["at"] or 0, 0), self.named.get(key, (0, 0)))}
+                   for key, x in own.items() if key in here]
+        # A branch that follows its pull requests would show the same stage twice.
+        left += [x for x in at_work if (x["given"] or x["assumed"])
+                 and not (left and x.get("followed"))]
         # A branch no agent gave a stage counts only once every other part is finished.
         if all(x["stage"] == DONE for x in left):
             left += [x for x in at_work if not (x["given"] or x["assumed"])]
         if left:
-            low = min(left, key=lambda x: (RANK[x["stage"]], x["at"] or 0))
+            left.sort(key=lambda x: x["named"], reverse=True)
             seen = sorted({x["stage"] for x in left}, key=RANK.get, reverse=True)
-            return {**_bare(low), "counts": [{"stage": s, "n": sum(x["stage"] == s for x in left)}
-                                      for s in seen] if len(seen) > 1 else []}
+            head = next((x for x in left if x["stage"] != DONE), left[0])
+            left.remove(head)
+            left.insert(0, head)
+            return {**_bare(head), "counts": [{"stage": s, "n": sum(x["stage"] == s for x in left)}
+                                   for s in seen] if len(seen) > 1 else [],
+                    "latest": [_bare(x) for x in left[:3]] if len(left) > 1 else []}
         past = [{"stage": DONE, "at": p["ended_at"], "assumed": False}
                 for p in prs if p["state"] == "merged"]
         past += own.values()
         past += [{"stage": p["stage"], "at": p["stage_at"], "assumed": bool(p["stage_assumed"])}
                  for p in prs if p["state"] == "closed" and p["stage"]]
         last = max(past, key=lambda x: (x["stage"] == DONE, x["at"] or 0), default=None)
-        return {**_bare(last or {"stage": None, "at": None, "assumed": False}), "counts": []}
+        return {**_bare(last or {"stage": None, "at": None, "assumed": False}), "counts": [],
+                "latest": []}
 
 
 def _plain(text: str) -> str:

@@ -152,9 +152,9 @@ class StageTest(unittest.TestCase):
         clock = iter(range(2 ** 31, 2 ** 32))
         self.enterContext(mock.patch.object(store, "now", lambda: next(clock)))
         for n, how, shows in ((1, "link", "Merge ready"), (2, "question", "Merge ready"),
-                              (3, "newer work at Building", "Building, 1 merge ready, 1 building"),
+                              (3, "newer work at Building", "Merge ready, 1 merge ready, 1 building"),
                               (4, "newer work at In review",
-                               "In review, 1 merge ready, 1 in review")):
+                               "Merge ready, 1 merge ready, 1 in review")):
             with self.subTest(how=how):
                 tid = self.agent(f"lead{n}", branch=f"b{n}")
                 self.branch = f"b{n}"
@@ -173,7 +173,9 @@ class StageTest(unittest.TestCase):
                     store.log_event(self.db, kind="question_asked", agent=f"lead{n}",
                                     task_id=tid, question=n, target="human",
                                     **stages.save(self.db, landing))
-                self.assertEqual(stages.say(stages.History(self.db).stage(tid)), shows)
+                now = stages.History(self.db).stage(tid)
+                self.assertEqual(stages.say(now), shows)
+                self.assertEqual(len(now["latest"]), 0 if n < 3 else 2)
 
     def test_naming_the_same_stage_again_keeps_its_age(self):
         tid = self.agent("lead")
@@ -196,7 +198,7 @@ class StageTest(unittest.TestCase):
         self.assertEqual(self.update("passed", "Merge ready").prs, [url])
         self.assertEqual(stages.say(stages.History(self.db).stage(tid)), "Merge ready")
 
-    def test_a_task_shows_whichever_open_work_is_furthest_behind(self):
+    def test_a_task_shows_the_open_work_that_last_named_a_stage(self):
         tid = self.agent("lead")
         self.branch = "one"
         one = self.link(1, "one")
@@ -206,6 +208,12 @@ class StageTest(unittest.TestCase):
         self.assertTrue(self.update("second job", "Building").own)
         now = stages.History(self.db).stage(tid)
         self.assertEqual(stages.say(now), "Building, 1 merge ready, 1 building")
+        self.assertEqual([x["stage"] for x in now["latest"]], ["Building", "Merge ready"])
+        self.branch = "one"
+        self.update("checked it again", "Merge ready")
+        self.assertEqual(stages.History(self.db).stage(tid)["stage"], "Merge ready")
+        self.branch = "two"
+        self.update("back on the second job")
         self.prs[one].update(state="MERGED", mergedAt="2030-01-02T00:00:00Z")
         tasks.sync(self.db, self.repo)
         self.assertEqual(stages.say(stages.History(self.db).stage(tid)), "Building")
