@@ -108,7 +108,12 @@ export default function Files({ repo, task, back }: { repo: string; task: FullTa
             </button>
           ))}
         </Popup>
-      ) : <p className="q pad">{list.error ? `This cannot be read: ${list.error.message}` : list.data ? "This task has no branch yet." : "Loading"}</p>}
+      ) : (
+        <>
+          <p className="q pad">{list.error ? `This cannot be read: ${list.error.message}` : list.data ? "This task has no branch to show." : "Loading"}</p>
+          {list.data?.errors.map((e) => <p key={e} className="bad small">{e}</p>)}
+        </>
+      )}
       {branch && (
         <>
           <h4>Commits{picked && <button className="lk" onClick={() => setRun(null)}>Show all</button>}</h4>
@@ -227,7 +232,7 @@ function Changes({ left, url, blob, range, span, picked, branch, agents, main: t
     if (dir && folded[dir]) continue;
     const n = notes.filter((c) => c.branch === branch.name && c.path === p).length;
     rows.push(
-      <button key={p} data-row={p} className={`row${dir ? " sub" : ""}${active === p ? " on" : ""}${isSeen(p) ? " seen" : ""}`} title={p} onClick={() => jump(p)}>
+      <button key={`${f.type} ${p}`} data-row={p} className={`row${dir ? " sub" : ""}${active === p ? " on" : ""}${isSeen(p) ? " seen" : ""}`} title={p} onClick={() => jump(p)}>
         <St f={f} /><span className="el">{p.slice(cut + 1)}</span><span className="sp" />
         {n > 0 && <span className="cn">{n}</span>}
         {isSeen(p) ? <span className="good num">✓</span> : <Stat f={f} />}
@@ -237,7 +242,7 @@ function Changes({ left, url, blob, range, span, picked, branch, agents, main: t
   const mine = notes.filter((c) => c.branch === branch.name);
   const all = (to: boolean) => setShut(Object.fromEntries(files.map((f) => [pathOf(f), to])));
   return (
-    <section className="card files" onKeyDown={(e) => e.key === "Escape" && (e.target as HTMLElement).matches("textarea, input") && e.preventDefault()}>
+    <section className="card files" onKeyDown={(e) => e.key === "Escape" && (e.target as HTMLElement).matches("textarea") && e.preventDefault()}>
       <aside className="fl scr">
         {left}
         <input className="fi filter" type="search" placeholder="Filter files" value={filter} onChange={(e) => setFilter(e.target.value)} />
@@ -260,7 +265,7 @@ function Changes({ left, url, blob, range, span, picked, branch, agents, main: t
           const p = pathOf(f);
           return (
             <File
-              key={p} file={f} sig={signs[p]} blob={(side, path) => `${blob(diff!.span, side, path)}&v=${diff!.data.after}`} split={split} shut={isShut(f)} span={diff!.span}
+              key={`${f.type} ${p}`} file={f} sig={signs[p]} blob={(side, path) => `${blob(diff!.span, side, path)}&v=${diff!.data.after}`} split={split} shut={isShut(f)} span={diff!.span}
               conflict={diff?.data.conflicts.includes(p) ?? false} built={built(p) || big(f)}
               toggle={() => setShut((s) => ({ ...s, [p]: !isShut(f) }))}
               seen={isSeen(p)} setSeen={(v) => { setSeen((s) => ({ ...s, [p]: v ? signs[p] : "" })); setShut(({ [p]: _, ...s }) => s); }}
