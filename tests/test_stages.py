@@ -148,6 +148,33 @@ class StageTest(unittest.TestCase):
                                             if b == self.branch])
                 self.assertEqual(self.update("more", me=f"lead{n}").prs, [])
 
+    def test_your_branch_without_a_pull_request_follows_the_stage_you_give_yours(self):
+        clock = iter(range(2 ** 31, 2 ** 32))
+        self.enterContext(mock.patch.object(store, "now", lambda: next(clock)))
+        for n, how, shows in ((1, "link", "Merge ready"), (2, "question", "Merge ready"),
+                              (3, "newer work at Building", "Building, 1 merge ready, 1 building"),
+                              (4, "newer work at In review",
+                               "In review, 1 merge ready, 1 in review")):
+            with self.subTest(how=how):
+                tid = self.agent(f"lead{n}", branch=f"b{n}")
+                self.branch = f"b{n}"
+                self.update("a reviewer is reading it", "In review", me=f"lead{n}")
+                pr = pull(n, f"feature{n}")
+                self.prs[pr["url"]] = pr
+                if how == "link":
+                    tasks.link(self.db, pr["url"], me=f"lead{n}", cwd=self.repo,
+                               stage="Merge ready")
+                else:
+                    tasks.link(self.db, pr["url"], me=f"lead{n}", cwd=self.repo)
+                    if how != "question":
+                        self.update("next part", how.split(" at ")[1], me=f"lead{n}")
+                    landing = stages.plan(self.db, f"lead{n}", stage="Merge ready",
+                                          cwd=self.repo, links=[pr["url"]])
+                    store.log_event(self.db, kind="question_asked", agent=f"lead{n}",
+                                    task_id=tid, question=n, target="human",
+                                    **stages.save(self.db, landing))
+                self.assertEqual(stages.say(stages.History(self.db).stage(tid)), shows)
+
     def test_naming_the_same_stage_again_keeps_its_age(self):
         tid = self.agent("lead")
         self.branch = "one"

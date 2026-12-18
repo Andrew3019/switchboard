@@ -132,6 +132,7 @@ function TaskView({ state, where, rows, panel, setPanel, up, repo, id, url, pull
   const [view, setView] = useState<View>(get("show") === "terminal" ? "terminal" : stored);
   useEffect(() => {
     if (get("show") === "terminal") setView("terminal");
+    else if (get("say")) setView("conversation");
   }, [where.hash]);
   const pickView = (v: View) => {
     setView(v);
@@ -194,7 +195,7 @@ function TaskView({ state, where, rows, panel, setPanel, up, repo, id, url, pull
     go(phone ? (to ? agentHref(repo.id, to, null, undefined, id, url) : here("agent")) : here());
   };
   const body: Omit<Parameters<typeof AgentBody>[0], "repo" | "name" | "at" | "full" | "asksHere"> = {
-    view, setView: pickView,
+    view, setView: pickView, say: get("say") || undefined,
     changes: changes?.url === url ? changes : null, endChanges: () => setChanges(null),
     pickTo: (to) => setChanges((was) => was && { ...was, to }),
     sendChanges: async (text, to) => {

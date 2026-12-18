@@ -19,6 +19,7 @@ from .output import _record_time, _text_of, as_sent, same_words
 
 BLOCK = 512 * 1024
 TEXT_MAX = 20_000
+LEAD = 20                       # entries shown before the one that was asked for
 FROM = re.compile(r"\[sb: from ([\w-]+)[^\]\n]*\]\s*")
 TAGGED = re.compile(r"\s*<(task-notification|command-name|command-message|local-command-stdout|"
                     r"local-command-stderr|bash-input|bash-stdout|bash-stderr)>")
@@ -229,10 +230,39 @@ def _entries(data: bytes, start: int, mail: Mail, exec_mode: bool) -> list[list[
     return [x for x in out if x]
 
 
+def search(path: Path, mail: Mail, words: str) -> Optional[dict]:
+    """Where a person or the agent last said `words`: `{at, id, offset, text, count}`, or None."""
+    words = words.lower()
+    raw = json.dumps(words, ensure_ascii=False)[1:-1].encode()
+    data = path.read_bytes()
+    low = data.lower()
+    exec_mode = b'"item_completed"' not in data[:BLOCK]
+    last, count, pos = None, 0, low.find(raw)
+    while pos >= 0:
+        start = data.rfind(b"\n", 0, pos) + 1
+        end = data.find(b"\n", pos) + 1 or len(data)
+        for e in (e for x in _entries(data[start:end], start, mail, exec_mode) for e in x):
+            text = e.get("text") or ""
+            if e["kind"] in ("user", "agent") and (here := text.lower().find(words)) >= 0:
+                count += 1
+                lead = max(0, here - 40)
+                last = {"at": e["at"], "id": e["id"], "offset": start,
+                        "text": ("..." if lead else "") + " ".join(text[lead:here + 160].split())}
+        pos = low.find(raw, end)
+    return last and {**last, "count": count}
+
+
 def read(path: Path, mail: Mail, *, before: Optional[int] = None, since: Optional[int] = None,
-         count: int = 100) -> dict:
+         around: Optional[int] = None, count: int = 100) -> dict:
     """`{entries, start, end}`: everything saved after `since`, or the newest `count` entries
-    saved before `before`. `start` is 0 once there is nothing earlier."""
+    saved before `before`, or everything from a little before `around`. `start` is 0 once there
+    is nothing earlier."""
+    if around is not None:
+        ahead = read(path, mail, before=around, count=LEAD) if around else \
+            {"entries": [], "start": 0}
+        rest = read(path, mail, since=around)
+        return {"entries": ahead["entries"] + rest["entries"], "start": ahead["start"],
+                "end": rest["end"]}
     with path.open("rb") as f:
         size = f.seek(0, 2)
 

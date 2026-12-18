@@ -620,22 +620,26 @@ which only `sb` sets.** — confirmed 2026-12-16, Merging 2026-12-17
 
 A stage blocks nothing, and Merge ready is not permission to merge. A stage belongs to a branch
 in a task. Any agent working on that branch can set it, the latest one wins, and it can go back
-and forth. The agent the branch was made for, or was handed to, must name the stage when it
-asks Andrew something, finishes, or starts a helper, and the command is refused without one.
-The stage given with a new helper is for the branch that helper works on. Between those, `sb
-update` adds a line to the timeline and can change the stage. A pull request shows its branch's
-stage: opening one changes nothing, and merging it on GitHub sets Done. The task shows the part
-furthest behind, among its open pull requests and its branches that have none. A branch no
-agent gave a stage, such as a coordinating agent's own, does not count while another part is
-unfinished. A pull request is assumed to be Building only when no agent gave its branch a
-stage, or the last work on that branch was already Done.
+and forth. The agent the branch was made for, or was handed to, must name the stage when it asks
+Andrew something, finishes, or starts a helper, and the command is refused without one. The
+stage given with a new helper is for the branch that helper works on. Between those, `sb update`
+adds a line to the timeline and can change the stage. A pull request shows its branch's stage:
+opening one changes nothing, and merging it on GitHub sets Done. The task shows the part
+furthest behind, among its open pull requests and its branches that have none. A branch no agent
+gave a stage, such as a coordinating agent's own, does not count while another part is
+unfinished. An agent that gives its pull requests a stage gives it to its own branch too, when
+that branch has no open pull request, was last given a stage before the first of those pull
+requests was linked, and is not Done, so an empty branch does not keep the task behind its pull
+requests. A pull request is assumed to be Building only when no agent gave its branch a stage,
+or the last work on that branch was already Done.
 
-A question asked at Merge ready that links pull requests is about those pull requests.
-Approving the merge also answers the question, once nothing else in it waits for approval. `sb
-web` shows one item for each pull request, with the question inside it, and not the question as
-another item. Once a merge has started, the pull request leaves Needs you. A draft cannot be
-approved, so there the question stays an item of its own. — confirmed 2026-12-17, in place of
-the stage belonging to the main agent until a pull request took it over
+A question asked at Merge ready that links pull requests is about those pull requests. Approving
+the merge also answers the question, once nothing else in it waits for approval. `sb web` shows
+one item for each pull request, with the question inside it, and not the question as another
+item. Once a merge has started, the pull request leaves Needs you. A draft cannot be approved,
+so there the question stays an item of its own. — confirmed 2026-12-17, the empty branch
+following its pull requests 2026-12-18, in place of the stage belonging to the main agent until
+a pull request took it over
 
 The timeline is the dated record of what happened, newest first. A task's timeline on `sb web`
 groups its entries by branch, in boxes that open and close, with the branch created last on top.
@@ -682,20 +686,23 @@ terminal can be done on the page, and herdr keeps running underneath. `sb web` s
 is not running, and after a restart offers to bring the agents back. It does not start itself at
 login, and it is mine: an agent that runs it is refused. — confirmed 2026-12-17
 
+**Each window shows one repo.** I switch repos from the top left or open another window. Needs
+you shows that repo, and the repo button counts what waits in the others. — confirmed 2026-12-18
+
 **Clicking an agent puts me with it.** It opens on its Conversation, with its real Terminal one
 click away. The terminal is the same one herdr shows, and menus, permission popups and slash
 commands are answered there. A task has its own terminals, and a Terminals page lists those that
-belong to no open task, by repo. I can stop, close and bring back an agent from the page, and
-closing first says what goes with it. A repo `sb` does not know yet is opened from the page too. —
-confirmed 2026-12-17
+belong to no open task: this repo's, with Elsewhere in every window. I can stop, close and bring
+back an agent from the page, and closing first says what goes with it. A repo `sb` does not know
+yet is opened from the page too. — confirmed 2026-12-17, this repo's terminals 2026-12-18
 
 **Needs you, Tasks and New task stay on the left in every view.** Only the button in the top bar
 hides them. The views are the Workbench,
 Track, Terminals and Stats. Any panel can fill everything except the left side, and Esc goes back,
 except in a terminal, where every key goes to the terminal. Track shows progress only: no
-questions and no agent. "Needs you" is the one strong colour. I order the tasks and repos, size
-the panels, and pick light or dark and four colours, and the browser keeps all of that. —
-confirmed 2026-12-17
+questions and no agent. "Needs you" is the one strong colour. I order the tasks, size the
+panels, and pick light or dark and four colours, and the browser keeps all of that. — confirmed
+2026-12-17, the tasks alone 2026-12-18
 
 **The stats show only what was measured.** A number that cannot be read is left empty and never
 shown as 0. Reading them must stay light on the computer, and the text of conversations never

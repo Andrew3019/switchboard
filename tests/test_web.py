@@ -1,5 +1,6 @@
 """`sb web`: the server acts as the human, admits only its own page, and reads only linked files."""
 
+import base64
 import http.client
 import json
 import os
@@ -133,6 +134,30 @@ class Guard(WebTest):
         self.assertEqual((r.status, r.getheader("Sec-WebSocket-Accept")),
                          (101, "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="))
 
+    def test_a_pasted_picture_reaches_the_agent_as_a_file_and_never_a_public_issue(self):
+        png = b"\x89PNG\r\n\x1a\n" + b"x" * web.MAX_BODY
+        headers = {"Cookie": "sbweb=tok", "Origin": f"http://127.0.0.1:{self.port}",
+                   "Content-Type": "application/json"}
+        state = self.checkout.parent / "state"
+        with mock.patch.object(web.pictures, "folder", lambda: state), \
+                mock.patch.object(web, "run_sb", return_value={"ok": True}) as sb, \
+                mock.patch.object(web, "file_feedback", return_value={"ok": True}) as issue:
+            self.server.cache.discovery.repos = {"repo": self.repo}
+            saved = self.req("POST", "/api/picture/-/-/save", headers=headers, body=json.dumps(
+                {"data": base64.b64encode(png).decode()}))
+            self.assertEqual(saved.status, 200)
+            [path] = state.iterdir()
+            self.assertEqual(path.read_bytes(), png)
+            text = json.dumps({"text": f"Look: [picture {path.name}]"})
+            self.req("POST", "/api/agent/repo/worker-a/tell", headers=headers, body=text)
+            self.assertEqual(sb.call_args.args[1][-1], f"Look: [picture {path}]")
+            self.req("POST", "/api/feedback/-/bug/send", headers=headers, body=text)
+            self.assertNotIn(str(state), issue.call_args.args[1])
+            self.assertFalse(web.pictures.save(base64.b64encode(b"<svg/>").decode())["ok"])
+            for name in ("../state.db", "state.db"):
+                self.assertEqual(self.req("GET", f"/api/picture?name={name}",
+                                          headers=headers).status, 404)
+
 
 class Feedback(WebTest):
     def test_it_becomes_a_labelled_issue_on_switchboard_itself(self):
@@ -201,6 +226,28 @@ class Conversation(WebTest):
         self.assertEqual(code, 200)
         self.assertEqual([(e["kind"], e.get("message"), e["text"]) for e in page["entries"]],
                          [("note", None, "You have mail"), ("user", mid, "go")])
+
+
+class Search(WebTest):
+    def test_it_finds_what_was_said_and_opens_the_conversation_there(self):
+        """Words in a command's output are not a hit, and what follows the hit is shown too."""
+        file = self.checkout / "talk.jsonl"
+        said = [("assistant", [{"type": "text", "text": f"line {n}"}]) for n in range(60)]
+        said[30] = ("assistant", [{"type": "text", "text": 'The "Cache" is\nstale'}])
+        said[40] = ("user", [{"type": "tool_result", "tool_use_id": "t", "content": "only output"}])
+        file.write_text("".join(
+            json.dumps({"type": kind, "message": {"content": content}}) + "\n"
+            for kind, content in said))
+        mail = web.conversation.Mail(self.db, "worker-a")
+        self.assertIsNone(web.conversation.search(file, mail, "only output"))
+        hit = web.conversation.search(file, mail, '"cache" is\nstale')
+        self.assertEqual((hit["count"], hit["text"]), (1, 'The "Cache" is stale'))
+        page = web.conversation.read(file, mail, around=hit["offset"])
+        ids = [e["id"] for e in page["entries"]]
+        self.assertEqual(ids.index(hit["id"]), web.conversation.LEAD)
+        self.assertEqual(page["entries"][-1]["text"], "line 59")
+        earlier = web.conversation.read(file, mail, before=page["start"])
+        self.assertEqual(len(earlier["entries"]) + len(ids), 60)
 
 
 class MarkdownReader(WebTest):

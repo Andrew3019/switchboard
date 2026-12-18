@@ -3,7 +3,7 @@ import { GitHub, GitHubRead, Pull, Question, ago, enc, plural, post, pullHref } 
 import { answerKey, pickKey, useDraft } from "./hooks";
 import { hasBoxes, openBoxes, renderFromGitHub, section } from "./markdown";
 import { questionHref } from "./Needs";
-import { AgentLink, Grow, LinkItem, Outside, Paths, agentHref, pullName } from "./parts";
+import { AgentLink, GrowWithPictures, LinkItem, Outside, Paths, agentHref, pullName } from "./parts";
 import { Dialog } from "./Window";
 
 /** The middle of an opened part: it scrolls, and what sits at the bottom does not move. */
@@ -48,7 +48,7 @@ export function QuestionView({ q, repo, now, back, others, closed, onSent }: {
       foot={
         <>
           {closed && <p className="bad" role="status">This question was answered or closed somewhere else. What you typed is still here, and was not sent.</p>}
-          <Grow
+          <GrowWithPictures
             value={note}
             aria-label="Your answer"
             placeholder={q.merge ? "Not yet: say what to change or explain" : options.length ? "Add a note, or write your own answer" : "Your answer"}

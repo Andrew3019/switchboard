@@ -1,5 +1,5 @@
 import { KeyboardEvent, ReactNode, useEffect, useRef, useState } from "react";
-import { State, enc, getJSON, pullHref, taskHref, taskName } from "./api";
+import { State, ago, enc, getJSON, pullHref, taskHref, taskName } from "./api";
 import { runs, useTerminals } from "./Agent";
 import { ACTIVITY, Glyph, Icon } from "./marks";
 import { agentHref, pullName, readerHref, terminalHref } from "./parts";
@@ -18,14 +18,19 @@ type Found = {
 type Item = { number: number; title: string; state: string; url: string; updatedAt?: string };
 type Recent = { pulls: Item[]; issues: Item[]; error: string | null };
 type Numbered = { found: (Item & { pull: boolean }) | null; error: string | null };
-type Hit = { key: string; href: string; mark: ReactNode; text: string; mono?: boolean; say: string; also?: string; out?: boolean };
+type Hit = { key: string; href?: string; run?: () => void; lines?: string; mark: ReactNode; text: string; mono?: boolean; say: string; also?: string; out?: boolean };
+
+type Said = {
+  found: { repo: string; name: string; created_at: number; closed: boolean; task: InTask["task"]; id: string; at: number | null; text: string; count: number }[];
+};
 
 const FEW = 4;
 const LATEST = 3;
 const MOST_FILES = 50;
 const NUMBER = /^#?(\d+)$/;
+const SEARCH_FROM = 3;
 
-/** Find a task, pull request, agent, terminal or file by name or number, and go to it. */
+/** Find a task, pull request, agent, terminal or file by name or number, or a conversation by what was said in it. */
 export function Find({ state, back, onClose }: { state: State; back: string; onClose: () => void }) {
   const [text, setText] = useState("");
   const [at, setAt] = useState(0);
@@ -51,6 +56,21 @@ export function Find({ state, back, onClose }: { state: State; back: string; onC
       .then((x) => setNumbered((was) => ({ ...was, [number]: x })), () => undefined), 300);
     return () => clearTimeout(wait);
   }, [number, recent]);
+  const [said, setSaid] = useState<{ q: string; data?: Said; error?: string } | null>(null);
+  const search = () => {
+    const words = text.trim();
+    setSaid({ q });
+    getJSON<Said>(`/api/search?q=${enc(words)}&repo=${enc(repo)}`).then((data) => ({ q, data }), (e) => ({ q, error: e.message as string }))
+      .then((got) => setSaid((was) => (was?.q === q ? got : was)));
+  };
+  const asked = said?.q === q ? said : null;
+  const conversations: Hit[] = asked?.data
+    ? asked.data.found.map((x) => ({
+      key: `said ${x.repo} ${x.name} ${x.created_at}`, href: agentHref(x.repo, x.name, x.created_at, undefined, x.task.id, undefined, x.id), mono: true,
+      mark: <Glyph mark={x.closed ? "done" : "idle"} />, text: x.name, lines: x.text,
+      say: `${taskName(x.task)}, ${ago(state.now, x.at)}${x.count > 1 ? `, ${x.count} messages` : ""}`,
+    }))
+    : !asked && q.length >= SEARCH_FROM ? [{ key: "search", run: search, mark: <Icon name="find" />, text: `Search conversations for "${text.trim()}"`, say: "" }] : [];
   const ok = (h: Hit) => `${h.text} ${h.also ?? ""}`.toLowerCase().includes(q);
   const tasks = state.repos.flatMap((r) => r.tasks.map((t) => ({ r, t }))).sort((a, b) => Number(a.t.finished) - Number(b.t.finished));
   const here_ = found?.repos.find((r) => r.id === repo);
@@ -72,7 +92,7 @@ export function Find({ state, back, onClose }: { state: State; back: string; onC
   const [, typedPath, typedLine] = typed.match(/^(.*?)(?::(\d+))?$/)!;
   const line = Number(typedLine) || null;
   const root = roots.find((r) => typedPath.startsWith(`${r}/`));
-  const asked = (root ? typedPath.slice(root.length + 1) : typedPath.replace(/^\.\//, "")).toLowerCase();
+  const wanted = (root ? typedPath.slice(root.length + 1) : typedPath.replace(/^\.\//, "")).toLowerCase();
   const absolute = /^[~/]/.test(typedPath) && typedPath.includes("/", 1);
   const files: Hit[] = [
     ...(here_?.files ?? []).map((f) => ({ target: f.target, title: f.title, say: taskName(f.task) })),
@@ -81,9 +101,9 @@ export function Find({ state, back, onClose }: { state: State; back: string; onC
     key: f.target, mark: null, text: f.title || f.target.split("/").pop()!, say: f.say, also: f.target.slice((here_?.index.checkout.length ?? -1) + 1),
     href: readerHref(repo, f.target, back),
   }));
-  const exact = (h: Hit) => h.also!.toLowerCase() === asked;
+  const exact = (h: Hit) => h.also!.toLowerCase() === wanted;
   const fileHits = () => files
-    .filter((h) => `${h.text} ${h.also}`.toLowerCase().includes(asked) && !(absolute && h.key === typedPath))
+    .filter((h) => `${h.text} ${h.also}`.toLowerCase().includes(wanted) && !(absolute && h.key === typedPath))
     .sort((a, b) => Number(exact(b)) - Number(exact(a)))
     .slice(0, MOST_FILES)
     .map((h) => (line && exact(h) ? { ...h, href: readerHref(repo, h.key, back, null, line) } : h));
@@ -115,15 +135,17 @@ export function Find({ state, back, onClose }: { state: State; back: string; onC
     return hits.filter(number ? (h) => h.also === `#${number}` || ok(h) : ok);
   };
   const shown = groups.map(([name, hits]) => [name, pick(name, hits)] as const).filter(([, hits]) => hits.length);
+  if (conversations.length) shown.push(["Conversations", conversations]);
   const all = shown.flatMap(([, hits]) => hits);
   const here = Math.min(at, all.length - 1);
   useEffect(() => {
     list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
   }, [here, q]);
   const open = (h: Hit) => {
+    if (h.run) return h.run();
     onClose();
-    if (h.out) window.open(h.href, "_blank", "noopener,noreferrer");
-    else go(h.href);
+    if (h.out) window.open(h.href!, "_blank", "noopener,noreferrer");
+    else go(h.href!);
   };
   const key = (e: KeyboardEvent) => {
     const by = { ArrowDown: 1, ArrowUp: -1 }[e.key];
@@ -145,7 +167,7 @@ export function Find({ state, back, onClose }: { state: State; back: string; onC
         aria-activedescendant={all[here] ? `hit-${here}` : undefined}
         aria-label="Find"
         autoComplete="off"
-        placeholder="Find a task, file, pull request, issue, agent or terminal. #123 finds a number"
+        placeholder="Find a name, a file, #123, or something that was said"
         value={text}
         onChange={(e) => {
           setText(e.target.value);
@@ -162,9 +184,15 @@ export function Find({ state, back, onClose }: { state: State; back: string; onC
               return (
                 <div key={h.key} id={`hit-${n}`} role="option" aria-selected={n === here} className={`agr${n === here ? " on" : ""}`} title={h.text} onClick={() => open(h)} onPointerMove={() => n !== here && setAt(n)}>
                   {h.mark || <span className="gap" />}
-                  <span className={`el${h.mono ? " m" : ""}`}>{h.text}</span>
-                  <span className="sp" />
-                  <span className="q el">{h.say}</span>
+                  {h.lines ? (
+                    <span className="said-in"><span className="l"><span className="el m">{h.text}</span><span className="sp" /><span className="q el">{h.say}</span></span><span className="q lines">{h.lines}</span></span>
+                  ) : (
+                    <>
+                      <span className={`el${h.mono ? " m" : ""}`}>{h.text}</span>
+                      <span className="sp" />
+                      <span className="q el">{h.say}</span>
+                    </>
+                  )}
                 </div>
               );
             })}
@@ -173,7 +201,9 @@ export function Find({ state, back, onClose }: { state: State; back: string; onC
         {error && <p className="bad note">Agents and files could not be read: {error}</p>}
         {recent?.error && <p className="bad note">GitHub could not be read: {recent.error}</p>}
         {number && numbered[number]?.error && !all.length && <p className="bad note">#{number} could not be read from GitHub: {numbered[number].error}</p>}
-        {!all.length && <p className="q note">{found || error ? "Nothing is called that." : "Looking"}</p>}
+        {asked && !asked.data && <p className={`note ${asked.error ? "bad" : "q"}`} role="status">{asked.error ? `Conversations could not be searched: ${asked.error}` : "Searching conversations"}</p>}
+        {asked?.data && !conversations.length && <p className="q note" role="status">Nobody said that in a conversation.</p>}
+        {!all.length && !asked && <p className="q note">{found || error ? "Nothing is called that." : "Looking"}</p>}
       </div>
     </Dialog>
   );
