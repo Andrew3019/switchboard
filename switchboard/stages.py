@@ -173,11 +173,11 @@ class History:
 
     def _follow(self, key: tuple, stage: str, at: int, urls: list[str]) -> None:
         """An agent that sets the stage of its pull requests sets its own branch's too, when
-        that branch has no pull request and its stage, not Done, is older than them."""
+        that branch has no pull request and its stage, given and not Done, is older than them."""
         was = self.work.get(key)
         linked = [self.prs[u]["linked_at"] or 0 for u in urls if u in self.prs]
-        if was and was["stage"] != DONE and linked and (was["own_at"] or 0) <= min(linked) \
-                and not self.open_prs(key):
+        if was and (was["given"] or was["assumed"]) and was["stage"] != DONE and linked \
+                and (was["own_at"] or 0) <= min(linked) and not self.open_prs(key):
             self._set(key, stage, at, followed=True)
 
     def _give(self, key: tuple, stage: str, at: int) -> None:
