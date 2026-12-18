@@ -3,7 +3,7 @@ import { Job, RepoState, Request, State, ago, enc, post, safeUrl, taskHref, task
 import { useDraft, useStored } from "./hooks";
 import { Icon } from "./marks";
 import { questionHref } from "./Needs";
-import { Grow, typed } from "./parts";
+import { GrowWithPictures, typed } from "./parts";
 import { PickTask } from "./PickTask";
 
 type Pending = { id: string; repo: string; task: string; text: string; at: number; error?: string; back?: boolean };
@@ -203,7 +203,7 @@ export function NewTask({ state, from, focus }: { state: State; from: From; focu
           ))}
         </div>
       )}
-      <Grow
+      <GrowWithPictures
         id="new-task"
         box={box}
         value={text}

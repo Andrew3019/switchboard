@@ -356,6 +356,12 @@ p.main { flex: none; padding: 10px 14px; }
 .cv .me.not-you { justify-self: start; border-radius: 10px 10px 10px 3px; background: var(--side); border: 1px solid var(--line); }
 .cv .who { display: block; }
 .cv .earlier { justify-self: center; font-size: 12.5px; }
+.said, .code { position: relative; }
+.copy { position: absolute; border: 1px solid var(--line2); border-radius: 6px; background: var(--pane); color: var(--ink2); font-size: 12px; line-height: 18px; padding: 1px 8px; cursor: pointer; opacity: 0; }
+.copy:hover { color: var(--ink); }
+.code > .copy { top: 5px; right: 5px; }
+.said > .copy { top: calc(100% - 4px); right: 0; z-index: 1; line-height: 16px; }
+.code:hover > .copy, .said:hover > .copy, .copy:focus-visible { opacity: 1; }
 .tool { color: var(--ink3); font-size: 12px; }
 .tool summary { cursor: pointer; display: flex; gap: 7px; align-items: baseline; list-style: none; }
 .tool summary::-webkit-details-marker { display: none; }
@@ -367,6 +373,15 @@ p.main { flex: none; padding: 10px 14px; }
 .cmp .told { position: absolute; left: 12px; right: 12px; bottom: calc(100% + 6px); background: var(--pane); border: 1px solid var(--line2); border-radius: 8px; padding: 6px 10px; }
 .cmp { position: relative; padding: 10px 12px 12px; border-top: 1px solid var(--line); display: grid; gap: 8px; flex: none; }
 .opened .cmp { padding-inline: max(32px, calc((100% - 776px) / 2)); }
+.gp { display: grid; gap: 8px; }
+.pics { display: flex; flex-wrap: wrap; gap: 8px; }
+.pics > span { position: relative; }
+.pics a { display: block; }
+.pics img { display: block; height: 56px; max-width: 140px; object-fit: cover; border: 1px solid var(--line2); border-radius: 6px; }
+.pics button { position: absolute; top: -6px; right: -6px; display: grid; place-items: center; width: 18px; height: 18px; border: 1px solid var(--line2); border-radius: 9px; background: var(--pane); color: var(--ink2); }
+.pics button .i { width: 11px; height: 11px; }
+.me .pics { margin-top: 6px; }
+.me .pics img { height: 110px; max-width: 220px; }
 .grow { min-height: 57px; max-height: 175px; overflow-y: auto; scrollbar-width: thin; }
 .fixed { flex-wrap: nowrap; }
 .intr:not(:disabled) .i { color: var(--bad); }

@@ -6,7 +6,7 @@ import { PickAgent } from "./Decide";
 import { isCommand, useDraft, usePoll } from "./hooks";
 import { Glyph, Icon, Mark } from "./marks";
 import { questionHref } from "./Needs";
-import { Grow } from "./parts";
+import { GrowWithPictures } from "./parts";
 import { Edge } from "./sizes";
 import { Rename } from "./TaskWindows";
 import { Dialog, Popup } from "./Window";
@@ -217,7 +217,7 @@ function MessageBox({ url, repo, agent, box, toTerminal, sent, changes, endChang
         </div>
       )}
       {changes && (changes.pick || agent.name !== changes.to) && <PickAgent names={changes.choices} value={changes.to} onChange={pickTo} />}
-      <Grow
+      <GrowWithPictures
         box={box}
         value={text}
         aria-label={changes ? "What should change" : `Message ${agent.name}`}
