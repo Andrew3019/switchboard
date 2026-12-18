@@ -19,7 +19,6 @@ from . import stages, store, tasks
 START, END = "<!-- sb:timeline -->", "<!-- /sb:timeline -->"
 HEADINGS = ("What you need to do", "What changed", "Verified and reviewed")
 STUB = "The agent has not written its summary yet."
-SHOWN = 3
 MAX_COMMENT = 65000             # GitHub refuses a comment over 65,536 characters
 _PART = re.compile(rf"^{re.escape(START)}$.*?^{re.escape(END)}", re.M | re.S)
 _STARTS = re.compile(rf"^{re.escape(START)}$", re.M)
@@ -54,29 +53,54 @@ def _safe(text: str) -> str:
                    for n, p in enumerate(parts))
 
 
-def _entry(x: dict) -> str:
+def _entry(x: dict, inside: bool = False) -> str:
     when = datetime.fromtimestamp(x["at"])
-    said = " ".join(s for s in (
-        f"Stage: **{x['stage']}**." if x.get("stage") and x["kind"] != "event" else "",
-        _safe(x["text"]) if x["text"] else "") if s)
+    text = _safe(" ".join((x["text"] or "").split()))
+    if x["kind"] == "created":
+        said = f"**Task created** · {text}" if text and not x["typed"] else "**Task created**"
+    elif x["kind"] == "made":
+        said = f"**Branch created** {_safe('`' + x['text'] + '`')}"
+    else:
+        if x["kind"] == "question":
+            asked = _safe(stages.first_sentence(x["text"] or ""))
+            ended = "" if x["state"] == "waiting" else f" {x['state'].capitalize()}"
+            text = f"Asked Andrew: {asked}{ended}"
+        if x["agent"]:
+            text = ": ".join(s for s in (x["agent"], text) if s)
+        said = " · ".join(s for s in (f"**Now {x['stage'].lower()}**" if x["now"] else "", text)
+                          if s)
     more = "".join(f"\n  {line}" if line.strip() else "\n"
-                   for line in ["", *_safe(x["more"]).splitlines()]) if x.get("more") else ""
-    return f"- **{when.day} {when:%b, %H:%M}** {said}{more}"
+                   for line in ["", *_safe(x["more"]).splitlines()]) \
+        if x["kind"] == stages.UPDATE and x["more"] else ""
+    out = f"- **{when.day} {when:%b, %H:%M}** {said}{more}"
+    return "\n".join(f"  {line}" if line.strip() else line for line in out.split("\n")) \
+        if inside else out
+
+
+def _bullets(entries: list[dict]) -> list[str]:
+    """One bullet an entry, with a helper's under the one that started it, or else under the
+    one before it."""
+    top, inside = [], {}
+    for n, x in enumerate(entries):
+        older = [y for y in entries[n + 1:] if not y["helper"] and y["kind"] != "created"]
+        if x["helper"] and older:
+            under = next((y for y in older if y["spawned"] == x["agent"]), older[0])
+            inside.setdefault(id(under), []).append(x)
+        else:
+            top.append(x)
+    return [line for x in top for line in (
+        _entry(x), *(_entry(y, inside=True) for y in inside.get(id(x), ())))]
 
 
 def timeline(entries: list[dict], room: int = MAX_COMMENT) -> str:
     """The part between the markers. The oldest entries go first when it would not fit."""
-    lines = [_entry(x) for x in entries]
+    lines = _bullets(entries)
     kept = len(lines)
     while True:
-        rest, cut = lines[SHOWN:kept], len(lines) - kept
-        fold = [f"<details><summary>{len(rest)} earlier "
-                f"entr{'y' if len(rest) == 1 else 'ies'}</summary>\n", *rest, "\n</details>"] \
-            if rest else []
+        cut = len(lines) - kept
         left_out = [f"\n{cut} older entries are left out, because GitHub limits a comment's "
                     f"length."] if cut else []
-        out = "\n".join([START, "## Timeline", "", *lines[:min(SHOWN, kept)],
-                         *([""] if fold else []), *fold, *left_out, END])
+        out = "\n".join([START, "## Timeline", "", *lines[:kept], *left_out, END])
         if len(out) <= room or kept <= 1:
             return out
         kept -= 1
@@ -225,8 +249,13 @@ def catch_up(db: sqlite3.Connection, cwd) -> list[str]:
     return said
 
 
+def _entries(past: stages.History, url: str) -> list[dict]:
+    """What may be public: never what Andrew typed, answered or approved."""
+    return [x for x in past.pr_tree(url) if not x["private"]]
+
+
 def _newest(past: stages.History, url: str) -> int:
-    return max((x["id"] for x in past.pr_timeline(url)), default=0)
+    return max(x["touched"] for x in _entries(past, url))
 
 
 def _due(db: sqlite3.Connection, row: sqlite3.Row, past: stages.History) -> bool:
@@ -249,7 +278,7 @@ def _push(db: sqlite3.Connection, url: str, cwd) -> tuple[Optional[str], Optiona
         if error:
             return error, None
         host, repo, number = _api(url)
-        new, entries, newest = row["summary_next"], past.pr_timeline(url), _newest(past, url)
+        new, entries, newest = row["summary_next"], _entries(past, url), _newest(past, url)
         if found is None:
             summary = new or row["summary"]
             if summary is None:                 # an agent that posts its own: nothing to add to

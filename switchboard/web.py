@@ -343,10 +343,12 @@ def _known(repo: Repo) -> terminals.Known:
         db.close()
 
 
-def _read_repo(repo: Repo, cache: Cache, pull: Optional[str] = None) -> dict:
+def _read_repo(repo: Repo, cache: Cache, pull: Optional[str] = None,
+               task: Optional[str] = None) -> dict:
     """Everything the pages show for one repo, from its store and the caches.
 
-    `pull` is the URL of a pull request to add what the store knows about, as `pull`.
+    `pull` is the URL of a pull request to add what the store knows about, as `pull`. `task` is
+    the id of the one task to give its timeline by branch.
     """
     db = store.connect(path=repo.db_path, readonly=True)
     try:
@@ -381,6 +383,11 @@ def _read_repo(repo: Repo, cache: Cache, pull: Optional[str] = None) -> dict:
         past = stages.History(db) if stages.ready(db) else None
         found = tasks.view(db, status or {}, synced.get("prs", ()), past)
         known = pulls.known(db, pull, past, repo.checkout) if pull and past else None
+        if known and known["ours"]:
+            known["timeline"] = past.pr_tree(pull)
+        for t in found:
+            if t["id"] == task and past:
+                t["timeline"] = past.tree(task)
         requests = newtask.recent(db, repo.id) if past else []
         typed = [{**dict(r), "parts": _json(r["parts"]), "escalated_from": None,
                   "last_reply_at": None, "prs": [], "task_title": None, "tree": [],
@@ -570,7 +577,7 @@ def _join_sent(repos: list[dict], known: dict[str, Repo]) -> None:
 
 
 def task_page(repo: Repo, cache: Cache, key: str, entries: int) -> tuple[int, dict]:
-    """One task, with its newest `entries` and the helpers' reports from the same stretch.
+    """One task, with its newest `entries` and how it was created.
 
     The id in the answer is another one when the task was moved.
     """
@@ -581,17 +588,31 @@ def task_page(repo: Repo, cache: Cache, key: str, entries: int) -> tuple[int, di
         tid = None
     finally:
         db.close()
-    r = _read_repo(repo, cache)
+    r = _read_repo(repo, cache, task=tid)
     t = next((t for t in r["tasks"] if t["id"] == tid), None)
     if t is None:
         return 404, {"error": f"there is no task {key} in {repo.checkout.name}"}
-    own = [x for x in t["timeline"] if not x["helper"]]
-    if len(own) > entries:
-        last = t["timeline"].index(own[entries - 1])
-        t["timeline"] = t["timeline"][:last + 1]
+    t["timeline"], older = _newest_entries(t["timeline"], entries)
     return 200, {"now": int(time.time()), "task": {
-        **t, "older": max(0, len(own) - entries),
+        **t, "older": older,
         "questions": [q for q in r["questions"] if q["task_id"] == tid]}}
+
+
+def _newest_entries(tree: list[dict], most: int) -> tuple[list[dict], int]:
+    """A task's timeline cut to its newest entries, and how many that left out."""
+    ages = sorted(((x["at"], x["id"]) for item in tree if item["kind"] != "created"
+                   for x in item.get("rows", [item])), reverse=True)
+    if len(ages) <= most:
+        return tree, 0
+    last, out = ages[most - 1], []
+    for item in tree:
+        if item["kind"] == "branch":
+            item = {**item, "rows": [x for x in item["rows"] if (x["at"], x["id"]) >= last]}
+            if item["rows"]:
+                out.append(item)
+        elif item["kind"] == "created" or (item["at"], item["id"]) >= last:
+            out.append(item)
+    return out, len(ages) - sum(len(x.get("rows", [x])) for x in out if x["kind"] != "created")
 
 
 def pull_page(repo: Repo, cache: Cache, url: str) -> dict:

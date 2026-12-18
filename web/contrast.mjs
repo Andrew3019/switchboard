@@ -6,6 +6,7 @@ const pairs = (shades) => [
   ...["frame", "side", "pane", "hover", "sel"].flatMap((on) =>
     ["ink", "ink2", "ink3", "youTx", "ok", "bad"].map((text) => [text, on, 4.5])),
   ...["ink", "ink2", "ink3", "youTx"].map((text) => [text, "youBg", 4.5]),
+  ...Object.keys(shades).filter((x) => x.startsWith("at-")).map((text) => [text, "pane", 4.5]),
   ["youInk", "you", 4.5], ["actInk", "act", 4.5], ["pane", "bad", 4.5],
   ["you", "pane", 3], ["you", "side", 3], ["line2", "pane", 3],
   ["tink", "tbg", 4.5], ["tdim", "tbg", 4.5], ["tink", "tsel", 4.5], ["tok", "tbg", 3],

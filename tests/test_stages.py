@@ -210,23 +210,69 @@ class StageTest(unittest.TestCase):
         tasks.sync(self.db, self.repo)
         self.assertEqual(stages.say(stages.History(self.db).stage(tid)), "Building")
 
-    def test_a_question_and_a_report_stay_off_the_pull_request(self):
-        tid = self.agent("lead")
-        self.branch = "one"
-        self.update("written before it opened")
-        url = self.link(1, "one")
-        for kind, said in (("question_asked", {"question": 1, "target": "human"}), ("done", {})):
-            store.log_event(self.db, kind=kind, agent="lead", task_id=tid, text="SECRET", **said,
-                            stage="In review", prs=[url], own=False)
+    def test_a_pull_request_shows_questions_but_never_what_andrew_wrote(self):
+        tid = tasks.create(self.db, title="Export", by="human")
+        store.log_event(self.db, kind=stages.YOU_ASKED, task_id=tid, text="SECRET request")
+        self.agent("lead", task=tid, branch="lead")
+        self.branch = "lead"
+        self.update("written before it opened", "Building")
+        url = self.link(1, "lead")
+        qid = store.create_question(self.db, asker="lead", target="human", body="Which day?",
+                                    task_id=tid)
+        store.log_event(self.db, kind="question_asked", agent="lead", task_id=tid, question=qid,
+                        target="human", text="Which day?", stage="In review", prs=[url], own=False)
+        store.log_event(self.db, kind=stages.APPROVED, task_id=tid, url=url, head="a" * 40,
+                        to="lead", spawn=None, message=1)
         pr_comment.write(self.db, url, BODY, me="lead", cwd=self.repo)
-        self.assertNotIn("SECRET", self.comments[1])
-        self.assertIn("written before it opened", self.comments[1])
-        self.assertIn("Stage: **In review**", self.comments[1])
-        self.assertEqual(sum("SECRET" == x["text"]
-                             for x in stages.History(self.db).timeline(tid)), 2)
+        self.assertIn("**Now in review** · Asked Andrew: Which day?\n", self.comments[1])
+        store.end_question(self.db, qid, state=store.Q_RESOLVED, by="human", answer="SECRET day")
         store.log_event(self.db, kind="question_answered", agent="lead", task_id=tid,
-                        question=1, text="Monday")
-        self.assertIn("Monday", [x["answer"] for x in stages.History(self.db).timeline(tid)])
+                        question=qid, text="SECRET day")
+        self.assertEqual(pr_comment.catch_up(self.db, self.repo), [])
+        self.assertIn("Asked Andrew: Which day? Answered\n", self.comments[1])
+        self.assertIn("**Now building** · written before it opened", self.comments[1])
+        self.assertRegex(self.comments[1], r"(?s)Branch created\*\* `lead`\n[^\n]*Task created\*\* "
+                                           r"· Export\n<!--")
+        for private in ("SECRET", "approved"):
+            self.assertNotIn(private, self.comments[1])
+        tasks.rename(self.db, "secret req...", me="human", task=tid)
+        self.assertRegex(pr_comment.timeline(pr_comment._entries(stages.History(self.db), url)),
+                         r"Task created\*\*\n")
+        other = tasks.create(self.db, title="SECRET req...", by="human")
+        self.assertTrue(stages.History(self.db).created(other)["typed"])
+        self.assertIn("SECRET day", [x["answer"] for x in stages.History(self.db).timeline(tid)])
+
+    def test_a_helper_that_finishes_does_not_change_the_status_of_the_branch(self):
+        tid = self.agent("lead", branch="lead")
+        self.agent("reviewer", task=tid, parent="lead", branch="lead")
+        self.branch = "lead"
+        self.update("built", "Building")
+        url = self.link(1, "lead", createdAt="2020-01-01T00:00:00Z")
+        store.log_event(self.db, kind=stages.SPAWNED, agent="lead", task_id=tid, branch="lead",
+                        spawned="reviewer", stage="In review", prs=[url], own=False)
+        self.update("writing the summary")
+        store.log_event(self.db, kind="done", agent="reviewer", task_id=tid, branch="lead",
+                        text="Good to go. The rest.", stage="Done", prs=[url], own=False)
+        box, _ = stages.History(self.db).tree(tid)
+        self.assertEqual([(x["text"], x["stage"], x["now"], x["helper"]) for x in box["rows"][:3]],
+                         [("Good to go.", "In review", False, True),
+                          ("writing the summary", "In review", False, False),
+                          ("Started reviewer", "In review", True, False)])
+        self.assertRegex(pr_comment.timeline(pr_comment._entries(stages.History(self.db), url)),
+                         r"Started reviewer\n  - \*\*.*\*\* reviewer: Good to go\.\n")
+
+    def test_handing_a_branch_on_does_not_make_its_first_agent_a_helper(self):
+        tid = self.agent("lead", branch="lead")
+        self.agent("next", task=tid, parent="lead", branch="lead")
+        self.branch = "lead"
+        self.update("built", "Building")
+        stages.hand_over(self.db, "lead", ["next"])
+        store.log_event(self.db, kind="done", agent="lead", task_id=tid, branch="lead",
+                        text="Handed on. The rest.")
+        box, _ = stages.History(self.db).tree(tid)
+        self.assertEqual({x["text"]: x["helper"] for x in box["rows"]
+                          if x["text"] in ("built", "Handed on.")},
+                         {"built": False, "Handed on.": False})
 
     def test_an_edit_on_github_survives_updates_and_refuses_a_new_summary_once(self):
         self.agent("lead")
