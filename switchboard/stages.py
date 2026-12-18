@@ -170,10 +170,13 @@ class History:
             self._give(key, stage, at)
         return not same
 
-    def _follow(self, key: tuple, stage: str, at: int) -> None:
+    def _follow(self, key: tuple, stage: str, at: int, urls: list[str]) -> None:
         """An agent that sets the stage of its pull requests sets its own branch's too, when
-        that branch has a stage and no pull request."""
-        if key in self.work and not self.open_prs(key):
+        that branch has no pull request and its stage, not Done, is older than them."""
+        was = self.work.get(key)
+        linked = [self.prs[u]["linked_at"] or 0 for u in urls if u in self.prs]
+        if was and was["stage"] != DONE and linked and (was["at"] or 0) <= min(linked) \
+                and not self.open_prs(key):
             self._set(key, stage, at)
 
     def _give(self, key: tuple, stage: str, at: int) -> None:
@@ -275,7 +278,7 @@ class History:
             if p.get("own") and stage:
                 changed = self._set(on, stage, e["created_at"])
             elif stage and urls:
-                self._follow(on, stage, e["created_at"])
+                self._follow(on, stage, e["created_at"], urls)
             elif kind == "done" and "stage" not in p and life not in began \
                     and life in self.mains:
                 self._set(on, DONE, e["created_at"], assumed=True, given=False)
@@ -384,7 +387,7 @@ class History:
                 self._give(on, p["stage"], e["created_at"])
                 life = self.life(e["agent"], e["id"])
                 self._follow(self.branch(self.home.get(life), self.on.get(life)), p["stage"],
-                             e["created_at"])
+                             e["created_at"], [url])
         if kind in ("pr_linked", "pr_reopened") and url in self.prs and counts(self.prs[url]):
             on, home = self.prs[url]["branch"], self._where(e["task_id"])
             if p.get("was") and self.branch(home, p["was"]) != self.branch(home, on):
