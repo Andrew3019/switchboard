@@ -11,7 +11,7 @@ To render:
 
 ```sh
 python build/build.py
-npx hyperframes render -o renders/demo.mp4
+npm run render -- -o renders/demo.mp4
 ```
 
 `build.py` copies the fonts from `switchboard/web_dist` and the sound effects from the HyperFrames media-use skill, so both must be on the machine. Fonts, sounds and renders are gitignored.
