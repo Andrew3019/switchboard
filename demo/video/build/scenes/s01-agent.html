@@ -1,0 +1,80 @@
+<template>
+  <style>
+    @font-face { font-family: "Geist"; src: url("assets/fonts/geist.woff2") format("woff2"); font-weight: 100 900; }
+    @font-face { font-family: "Geist Mono"; src: url("assets/fonts/geist-mono.woff2") format("woff2"); font-weight: 100 900; }
+    #root { position: absolute; inset: 0; background: #121316; overflow: hidden; font-family: "Geist", sans-serif; }
+    #s01-cam { position: absolute; inset: 0; }
+    #s01-term { position: absolute; left: 210px; top: 90px; width: 1500px; height: 760px; background: #0b0c0e; border: 1px solid #2a2d33; border-radius: 14px; box-shadow: 0 40px 80px rgba(0,0,0,0.55); overflow: hidden; font-family: "Geist Mono", monospace; color: #dfe2e6; }
+    #s01-bar { height: 52px; display: flex; align-items: center; gap: 12px; padding: 0 22px; border-bottom: 1px solid #22252a; color: #989da7; font-size: 28px; }
+    .s01-dot { width: 13px; height: 13px; border-radius: 50%; background: #2f3238; }
+    #s01-body { padding: 30px 40px; display: flex; flex-direction: column; gap: 14px; font-size: 28px; line-height: 1.35; }
+    .s01-line { color: #989da7; }
+    .s01-line b { color: #dfe2e6; font-weight: 500; }
+    #s01-status { color: #b18cf5; font-weight: 600; }
+    #s01-meter { position: absolute; left: 40px; right: 40px; bottom: 36px; display: flex; align-items: center; gap: 24px; font-size: 30px; }
+    #s01-track { flex: 1; height: 18px; border-radius: 9px; background: #1d1f23; overflow: hidden; }
+    #s01-fill { width: 100%; height: 100%; background: #5cc98a; transform-origin: 0 50%; }
+    #s01-pct { width: 120px; text-align: right; font-weight: 600; }
+    #s01-tok { width: 260px; color: #989da7; text-align: right; }
+    #s01-stage { display: flex; gap: 14px; }
+    .s01-st { padding: 4px 14px; border-radius: 8px; background: #1d1f23; color: #5d626c; font-weight: 600; }
+    #s01-full { color: #ff8d80; font-weight: 600; }
+    .kin { position: absolute; left: 0; right: 0; bottom: 0; height: 230px; padding: 0 96px 64px; box-sizing: border-box; display: flex; flex-wrap: wrap; align-content: flex-end; background: linear-gradient(rgba(8,9,11,0), rgba(8,9,11,0.94) 55%); font-family: "Geist", sans-serif; font-size: 84px; font-weight: 800; letter-spacing: -0.035em; line-height: 1.02; color: #fff; z-index: 6; }
+    .kin .w { display: inline-block; margin-right: 0.24em; }
+    #s01-cap { display: none; }
+  </style>
+  <div id="root" data-composition-id="s01" data-width="1920" data-height="1080">
+    <div id="s01-cam">
+      <div id="s01-term">
+        <div id="s01-bar"><span class="s01-dot"></span><span class="s01-dot"></span><span class="s01-dot"></span><span style="margin-left:14px">agent · ~/switchboard</span></div>
+        <div id="s01-body">
+          <div id="s01-stage"><span class="s01-st" id="s01-st1">Investigating</span><span class="s01-st" id="s01-st2">Building</span><span class="s01-st" id="s01-st3">Reviewing</span><span class="s01-st" id="s01-st4">Fixing</span></div>
+          <div class="s01-line" id="s01-l1">Read <b>web/src/Workbench.tsx</b>, <b>switchboard/web.py</b></div>
+          <div class="s01-line" id="s01-l2">Compared <b>react-diff-view</b> and <b>Monaco</b> · 9 pages</div>
+          <div class="s01-line" id="s01-l3">Wrote <b>diff endpoint</b> · 330 lines</div>
+          <div class="s01-line" id="s01-l4">Wrote <b>Files tab viewer</b> · 950 lines</div>
+          <div class="s01-line" id="s01-l5">Wrote <b>line comments</b> · 160 lines, 14 tests</div>
+          <div class="s01-line" id="s01-l6">Reviewing its own 1,600 lines…</div>
+          <div id="s01-full">✕ Context limit reached. Review stopped.</div>
+        </div>
+        <div id="s01-meter">
+          <span style="color:#989da7">context</span>
+          <div id="s01-track"><div id="s01-fill"></div></div>
+          <span id="s01-pct">12%</span>
+          <span id="s01-tok">24k tokens</span>
+        </div>
+      </div>
+    </div>
+    <div class="kin" id="s01-kin" data-layout-allow-overlap><span class="w">Context</span><span class="w">full</span><span class="w">by</span><span class="w">review.</span></div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo("#s01-term", { opacity: 1, y: 24, filter: "blur(4px)" }, { opacity: 1, y: 0, filter: "blur(0px)", duration: 0.35, ease: "expo.out" }, 0);
+    ["#s01-l1", "#s01-l2", "#s01-l3", "#s01-l4", "#s01-l5", "#s01-l6"].forEach((id, i) => {
+      tl.fromTo(id, { opacity: 0, x: -16 }, { opacity: 1, x: 0, duration: 0.22, ease: "expo.out" }, 0.25 + i * 0.5);
+    });
+    const stages = [["#s01-st1", "#b18cf5", 0.1], ["#s01-st2", "#eda23a", 1.15], ["#s01-st3", "#3fc3d3", 2.75], ["#s01-st4", "#ff8d80", 3.25]];
+    stages.forEach(([id, col, t], i) => {
+      tl.fromTo(id, { color: "#5d626c", backgroundColor: "#1d1f23" }, { color: "#0b0c0e", backgroundColor: col, duration: 0.12 }, t);
+      if (i < 3) tl.to(id, { color: "#5d626c", backgroundColor: "#1d1f23", duration: 0.12 }, stages[i + 1][2]);
+    });
+    tl.to("#s01-st4", { opacity: 0.35, duration: 0.15 }, 3.35);
+    tl.fromTo("#s01-full", { opacity: 0, x: -16 }, { opacity: 1, x: 0, duration: 0.2, ease: "expo.out" }, 3.3);
+    const c = { p: 12, k: 24 };
+    const pct = document.querySelector("#s01-pct");
+    const tok = document.querySelector("#s01-tok");
+    tl.fromTo(c, { p: 12, k: 24 }, {
+      p: 100, k: 200, duration: 3.0, ease: "power1.in",
+      onUpdate: () => { pct.textContent = Math.round(c.p) + "%"; tok.textContent = Math.round(c.k) + "k tokens"; }
+    }, 0.3);
+    tl.fromTo("#s01-fill", { scaleX: 0.12 }, { scaleX: 1, duration: 3.0, ease: "power1.in" }, 0.3);
+    tl.fromTo("#s01-fill", { backgroundColor: "#5cc98a" }, { backgroundColor: "#eda23a", duration: 1.0, ease: "none" }, 1.2);
+    tl.to("#s01-fill", { backgroundColor: "#ff8d80", duration: 0.5, ease: "none" }, 2.6);
+    tl.fromTo("#s01-pct", { color: "#dfe2e6" }, { color: "#ff8d80", duration: 0.3 }, 2.9);
+    tl.fromTo("#s01-cam", { scale: 1, x: 0, y: 0 }, { scale: 1.12, x: -115, y: -40, duration: 4.6, ease: "none" }, 0);
+    tl.fromTo("#s01-kin", { opacity: 0 }, { opacity: 1, duration: 0.15 }, 3.55);
+    tl.fromTo("#s01-kin .w", { y: 70, opacity: 0, filter: "blur(10px)" }, { y: 0, opacity: 1, filter: "blur(0px)", duration: 0.32, ease: "expo.out", stagger: 0.08 }, 3.55);
+    tl.to("#s01-kin, #s01-cam", { opacity: 0, filter: "blur(10px)", duration: 0.2, ease: "power3.in" }, 4.8);
+    window.__timelines["s01"] = tl;
+  </script>
+</template>

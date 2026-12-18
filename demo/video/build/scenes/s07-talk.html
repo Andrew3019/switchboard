@@ -1,0 +1,37 @@
+<template>
+  <link rel="stylesheet" href="assets/look.css">
+  <style>
+    #root { position: absolute; inset: 0; }
+    #s07-p { width: 1240px; }
+    #s07-cv { padding: 22px 36px 28px; display: flex; flex-direction: column; gap: 16px; }
+    .bx { align-self: flex-start; max-width: 900px; background: #22252a; border: 1px solid #30333a; border-radius: 16px; padding: 14px 22px; }
+    .bx .from { font-family: "Geist Mono", monospace; font-size: 21px; color: #8d929c; margin-bottom: 4px; }
+    .bx .t, .own { font-size: 28px; line-height: 1.35; }
+    .tool { font-size: 21px; color: #8d929c; }
+    code { font-family: "Geist Mono", monospace; font-size: 24px; background: #2a2d33; padding: 1px 8px; border-radius: 6px; }
+  </style>
+  <div id="root" data-composition-id="s07" data-width="1920" data-height="1080"><div class="lk">
+    <div class="stagearea"><div class="panel" id="s07-p">
+      <div class="ph"><span class="lbl" style="color:#e7ecf7">Conversation</span><span class="pt mono" style="font-size:32px">worker-diff-api</span><span class="lbl" style="color:#5cc98a">● Working</span></div>
+      <div id="s07-cv">
+        <div class="bx" id="s07-m1"><div class="from">reviewer-diff-api</div><div class="t">A renamed file comes back as a delete and an add. Pass <code>-M</code> to <code>git diff</code>.</div></div>
+        <div class="tool" id="s07-m2">› Ran 1 command, read 1 file, changed 1 file</div>
+        <div class="own" id="s07-m3">Fixed in <code>a41c9e2</code>: renames come back as one entry, with a test.</div>
+        <div class="tool" id="s07-m4">› Ran sb tell reviewer-diff-api "Fixed in a41c9e2. Please re-read."</div>
+        <div class="bx" id="s07-m5"><div class="from">reviewer-diff-api</div><div class="t">Read it again at the new head. Passing it.</div></div>
+      </div>
+    </div></div>
+    <div class="kin" id="s07-k1" data-layout-allow-overlap><span class="w">They</span><span class="w">talk</span><span class="w">to</span><span class="w">each</span><span class="w">other.</span><span class="w">Not</span><span class="w">through</span><span class="w">you.</span></div>
+    <svg class="cursor" id="s07-cur" viewBox="0 0 22 32" aria-hidden="true"><path d="M1 1v26l6.5-6.2 4.3 10 4-1.7-4.2-9.9H21z" fill="#fff" stroke="#000" stroke-width="1.6" stroke-linejoin="round"/></svg>
+  </div></div>
+  <script>
+{{LOOK}}
+    document.querySelectorAll('[data-composition-id="s07"] .stg[data-n]').forEach((e) => setStage(e, +e.dataset.n));
+    tl.fromTo("#s07-p", { y: 40, scale: 0.95, opacity: 0, filter: "blur(10px)" }, { y: 0, scale: 1, opacity: 1, filter: "blur(0px)", duration: 0.45, ease: "expo.out" }, 0);
+    tl.fromTo("#s07-p", { scale: 1 }, { scale: 1.03, duration: 3.2, ease: "none", immediateRender: false }, 0.45);
+    ["#s07-m1", "#s07-m2", "#s07-m3", "#s07-m4", "#s07-m5"].forEach((m, i) => appear(m, 0.15 + i * 0.55));
+    kin("#s07-k1", 0.3, 3.7);
+    tl.to("#s07-p", { y: -20, opacity: 0, filter: "blur(10px)", duration: 0.25, ease: "power3.in" }, 3.72);
+    window.__timelines["s07"] = tl;
+  </script>
+</template>

@@ -1,0 +1,68 @@
+<template>
+  <link rel="stylesheet" href="assets/look.css">
+  <style>
+    #root { position: absolute; inset: 0; }
+    #s08-deck { position: relative; width: 1240px; height: 560px; }
+    .prc { position: absolute; inset: 0; padding: 34px 44px; display: flex; flex-direction: column; gap: 20px; }
+    .top { display: flex; align-items: center; gap: 20px; }
+    .num { font-size: 24px; color: #8d929c; flex: 1; }
+    .ttl { font-size: 50px; font-weight: 700; letter-spacing: -0.025em; }
+    .ck { font-size: 28px; }
+    .g { color: #5cc98a; font-weight: 800; margin-right: 8px; }
+    .dim { color: #8d929c; font-size: 22px; margin-left: 10px; }
+    .ctx { font-size: 23px; color: #9aa0aa; line-height: 1.4; }
+    .ft { margin-top: auto; display: flex; align-items: center; gap: 22px; }
+    .mg { font-size: 26px; font-weight: 700; color: #5cc98a; opacity: 0; }
+  </style>
+  <div id="root" data-composition-id="s08" data-width="1920" data-height="1080"><div class="lk">
+    <div class="stagearea"><div id="s08-deck" data-layout-allow-overlap><div class="panel prc" data-layout-allow-overlap id="s08-c0"><div class="top"><span class="mono num">Pull request 431</span><span class="stg" data-n="4" ><span class="dots"><b></b><b></b><b></b><b></b><b></b><b></b><b></b></span><span class="sl"></span></span></div>
+      <div class="ttl">Serve each branch's diff</div>
+      <div class="ck"><span class="g">✓</span> Checks pass <span class="dim mono">+213 −17</span></div>
+      <div class="ck"><span class="g">✓</span> Reviewed by <span class="mono">reviewer-diff-api</span>: passed</div>
+      <div class="ctx">Look at it on GitHub, then approve here. sb merges commit <span class="mono">a41c9e2</span> once its checks pass, and nothing newer.</div>
+      <div class="ft"><span class="btn p ap" id="s08-b0">Approve merge</span><span class="mg" id="s08-g0">sb is merging <span class="mono">a41c9e2</span></span></div></div><div class="panel prc" data-layout-allow-overlap id="s08-c1"><div class="top"><span class="mono num">Pull request 432</span><span class="stg" data-n="4" ><span class="dots"><b></b><b></b><b></b><b></b><b></b><b></b><b></b></span><span class="sl"></span></span></div>
+      <div class="ttl">Show diffs in the Files tab</div>
+      <div class="ck"><span class="g">✓</span> Checks pass <span class="dim mono">+361 −46</span></div>
+      <div class="ck"><span class="g">✓</span> Reviewed by <span class="mono">reviewer-diff-view</span>: passed</div>
+      <div class="ctx">Look at it on GitHub, then approve here. sb merges commit <span class="mono">7c03d1b</span> once its checks pass, and nothing newer.</div>
+      <div class="ft"><span class="btn p ap" id="s08-b1">Approve merge</span><span class="mg" id="s08-g1">sb is merging <span class="mono">7c03d1b</span></span></div></div><div class="panel prc" data-layout-allow-overlap id="s08-c2"><div class="top"><span class="mono num">Pull request 433</span><span class="stg" data-n="4" ><span class="dots"><b></b><b></b><b></b><b></b><b></b><b></b><b></b></span><span class="sl"></span></span></div>
+      <div class="ttl">Send line comments to the agent</div>
+      <div class="ck"><span class="g">✓</span> Checks pass <span class="dim mono">+240 −21</span></div>
+      <div class="ck"><span class="g">✓</span> Reviewed by <span class="mono">reviewer-review-send</span>: passed</div>
+      <div class="ctx">Look at it on GitHub, then approve here. sb merges commit <span class="mono">e58f2a0</span> once its checks pass, and nothing newer.</div>
+      <div class="ft"><span class="btn p ap" id="s08-b2">Approve merge and close task</span><span class="mg" id="s08-g2">sb is merging <span class="mono">e58f2a0</span></span></div></div></div></div>
+    <div class="kin" id="s08-k1" data-layout-allow-overlap><span class="w">Three</span><span class="w">PRs.</span><span class="w">Reviewed.</span></div>
+    <div class="kin" id="s08-k2" data-layout-allow-overlap><span class="w">You</span><span class="w">approve.</span><span class="w">sb</span><span class="w">merges.</span></div>
+    <svg class="cursor" id="s08-cur" viewBox="0 0 22 32" aria-hidden="true"><path d="M1 1v26l6.5-6.2 4.3 10 4-1.7-4.2-9.9H21z" fill="#fff" stroke="#000" stroke-width="1.6" stroke-linejoin="round"/></svg>
+  </div></div>
+  <script>
+{{LOOK}}
+    document.querySelectorAll('[data-composition-id="s08"] .stg[data-n]').forEach((e) => setStage(e, +e.dataset.n));
+    const C = ["#s08-c0", "#s08-c1", "#s08-c2"];
+    C.forEach((c, i) => tl.fromTo(c, { y: 40, scale: 0.95 - i * 0.04, opacity: 0, filter: "blur(10px) brightness(1)" }, { y: -i * 34, scale: 1 - i * 0.05, opacity: 1, filter: "blur(0px) brightness(" + (1 - i * 0.3) + ")", duration: 0.55, ease: "expo.out" }, 0.05 * i));
+    tl.set(C[1], { zIndex: 2 }, 0); tl.set(C[2], { zIndex: 1 }, 0); tl.set(C[0], { zIndex: 3 }, 0);
+    kin("#s08-k1", 0.3, 2.0);
+    kin("#s08-k2", 2.15, 6.55);
+    tl.fromTo("#s08-deck", { scale: 1 }, { scale: 1.03, duration: 6.0, ease: "none" }, 0.6);
+    const T = [1.6, 3.15, 4.7];
+    tl.to("#s08-cur", { opacity: 1, duration: 0.01 }, 0.9);
+    C.forEach((c, i) => {
+      const t = T[i], B = "#s08-b" + i;
+      if (i === 0) tl.fromTo("#s08-cur", { x: px(B, 260), y: py(B, 200) }, { x: px(B, -30), y: py(B, -4), duration: 0.5, ease: "power3.out" }, t - 0.6);
+      else tl.to("#s08-cur", { x: px(B, -30), y: py(B, -4), duration: 0.28, ease: "power3.inOut" }, t - 0.3);
+      press("#s08-cur", t);
+      tl.to("#s08-b" + i, { opacity: 0.4, duration: 0.15 }, t + 0.05);
+      tl.fromTo("#s08-g" + i, { opacity: 0, x: -14 }, { opacity: 1, x: 0, duration: 0.3, ease: "expo.out" }, t + 0.1);
+      stage(document.querySelector(c + " .stg"), 5, t + 0.1);
+      if (i < 2) {
+        tl.to(c, { x: -1700, rotation: -4, duration: 0.5, ease: "power2.in" }, t + 0.55);
+        tl.set(c, { opacity: 0 }, t + 1.1);
+        C.slice(i + 1).forEach((d, j) => tl.to(d, { y: -j * 34, scale: 1 - j * 0.05, filter: "blur(0px) brightness(" + (1 - j * 0.3) + ")", duration: 0.45, ease: "expo.out" }, t + 0.7));
+      }
+    });
+    tl.to("#s08-cur", { opacity: 0, duration: 0.2 }, 5.1);
+    stage(document.querySelector(C[2] + " .stg"), 6, 5.9);
+    tl.to("#s08-deck", { y: -20, opacity: 0, filter: "blur(10px)", duration: 0.3, ease: "power3.in" }, 6.68);
+    window.__timelines["s08"] = tl;
+  </script>
+</template>

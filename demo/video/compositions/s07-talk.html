@@ -1,0 +1,69 @@
+<template>
+  <link rel="stylesheet" href="assets/look.css">
+  <style>
+    #root { position: absolute; inset: 0; }
+    #s07-p { width: 1240px; }
+    #s07-cv { padding: 22px 36px 28px; display: flex; flex-direction: column; gap: 16px; }
+    .bx { align-self: flex-start; max-width: 900px; background: #22252a; border: 1px solid #30333a; border-radius: 16px; padding: 14px 22px; }
+    .bx .from { font-family: "Geist Mono", monospace; font-size: 21px; color: #8d929c; margin-bottom: 4px; }
+    .bx .t, .own { font-size: 28px; line-height: 1.35; }
+    .tool { font-size: 21px; color: #8d929c; }
+    code { font-family: "Geist Mono", monospace; font-size: 24px; background: #2a2d33; padding: 1px 8px; border-radius: 6px; }
+  </style>
+  <div id="root" data-composition-id="s07" data-width="1920" data-height="1080"><div class="lk">
+    <div class="stagearea"><div class="panel" id="s07-p">
+      <div class="ph"><span class="lbl" style="color:#e7ecf7">Conversation</span><span class="pt mono" style="font-size:32px">worker-diff-api</span><span class="lbl" style="color:#5cc98a">● Working</span></div>
+      <div id="s07-cv">
+        <div class="bx" id="s07-m1"><div class="from">reviewer-diff-api</div><div class="t">A renamed file comes back as a delete and an add. Pass <code>-M</code> to <code>git diff</code>.</div></div>
+        <div class="tool" id="s07-m2">› Ran 1 command, read 1 file, changed 1 file</div>
+        <div class="own" id="s07-m3">Fixed in <code>a41c9e2</code>: renames come back as one entry, with a test.</div>
+        <div class="tool" id="s07-m4">› Ran sb tell reviewer-diff-api "Fixed in a41c9e2. Please re-read."</div>
+        <div class="bx" id="s07-m5"><div class="from">reviewer-diff-api</div><div class="t">Read it again at the new head. Passing it.</div></div>
+      </div>
+    </div></div>
+    <div class="kin" id="s07-k1" data-layout-allow-overlap><span class="w">They</span><span class="w">talk</span><span class="w">to</span><span class="w">each</span><span class="w">other.</span><span class="w">Not</span><span class="w">through</span><span class="w">you.</span></div>
+    <svg class="cursor" id="s07-cur" viewBox="0 0 22 32" aria-hidden="true"><path d="M1 1v26l6.5-6.2 4.3 10 4-1.7-4.2-9.9H21z" fill="#fff" stroke="#000" stroke-width="1.6" stroke-linejoin="round"/></svg>
+  </div></div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    const pt = (el) => {
+      const r = el.closest("[data-composition-id]").getBoundingClientRect(), b = el.getBoundingClientRect(), k = r.width / 1920;
+      return { x: (b.left - r.left + b.width / 2) / k, y: (b.top - r.top + b.height / 2) / k };
+    };
+    const kin = (sel, t, out) => {
+      tl.fromTo(sel, { opacity: 0 }, { opacity: 1, duration: 0.1 }, t);
+      tl.fromTo(sel + " .w", { y: 60, opacity: 0, filter: "blur(10px)" }, { y: 0, opacity: 1, filter: "blur(0px)", duration: 0.35, ease: "expo.out", stagger: 0.06 }, t);
+      tl.to(sel, { opacity: 0, y: -16, filter: "blur(8px)", duration: 0.2, ease: "power2.in" }, out);
+    };
+    const grow = (sel, h, t) => {
+      tl.fromTo(sel, { height: 0 }, { height: h, duration: 0.45, ease: "power3.out" }, t);
+      tl.fromTo(sel + " > *", { opacity: 0, x: -36, scale: 0.96, transformOrigin: "0% 50%" }, { opacity: 1, x: 0, scale: 1, duration: 0.5, ease: "back.out(1.7)" }, t + 0.08);
+      tl.fromTo(sel + " > *", { backgroundColor: "rgba(106,152,255,0.16)" }, { backgroundColor: "rgba(106,152,255,0)", duration: 0.9, ease: "power2.out" }, t + 0.15);
+    };
+    const appear = (sel, t) => tl.fromTo(sel, { opacity: 0, y: 26, scale: 0.98 }, { opacity: 1, y: 0, scale: 1, duration: 0.45, ease: "expo.out" }, t);
+    const press = (cur, t) => { tl.to(cur, { scale: 0.85, duration: 0.06 }, t); tl.to(cur, { scale: 1, duration: 0.08 }, t + 0.06); };
+    const COL = ["#8d929c", "#b18cf5", "#eda23a", "#3fc3d3", "#5cc98a", "#d6c84a", "#d4d8e2"];
+    const NAMES = ["Clarifying", "Investigating", "Building", "In review", "Merge ready", "Merging", "Done"];
+    const stage = (el, n, t, d = 0.25) => {
+      const label = el.querySelector(".sl"), dots = el.querySelectorAll(".dots b");
+      dots.forEach((b, i) => tl.to(b, { backgroundColor: i <= n ? COL[n] : "#3a3d44", duration: d }, t));
+      tl.to(label, { color: COL[n], duration: d }, t);
+      tl.set(label, { textContent: NAMES[n] }, t);
+    };
+    const setStage = (el, n) => {
+      el.querySelectorAll(".dots b").forEach((b, i) => { b.style.backgroundColor = i <= n ? COL[n] : "#3a3d44"; });
+      el.querySelector(".sl").style.color = COL[n];
+      el.querySelector(".sl").textContent = NAMES[n];
+    };
+    const px = (sel, d) => () => pt(document.querySelector(sel)).x + d;
+    const py = (sel, d) => () => pt(document.querySelector(sel)).y + d;
+
+    document.querySelectorAll('[data-composition-id="s07"] .stg[data-n]').forEach((e) => setStage(e, +e.dataset.n));
+    tl.fromTo("#s07-p", { y: 40, scale: 0.95, opacity: 0, filter: "blur(10px)" }, { y: 0, scale: 1, opacity: 1, filter: "blur(0px)", duration: 0.45, ease: "expo.out" }, 0);
+    tl.fromTo("#s07-p", { scale: 1 }, { scale: 1.03, duration: 3.2, ease: "none", immediateRender: false }, 0.45);
+    ["#s07-m1", "#s07-m2", "#s07-m3", "#s07-m4", "#s07-m5"].forEach((m, i) => appear(m, 0.15 + i * 0.55));
+    kin("#s07-k1", 0.3, 3.7);
+    tl.to("#s07-p", { y: -20, opacity: 0, filter: "blur(10px)", duration: 0.25, ease: "power3.in" }, 3.72);
+    window.__timelines["s07"] = tl;
+  </script>
+</template>

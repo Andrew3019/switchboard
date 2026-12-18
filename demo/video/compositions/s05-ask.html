@@ -1,0 +1,100 @@
+<template>
+  <link rel="stylesheet" href="assets/look.css">
+  <style>
+    #root { position: absolute; inset: 0; }
+    #s05-p { width: 1340px; height: 640px; position: relative; overflow: hidden; }
+    .lay { position: absolute; left: 0; right: 0; top: 92px; bottom: 0; padding: 26px 40px; box-sizing: border-box; display: flex; flex-direction: column; gap: 18px; }
+    .who { font-family: "Geist Mono", monospace; font-size: 22px; color: #8d929c; }
+    .box { background: #22252a; border-radius: 16px; padding: 18px 24px; font-size: 28px; line-height: 1.35; }
+    .tx { font-size: 28px; line-height: 1.4; }
+    .tool { font-size: 22px; color: #8d929c; }
+    .cmp { display: flex; gap: 18px; }
+    .opt { flex: 1; border: 2px solid #343840; border-radius: 16px; padding: 18px 22px; }
+    .opt b { display: block; font-size: 28px; margin-bottom: 6px; }
+    .opt span { font-size: 22px; color: #9aa0aa; }
+    .rec { font-size: 18px; font-weight: 700; color: #5cc98a; margin-left: 10px; }
+    #s05-q { font-size: 38px; font-weight: 650; letter-spacing: -0.02em; line-height: 1.2; }
+    #s05-get { font-size: 22px; color: #8d929c; }
+    #s05-get b { color: #e7ecf7; }
+    #s05-foot { display: flex; align-items: center; gap: 20px; margin-top: 6px; }
+    #s05-sent { font-size: 26px; font-weight: 600; color: #5cc98a; opacity: 0; }
+  </style>
+  <div id="root" data-composition-id="s05" data-width="1920" data-height="1080"><div class="lk">
+    <div class="stagearea"><div class="panel" id="s05-p">
+      <div class="ph"><span class="dot" style="width:14px;height:14px;border-radius:50%;background:#5cc98a"></span><span class="pt mono" id="s05-h1" style="font-size:34px">researcher-diff-viewer</span><span class="lbl" id="s05-h2">Investigating</span></div>
+      <div class="lay" id="s05-a">
+        <div id="s05-m1"><div class="who">worker-files-tab</div><div class="box">Compare diff viewers for the Files tab. It needs a click on each line, for comments.</div></div>
+        <div class="tx" id="s05-m2">Checking what sb web ships today, then the candidates.</div>
+        <div class="tool" id="s05-m3">› Read 3 files, searched 2 sites, measured both bundles</div>
+        <div class="cmp" id="s05-m4"><div class="opt"><b>react-diff-view</b><span>about 40 KB · sb web's own CSS · line clicks built in</span></div><div class="opt"><b>Monaco diff editor</b><span>about 2 MB · VS Code's look · custom widgets for comments</span></div></div>
+      </div>
+      <div class="lay" id="s05-b" style="opacity:0">
+        <div class="who">researcher-diff-viewer asks you</div>
+        <div id="s05-q">Which diff viewer: react-diff-view, small and styled like sb web, or Monaco's diff editor, VS Code's look but about 2 MB?</div>
+        <div class="cmp"><div class="opt" id="s05-o1"><b>react-diff-view<span class="rec">Recommended</span></b><span>Small, looks like sb web, line clicks built in</span></div><div class="opt"><b>Monaco diff editor</b><span>VS Code's look, fast on huge files, 2 MB</span></div></div>
+        <div id="s05-get">The agent will get: <b id="s05-gv">nothing yet</b></div>
+        <div id="s05-foot"><span class="btn" id="s05-send" style="opacity:0.45">Send answer</span><span id="s05-sent">Answer sent.</span></div>
+      </div>
+    </div></div>
+    <div class="kin" id="s05-k1" data-layout-allow-overlap><span class="w">It</span><span class="w">researches,</span><span class="w">compares</span><span style="flex-basis:100%"></span><span class="w">and</span><span class="w">asks</span><span class="w">before</span><span class="w">it</span><span class="w">builds.</span></div>
+    <svg class="cursor" id="s05-cur" viewBox="0 0 22 32" aria-hidden="true"><path d="M1 1v26l6.5-6.2 4.3 10 4-1.7-4.2-9.9H21z" fill="#fff" stroke="#000" stroke-width="1.6" stroke-linejoin="round"/></svg>
+  </div></div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    const pt = (el) => {
+      const r = el.closest("[data-composition-id]").getBoundingClientRect(), b = el.getBoundingClientRect(), k = r.width / 1920;
+      return { x: (b.left - r.left + b.width / 2) / k, y: (b.top - r.top + b.height / 2) / k };
+    };
+    const kin = (sel, t, out) => {
+      tl.fromTo(sel, { opacity: 0 }, { opacity: 1, duration: 0.1 }, t);
+      tl.fromTo(sel + " .w", { y: 60, opacity: 0, filter: "blur(10px)" }, { y: 0, opacity: 1, filter: "blur(0px)", duration: 0.35, ease: "expo.out", stagger: 0.06 }, t);
+      tl.to(sel, { opacity: 0, y: -16, filter: "blur(8px)", duration: 0.2, ease: "power2.in" }, out);
+    };
+    const grow = (sel, h, t) => {
+      tl.fromTo(sel, { height: 0 }, { height: h, duration: 0.45, ease: "power3.out" }, t);
+      tl.fromTo(sel + " > *", { opacity: 0, x: -36, scale: 0.96, transformOrigin: "0% 50%" }, { opacity: 1, x: 0, scale: 1, duration: 0.5, ease: "back.out(1.7)" }, t + 0.08);
+      tl.fromTo(sel + " > *", { backgroundColor: "rgba(106,152,255,0.16)" }, { backgroundColor: "rgba(106,152,255,0)", duration: 0.9, ease: "power2.out" }, t + 0.15);
+    };
+    const appear = (sel, t) => tl.fromTo(sel, { opacity: 0, y: 26, scale: 0.98 }, { opacity: 1, y: 0, scale: 1, duration: 0.45, ease: "expo.out" }, t);
+    const press = (cur, t) => { tl.to(cur, { scale: 0.85, duration: 0.06 }, t); tl.to(cur, { scale: 1, duration: 0.08 }, t + 0.06); };
+    const COL = ["#8d929c", "#b18cf5", "#eda23a", "#3fc3d3", "#5cc98a", "#d6c84a", "#d4d8e2"];
+    const NAMES = ["Clarifying", "Investigating", "Building", "In review", "Merge ready", "Merging", "Done"];
+    const stage = (el, n, t, d = 0.25) => {
+      const label = el.querySelector(".sl"), dots = el.querySelectorAll(".dots b");
+      dots.forEach((b, i) => tl.to(b, { backgroundColor: i <= n ? COL[n] : "#3a3d44", duration: d }, t));
+      tl.to(label, { color: COL[n], duration: d }, t);
+      tl.set(label, { textContent: NAMES[n] }, t);
+    };
+    const setStage = (el, n) => {
+      el.querySelectorAll(".dots b").forEach((b, i) => { b.style.backgroundColor = i <= n ? COL[n] : "#3a3d44"; });
+      el.querySelector(".sl").style.color = COL[n];
+      el.querySelector(".sl").textContent = NAMES[n];
+    };
+    const px = (sel, d) => () => pt(document.querySelector(sel)).x + d;
+    const py = (sel, d) => () => pt(document.querySelector(sel)).y + d;
+
+    document.querySelectorAll('[data-composition-id="s05"] .stg[data-n]').forEach((e) => setStage(e, +e.dataset.n));
+    tl.fromTo("#s05-p", { y: 40, scale: 0.95, opacity: 0, filter: "blur(10px)" }, { y: 0, scale: 1, opacity: 1, filter: "blur(0px)", duration: 0.55, ease: "expo.out" }, 0);
+    appear("#s05-m1", 0.25); appear("#s05-m2", 0.9); appear("#s05-m3", 1.35); appear("#s05-m4", 1.8);
+    tl.fromTo("#s05-m4 .opt", { borderColor: "#343840" }, { borderColor: "#5a5f69", duration: 0.3, stagger: 0.25 }, 2.1);
+    tl.to("#s05-a", { opacity: 0, y: -30, duration: 0.3, ease: "power2.in" }, 3.1);
+    tl.set("#s05-h2", { textContent: "Needs you" }, 3.3);
+    tl.fromTo("#s05-h2", { color: "#8d929c" }, { color: "#6a98ff", duration: 0.2 }, 3.3);
+    tl.fromTo("#s05-b", { opacity: 0, y: 30 }, { opacity: 1, y: 0, duration: 0.45, ease: "expo.out" }, 3.3);
+    kin("#s05-k1", 0.3, 7.4);
+    tl.to("#s05-cur", { opacity: 1, duration: 0.01 }, 4.1);
+    tl.fromTo("#s05-cur", { x: px("#s05-o1", 300), y: py("#s05-o1", 260) }, { x: px("#s05-o1", -40), y: py("#s05-o1", -4), duration: 0.5, ease: "power3.out" }, 4.1);
+    press("#s05-cur", 4.7);
+    tl.to("#s05-o1", { borderColor: "#6a98ff", backgroundColor: "rgba(106,152,255,0.10)", duration: 0.15 }, 4.75);
+    tl.set("#s05-gv", { textContent: "react-diff-view" }, 4.75);
+    tl.to("#s05-send", { opacity: 1, backgroundColor: "#6a98ff", color: "#0b0c0e", duration: 0.15 }, 4.75);
+    tl.to("#s05-cur", { x: px("#s05-send", -30), y: py("#s05-send", -4), duration: 0.5, ease: "power3.inOut" }, 5.1);
+    press("#s05-cur", 5.75);
+    tl.to("#s05-send", { opacity: 0.45, backgroundColor: "#2a2d33", color: "#e7ecf7", duration: 0.15 }, 5.8);
+    tl.fromTo("#s05-sent", { opacity: 0, x: -16 }, { opacity: 1, x: 0, duration: 0.3, ease: "expo.out" }, 5.85);
+    tl.to("#s05-cur", { opacity: 0, duration: 0.2 }, 6.2);
+    tl.fromTo("#s05-p", { scale: 1 }, { scale: 1.03, duration: 7.1, ease: "none", immediateRender: false }, 0.55);
+    tl.to("#s05-p", { y: -20, scale: 0.97, opacity: 0, filter: "blur(10px)", duration: 0.3, ease: "power3.in" }, 7.65);
+    window.__timelines["s05"] = tl;
+  </script>
+</template>

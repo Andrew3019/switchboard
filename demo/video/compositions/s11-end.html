@@ -1,0 +1,31 @@
+<template>
+  <link rel="stylesheet" href="assets/look.css">
+  <style>
+    #root { position: absolute; inset: 0; background: #0b0c0e; overflow: hidden; font-family: "Geist", sans-serif; }
+    #s11-shade { position: absolute; inset: 0; background: radial-gradient(1200px 700px at 50% 40%, #17191d, #0c0d0f); }
+    #s11-lock { position: absolute; left: 0; right: 0; top: 330px; display: flex; align-items: center; justify-content: center; gap: 36px; }
+    #s11-mark { width: 150px; height: 150px; }
+    #s11-mark circle { fill: none; stroke: #6a98ff; stroke-width: 1.5; }
+    #s11-mark path { fill: none; stroke: #e7ecf7; stroke-width: 1.5; stroke-linecap: round; }
+    #s11-word { font-size: 104px; font-weight: 700; letter-spacing: -0.035em; color: #e7ecf7; }
+    #s11-line { position: absolute; left: 0; right: 0; top: 560px; text-align: center; font-size: 64px; font-weight: 600; letter-spacing: -0.02em; color: #e7ecf7; }
+    #s11-url { position: absolute; left: 0; right: 0; top: 680px; text-align: center; font-family: "Geist Mono", monospace; font-size: 34px; color: #9ea3ab; }
+  </style>
+  <div id="root" data-composition-id="s11" data-width="1920" data-height="1080">
+    <div id="s11-shade"></div>
+    <div id="s11-lock">
+      <svg id="s11-mark" viewBox="0 0 18 18" aria-hidden="true"><circle cx="4" cy="4" r="2.2"></circle><circle cx="14" cy="9" r="2.2"></circle><circle cx="4" cy="14" r="2.2"></circle><path d="M6 4.8 12 8M6 13.2l6-3.2"></path></svg>
+      <div id="s11-word">switchboard</div>
+    </div>
+    <div id="s11-line" data-var-text="tagline">Many agents. One page.</div>
+    <div id="s11-url" data-var-text="cta">github.com/Andrew3019/switchboard</div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo("#s11-lock", { opacity: 0, scale: 0.92, filter: "blur(8px)" }, { opacity: 1, scale: 1, filter: "blur(0px)", duration: 0.5, ease: "expo.out" }, 0.1);
+    tl.fromTo("#s11-line", { opacity: 0, filter: "blur(6px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.2, ease: "power4.out" }, 0.5);
+    tl.fromTo("#s11-url", { opacity: 0 }, { opacity: 1, duration: 0.25 }, 0.75);
+    tl.fromTo("#s11-lock", { y: 0 }, { y: -10, duration: 2.9, ease: "none" }, 0.1);
+    window.__timelines["s11"] = tl;
+  </script>
+</template>

@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en" data-composition-variables='[{"id":"tagline","type":"string","label":"End line","default":"Many agents. One page."},{"id":"cta","type":"string","label":"Call to action","default":"github.com/Andrew3019/switchboard"}]'>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+    <style>
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: #121316; }
+      #root { width: 100%; height: 100%; position: relative; }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="main" data-start="0" data-duration="53" data-width="1920" data-height="1080">
+      <div id="s01" class="clip" data-composition-id="s01" data-composition-src="compositions/s01-agent.html" data-start="0" data-duration="5" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
+      <div id="s03" class="clip" data-composition-id="s03" data-composition-src="compositions/s03-title.html" data-start="5" data-duration="3" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
+      <div id="s04" class="clip" data-composition-id="s04" data-composition-src="compositions/s04-board.html" data-start="8" data-duration="7" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
+      <div id="s05" class="clip" data-composition-id="s05" data-composition-src="compositions/s05-ask.html" data-start="15" data-duration="8" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
+      <div id="s06" class="clip" data-composition-id="s06" data-composition-src="compositions/s06-team.html" data-start="23" data-duration="6" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
+      <div id="s07" class="clip" data-composition-id="s07" data-composition-src="compositions/s07-talk.html" data-start="29" data-duration="4" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
+      <div id="s08" class="clip" data-composition-id="s08" data-composition-src="compositions/s08-merge.html" data-start="33" data-duration="7" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
+      <div id="s09" class="clip" data-composition-id="s09" data-composition-src="compositions/s09-timeline.html" data-start="40" data-duration="4" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
+      <div id="s10" class="clip" data-composition-id="s10" data-composition-src="compositions/s10-track.html" data-start="44" data-duration="6" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
+      <div id="s11" class="clip" data-composition-id="s11" data-composition-src="compositions/s11-end.html" data-start="50" data-duration="3" data-track-index="1" data-track-kind="graphics" data-width="1920" data-height="1080"></div>
+      <audio id="sfx01" class="clip" src="assets/sfx/impact-bass-1.mp3" data-start="3.538" data-duration="2.1" data-track-index="3" data-volume="0.8"></audio>
+      <audio id="sfx02" class="clip" src="assets/sfx/whoosh.mp3" data-start="4.818" data-duration="0.57" data-track-index="4" data-volume="0.4"></audio>
+      <audio id="sfx03" class="clip" src="assets/sfx/whoosh-short.mp3" data-start="7.968" data-duration="0.57" data-track-index="3" data-volume="0.3"></audio>
+      <audio id="sfx04" class="clip" src="assets/sfx/click.mp3" data-start="11.988" data-duration="0.36" data-track-index="4" data-volume="0.8"></audio>
+      <audio id="sfx05" class="clip" src="assets/sfx/click.mp3" data-start="19.688" data-duration="0.36" data-track-index="3" data-volume="0.8"></audio>
+      <audio id="sfx06" class="clip" src="assets/sfx/click.mp3" data-start="20.738" data-duration="0.36" data-track-index="4" data-volume="0.8"></audio>
+      <audio id="sfx07" class="clip" src="assets/sfx/whoosh-short.mp3" data-start="22.968" data-duration="0.57" data-track-index="3" data-volume="0.3"></audio>
+      <audio id="sfx08" class="clip" src="assets/sfx/whoosh-short.mp3" data-start="32.968" data-duration="0.57" data-track-index="4" data-volume="0.3"></audio>
+      <audio id="sfx09" class="clip" src="assets/sfx/click.mp3" data-start="34.588" data-duration="0.36" data-track-index="3" data-volume="0.75"></audio>
+      <audio id="sfx10" class="clip" src="assets/sfx/click-soft.mp3" data-start="36.138" data-duration="0.36" data-track-index="4" data-volume="0.75"></audio>
+      <audio id="sfx11" class="clip" src="assets/sfx/click-soft.mp3" data-start="37.688" data-duration="0.36" data-track-index="3" data-volume="0.75"></audio>
+      <audio id="sfx12" class="clip" src="assets/sfx/whoosh-short.mp3" data-start="43.968" data-duration="0.57" data-track-index="4" data-volume="0.3"></audio>
+      <audio id="sfx13" class="clip" src="assets/sfx/whoosh.mp3" data-start="49.818" data-duration="0.57" data-track-index="3" data-volume="0.4"></audio>
+      <audio id="sfx14" class="clip" src="assets/sfx/whoosh-short.mp3" data-start="14.968" data-duration="0.57" data-track-index="5" data-volume="0.3"></audio>
+      <audio id="sfx15" class="clip" src="assets/sfx/whoosh-short.mp3" data-start="28.968" data-duration="0.57" data-track-index="5" data-volume="0.3"></audio>
+      <audio id="sfx16" class="clip" src="assets/sfx/whoosh-short.mp3" data-start="39.968" data-duration="0.57" data-track-index="5" data-volume="0.3"></audio>
+      <audio id="sfx-type" class="clip" src="assets/sfx/typing.mp3" data-start="10.6" data-media-start="0.4" data-duration="1.14" data-track-index="6" data-volume="0.5"></audio>
+    </div>
+    <script>
+      window.__timelines = window.__timelines || {};
+      window.__timelines["main"] = gsap.timeline({ paused: true });
+    </script>
+  </body>
+</html>
