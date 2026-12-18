@@ -31,7 +31,7 @@ const HIDDEN_STEP = 20;
 type Commit = { sha: string; subject: string; merge: boolean; main: boolean; parent: string | null };
 type Branch = { name: string; head: string; commits: Commit[]; work: string | null; to: string | null; pr: string | null };
 type Listing = { main: string; branches: (Branch & { error: string | null })[]; errors: string[]; agents: string[]; mains: string[] };
-type Span = { before: string; after: string; conflicts: string[]; patch: string };
+type Span = { before: string; after: string; conflicts: string[]; patch: string; names: { status: string; old: string; new: string }[] };
 type Run = { first: string; last: string };
 type Note = { id: number; branch: string; path: string; where: string; range: string; at: string; key?: string; quote: string; text: string };
 type Draft = { path: string; from?: string; to?: string; where?: string; quote?: string; text: string; at: string };
@@ -43,13 +43,16 @@ const byDir = (a: string, b: string) => dirOf(a).localeCompare(dirOf(b)) || a.lo
 const extOf = (p: string) => p.slice(p.lastIndexOf(".") + 1).toLowerCase();
 const changesOf = (hunks: HunkData[]) => hunks.flatMap((h) => h.changes);
 const lineOf = (c: ChangeData) => (c.type === "normal" ? `${c.newLineNumber}` : c.type === "delete" ? `${c.lineNumber} (old)` : `${c.lineNumber}`);
-const plain = (f: FileData): FileData => ({ ...f, oldPath: f.oldPath.replace(/\t$/, ""), newPath: f.newPath.replace(/\t$/, "") });
+const KIND: Record<string, FileData["type"]> = { A: "add", D: "delete", R: "rename", C: "copy" };
 const built = (p: string) => /(^|\/)(dist|web_dist|build|vendor|node_modules)\//.test(p) || /(\.min\.\w+|-lock\.json|\.lock)$/.test(p);
 
 function sign(f: FileData): string {
   let h = 0;
-  for (const c of changesOf(f.hunks)) for (let i = 0; i < c.content.length; i++) h = (h * 31 + c.content.charCodeAt(i)) | 0;
-  return `${f.hunks.length}:${h}`;
+  for (const c of changesOf(f.hunks)) {
+    const line = `${getChangeKey(c)}\u0001${c.content}\u0002`;
+    for (let i = 0; i < line.length; i++) h = (h * 31 + line.charCodeAt(i)) | 0;
+  }
+  return `${f.oldRevision}:${f.newRevision}:${f.hunks.length}:${h}`;
 }
 
 /** The Files tab: one task's branches and commits, the diff of the run picked, and a review to send. */
@@ -180,7 +183,14 @@ function Changes({ left, url, blob, range, span, picked, branch, agents, main: t
     if (main.current) main.current.scrollTop = 0;
   }, [picked]);
 
-  const files = useMemo(() => (diff?.data.patch ? parseDiff(diff.data.patch, { nearbySequences: "zip" }).map(plain) : []), [diff?.data.patch]);
+  const files = useMemo(() => {
+    if (!diff?.data.patch) return [];
+    const parsed = parseDiff(diff.data.patch, { nearbySequences: "zip" });
+    const names = diff.data.names;
+    return parsed.length !== names.length ? parsed : parsed.map((f, i) => ({
+      ...f, oldPath: names[i].old, newPath: names[i].new, type: KIND[names[i].status] ?? "modify",
+    }));
+  }, [diff?.data.patch]);
   const shown = files.filter((f) => pathOf(f).toLowerCase().includes(filter.toLowerCase())).sort((a, b) => byDir(pathOf(a), pathOf(b)));
   const big = (f: FileData) => changesOf(f.hunks).length > BIG || changesOf(f.hunks).some((c) => c.content.length > 1000);
   const signs = useMemo(() => Object.fromEntries(files.map((f) => [pathOf(f), sign(f)])), [files]);
@@ -304,7 +314,7 @@ function useText(url: string | null) {
     fetch(url, { credentials: "same-origin" }).then((r) => (r.ok ? r.text() : "")).then((t) => live && setText({ url, text: t }));
     return () => { live = false; };
   }, [url]);
-  return text?.url === url ? text.text : null;
+  return url ? text?.text ?? null : null;
 }
 
 function File({ file, sig, blob, split, shut, span, conflict, built, toggle, seen, setSeen, notes, draft, setDraft, newDraft, add, drop, refFn }: {
@@ -391,7 +401,8 @@ function File({ file, sig, blob, split, shut, span, conflict, built, toggle, see
       text = r.ok ? await r.text() : "";
       setOldText(text);
     }
-    setHunks(expandFromRawCode(hunks, text, start, end));
+    const total = text.split("\n").length - (text.endsWith("\n") ? 1 : 0);
+    if (start <= total) setHunks(expandFromRawCode(hunks, text, start, Math.min(end, total + 1)));
   };
   const renderHunks = (hs: HunkData[]) => {
     const out: ReactElement[] = [];
@@ -406,7 +417,7 @@ function File({ file, sig, blob, split, shut, span, conflict, built, toggle, see
       prev = h;
     }
     const end = prev ? prev.oldStart + prev.oldLines : 0;
-    if (prev && file.type === "modify" && oldText !== null && end <= oldText.split("\n").length - 1) {
+    if (prev && file.type === "modify" && oldText !== null && end <= oldText.split("\n").length - (oldText.endsWith("\n") ? 1 : 0)) {
       out.push(<Decoration key="x end"><button className="more" onClick={() => expand(end, end + HIDDEN_STEP)}>↓ Show more lines</button></Decoration>);
     } else if (prev && file.type === "modify" && oldText === null) {
       out.push(<Decoration key="x end"><button className="more" onClick={() => expand(end, end + HIDDEN_STEP)}>↓ Show more lines</button></Decoration>);
@@ -440,7 +451,7 @@ function File({ file, sig, blob, split, shut, span, conflict, built, toggle, see
           ) : md && !source ? (
             mdText === null ? <p className="q pad">Loading</p> : <div className="md pad" dangerouslySetInnerHTML={{ __html: render(mdText).body.innerHTML }} />
           ) : !hunks.length ? (
-            <p className="q pad">{file.isBinary ? "A binary file." : file.type === "rename" ? "Renamed, with no other change." : "No change to its text."}</p>
+            <p className="q pad">{file.type === "rename" ? "Renamed, with no other change." : "A binary file, an empty one, or a change of mode only."}</p>
           ) : (
             <div className="dcode">
               <Diff

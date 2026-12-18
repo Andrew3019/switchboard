@@ -18,6 +18,7 @@ from . import collector, pulls, stages, store, tasks
 
 WORK = "work"
 TIMEOUT = 30
+_PR_HEADS: dict[str, Optional[str]] = {}
 
 
 class Refused(Exception):
@@ -48,17 +49,28 @@ def _rev(cwd, ref: str) -> Optional[str]:
     return p.stdout.decode().strip() or None
 
 
-def _names(db: sqlite3.Connection, checkout: Path, tid: str) -> tuple[list[str], dict]:
-    """The task's branch names, oldest first, and each worktree's branch."""
+def _names(db: sqlite3.Connection, checkout: Path, tid: str) -> tuple[list[str], dict, dict]:
+    """The task's branch names, oldest first, each worktree's branch, and each branch's
+    latest pull request."""
     checked = tasks._checked_out(checkout)
     main = Path(store.main_checkout(checkout)).resolve()
     out: list[Optional[str]] = []
     for m in tasks.members(db).get(tid, []):
         here = Path(m["cwd"]).resolve() if m["cwd"] else main
         out += [m["branch"], checked.get(here) if here != main else None]
-    out += [r["branch"] for r in db.execute(
-        "SELECT branch FROM task_prs WHERE task_id=? ORDER BY linked_at", (tid,))]
-    return [b for b in dict.fromkeys(out) if b], checked
+    rows = db.execute("SELECT branch, url FROM task_prs WHERE task_id=? ORDER BY linked_at",
+                      (tid,)).fetchall()
+    out += [r["branch"] for r in rows]
+    return [b for b in dict.fromkeys(out) if b], checked, {r["branch"]: r["url"] for r in rows}
+
+
+def _pr_head(checkout: Path, url: str) -> Optional[str]:
+    """The newest commit of a pull request whose branch is gone, as GitHub has it, asked once."""
+    if url not in _PR_HEADS:
+        got, _ = tasks._gh(["pr", "view", url, "--json", "headRefOid"], checkout)
+        _PR_HEADS[url] = (got or {}).get("headRefOid")
+    sha = _PR_HEADS[url]
+    return _rev(checkout, sha) if sha else None
 
 
 def _is_ancestor(cwd, a: str, b: str) -> bool:
@@ -95,13 +107,15 @@ def _work(worktree: Path) -> Optional[str]:
     with tempfile.TemporaryDirectory() as d:
         index = os.path.join(d, "index")
         _run(worktree, "read-tree", "HEAD", index=index)
-        _run(worktree, "add", "-A", "--ignore-errors", index=index, codes=(0, 1, 128))
+        _run(worktree, "add", "-A", "--ignore-errors", index=index, codes=(0, 1))
         tree = _git(worktree, "write-tree", index=index).strip()
     return None if tree == _git(worktree, "rev-parse", "HEAD^{tree}").strip() else tree
 
 
-def _branch(checkout: Path, name: str, main: str, worktree: Optional[Path]) -> Optional[dict]:
-    head = _rev(checkout, f"refs/heads/{name}") or _rev(checkout, f"refs/remotes/origin/{name}")
+def _branch(checkout: Path, name: str, main: str, worktree: Optional[Path],
+            pr: Optional[str]) -> Optional[dict]:
+    head = _rev(checkout, f"refs/heads/{name}") or _rev(checkout, f"refs/remotes/origin/{name}") \
+        or (pr and _pr_head(checkout, pr))
     tip = _tip(checkout, main)
     if not head or not tip:
         return None
@@ -141,13 +155,13 @@ def _receiver(db: sqlite3.Connection, tid: str, name: str, checked: dict) -> tup
 
 def listing(db: sqlite3.Connection, checkout: Path, tid: str) -> dict:
     """Every branch of the task with its commits, and who a review of each goes to."""
-    names, checked = _names(db, checkout, tid)
+    names, checked, prs = _names(db, checkout, tid)
     main = stages.default_branch(checkout) or "main"
     where = {b: p for p, b in checked.items()}
     out, errors = [], []
     for name in names:
         try:
-            if name == main or not (b := _branch(checkout, name, main, where.get(name))):
+            if name == main or not (b := _branch(checkout, name, main, where.get(name), prs.get(name))):
                 continue
         except Refused as e:
             errors.append(f"{name}: {e}")
@@ -185,10 +199,10 @@ def _without_main(cwd, before: str, main: str) -> tuple[str, list[str]]:
 def span(db: sqlite3.Connection, checkout: Path, tid: str, branch: str, first: str,
          last: str) -> dict:
     """The two trees a run of the branch's listed commits is compared between."""
-    names, checked = _names(db, checkout, tid)
+    names, checked, prs = _names(db, checkout, tid)
     main = stages.default_branch(checkout) or "main"
     b = branch in names and branch != main and _branch(
-        checkout, branch, main, {v: k for k, v in checked.items()}.get(branch))
+        checkout, branch, main, {v: k for k, v in checked.items()}.get(branch), prs.get(branch))
     if not b:
         raise Refused(404, f"{branch} is not a branch of this task")
     run = b["commits"] + ([{"sha": WORK, "main": False}] if b["work"] else [])
@@ -213,7 +227,14 @@ def diff(db: sqlite3.Connection, checkout: Path, tid: str, branch: str, first: s
     s = span(db, checkout, tid, branch, first, last)
     patch = _git(checkout, "diff", "-M", "--no-color", "--no-ext-diff", "--no-textconv",
                  "--src-prefix=a/", "--dst-prefix=b/", s["before"], s["after"])
-    return {**s, "patch": patch}
+    words = _git(checkout, "diff", "-M", "--name-status", "-z", s["before"], s["after"]).split("\0")
+    names = []
+    while len(words) > 1:
+        status, words = words[0], words[1:]
+        n = 2 if status[0] in "RC" else 1
+        names.append({"status": status[0], "old": words[0], "new": words[n - 1]})
+        words = words[n:]
+    return {**s, "patch": patch, "names": names}
 
 
 def blob(db: sqlite3.Connection, checkout: Path, tid: str, branch: str, first: str, last: str,
