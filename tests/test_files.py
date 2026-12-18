@@ -66,8 +66,8 @@ class FilesTest(unittest.TestCase):
         self.assertEqual([(c["sha"], c["main"]) for c in b["commits"]],
                          [(mine, False), (merge, True), (after, False)])
         self.assertEqual(self.changed(mine, after), (["app.py", "notes.md"], []))
-        self.assertEqual(self.changed(merge, merge), ([], ["app.py"]))
-        self.assertEqual(self.changed(merge, after), (["notes.md"], ["app.py"]))
+        self.assertEqual(self.changed(merge, merge), (["app.py"], ["app.py"]))
+        self.assertEqual(self.changed(merge, after), (["app.py", "notes.md"], ["app.py"]))
 
     def test_only_the_tasks_branches_listed_commits_and_diffed_paths_are_served(self):
         mine, merge, after = self.branch_with_a_conflicting_merge_of_main()
@@ -82,6 +82,21 @@ class FilesTest(unittest.TestCase):
                                     "notes.md"), b"n\n")
         with self.assertRaises(files.Refused):
             files.blob(self.db, self.repo, self.tid, "work", mine, after, "new", "login.py")
+
+    def test_main_reached_through_a_helper_is_left_out_and_odd_names_stay_plain(self):
+        self.git("checkout", "-qb", "work")
+        mine = self.commit_file("my café.txt", "m\n", "Mine")
+        self.git("checkout", "-q", "main")
+        self.commit_file("login.py", "x\n", "Main moves")
+        self.git("checkout", "-qb", "helper", "work")
+        self.git("merge", "-q", "--no-ff", "main", "-m", "Helper merges main")
+        self.commit_file("help.txt", "h\n", "Help")
+        self.git("checkout", "-q", "work")
+        self.git("merge", "-q", "--no-ff", "helper", "-m", "Merge helper")
+        last = self.git("rev-parse", "HEAD")
+        self.assertEqual(self.changed(mine, last), (["help.txt", "my café.txt"], []))
+        self.assertEqual(files.blob(self.db, self.repo, self.tid, "work", mine, last, "new",
+                                    "my café.txt"), b"m\n")
 
     def test_a_branch_merged_into_main_keeps_its_commits(self):
         mine, merge, after = self.branch_with_a_conflicting_merge_of_main()

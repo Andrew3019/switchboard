@@ -31,7 +31,8 @@ def _run(cwd, *args: str, index: Optional[str] = None, codes=(0,)) -> subprocess
     env.pop("GIT_DIR", None)
     if index:
         env["GIT_INDEX_FILE"] = index
-    p = subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, env=env,
+    p = subprocess.run(["git", "-C", str(cwd), "-c", "core.quotePath=false", *args],
+                       capture_output=True, env=env,
                        timeout=TIMEOUT)
     if p.returncode not in codes:
         raise Refused(500, f"git {args[0]} failed: {p.stderr.decode(errors='replace').strip()}")
@@ -60,18 +61,33 @@ def _names(db: sqlite3.Connection, checkout: Path, tid: str) -> tuple[list[str],
     return [b for b in dict.fromkeys(out) if b], checked
 
 
-def _base(cwd, tip: str, head: str) -> str:
-    """Where the branch left the default branch, also once it is merged into it."""
-    if _run(cwd, "merge-base", "--is-ancestor", head, tip, codes=(0, 1)).returncode:
-        return _git(cwd, "merge-base", tip, head).strip()
+def _is_ancestor(cwd, a: str, b: str) -> bool:
+    return not _run(cwd, "merge-base", "--is-ancestor", a, b, codes=(0, 1)).returncode
+
+
+def _merge_base(cwd, a: str, b: str) -> Optional[str]:
+    return _run(cwd, "merge-base", a, b, codes=(0, 1)).stdout.decode().strip() or None
+
+
+def _tip(cwd, main: str) -> Optional[str]:
+    """The default branch's newest commit: the local one, or origin's when it is ahead."""
+    local, origin = _rev(cwd, f"refs/heads/{main}"), _rev(cwd, f"refs/remotes/origin/{main}")
+    if local and origin and _is_ancestor(cwd, local, origin):
+        return origin
+    return local or origin
+
+
+def _base(cwd, tip: str, head: str) -> tuple[Optional[str], str]:
+    """Where the branch left the default branch, and the default branch as the branch knew
+    it: its tip, or its commit before the branch was merged into it."""
+    if not _is_ancestor(cwd, head, tip):
+        return _merge_base(cwd, tip, head), tip
     holds = set(_git(cwd, "rev-list", "--ancestry-path", f"{head}..{tip}").split())
     path = [c for c in _git(cwd, "rev-list", "--first-parent", tip, f"^{head}").split() if c in holds]
-    if not path:
-        return head
-    merged = _git(cwd, "rev-list", "--parents", "-n1", path[-1]).split()
+    merged = _git(cwd, "rev-list", "--parents", "-n1", path[-1]).split() if path else []
     if len(merged) < 3:
-        return head
-    return _git(cwd, "merge-base", merged[1], head).strip()
+        return head, tip
+    return _merge_base(cwd, merged[1], head), merged[1]
 
 
 def _work(worktree: Path) -> Optional[str]:
@@ -79,33 +95,38 @@ def _work(worktree: Path) -> Optional[str]:
     with tempfile.TemporaryDirectory() as d:
         index = os.path.join(d, "index")
         _run(worktree, "read-tree", "HEAD", index=index)
-        _run(worktree, "add", "-A", index=index)
+        _run(worktree, "add", "-A", "--ignore-errors", index=index, codes=(0, 1, 128))
         tree = _git(worktree, "write-tree", index=index).strip()
     return None if tree == _git(worktree, "rev-parse", "HEAD^{tree}").strip() else tree
 
 
 def _branch(checkout: Path, name: str, main: str, worktree: Optional[Path]) -> Optional[dict]:
     head = _rev(checkout, f"refs/heads/{name}") or _rev(checkout, f"refs/remotes/origin/{name}")
-    tip = _rev(checkout, f"refs/heads/{main}") or _rev(checkout, f"refs/remotes/origin/{main}")
+    tip = _tip(checkout, main)
     if not head or not tip:
         return None
-    base = _base(checkout, tip, head)
+    base, trunk = _base(checkout, tip, head)
     commits = []
     for line in _git(checkout, "log", "--first-parent", "--reverse", "-z",
-                     "--format=%H %P%x01%s", f"{base}..{head}").split("\0"):
+                     "--format=%H %P%x01%s", f"^{base}" if base else head, head).split("\0"):
         if line:
             shas, _, subject = line.partition("\x01")
             sha, *parents = shas.split()
             commits.append({"sha": sha, "subject": subject, "parents": parents})
     fork = commits[0]["parents"][:1] if commits else []
-    on_main = set(_git(checkout, "rev-list", "--first-parent", tip,
+    on_main = set(_git(checkout, "rev-list", "--first-parent", trunk,
                        *(f"^{p}" for p in fork)).split())
     for c in commits:
         parents = c.pop("parents")
         c.update(merge=len(parents) > 1, main=len(parents) > 1 and parents[1] in on_main,
                  parent=parents[0] if parents else None)
-    work = _work(worktree) if worktree and worktree.is_dir() else None
-    return {"name": name, "head": head, "base": base, "commits": commits, "work": work}
+    work, error = None, None
+    try:
+        work = _work(worktree) if worktree and worktree.is_dir() else None
+    except Refused as e:
+        error = f"Uncommitted changes cannot be read: {e}"
+    return {"name": name, "head": head, "trunk": trunk, "commits": commits, "work": work,
+            "error": error}
 
 
 def _receiver(db: sqlite3.Connection, tid: str, name: str, checked: dict) -> tuple:
@@ -123,36 +144,42 @@ def listing(db: sqlite3.Connection, checkout: Path, tid: str) -> dict:
     names, checked = _names(db, checkout, tid)
     main = stages.default_branch(checkout) or "main"
     where = {b: p for p, b in checked.items()}
-    out = []
+    out, errors = [], []
     for name in names:
-        if name == main or not (b := _branch(checkout, name, main, where.get(name))):
+        try:
+            if name == main or not (b := _branch(checkout, name, main, where.get(name))):
+                continue
+        except Refused as e:
+            errors.append(f"{name}: {e}")
             continue
         b["to"], b["pr"] = _receiver(db, tid, name, checked)
         out.append(b)
-    agents = [m["name"] for m in tasks.members(db).get(tid, []) if not m["closed"]]
-    return {"main": main, "branches": out, "agents": agents}
+    found = tasks.members(db).get(tid, [])
+    return {"main": main, "branches": out, "errors": errors,
+            "agents": [m["name"] for m in found if not m["closed"]],
+            "mains": [m["name"] for m in tasks.open_mains(found)]}
 
 
-def _without_main(cwd, before: str, merge: str) -> tuple[str, list[str]]:
-    """`before` with main's side of `merge` merged in. A path that conflicts takes the
-    merge commit's version, and is named."""
-    second = _git(cwd, "rev-parse", f"{merge}^2").strip()
-    p = _run(cwd, "merge-tree", "--write-tree", "--name-only", "--no-messages", before, second,
-             codes=(0, 1))
-    tree, *conflicts = [x for x in p.stdout.decode().splitlines() if x]
+def _without_main(cwd, before: str, main: str) -> tuple[str, list[str]]:
+    """`before` with the default branch's `main` merged in. A path that conflicts takes
+    the default branch's version, and is named."""
+    p = _run(cwd, "merge-tree", "-z", "--write-tree", "--name-only", "--no-messages", before,
+             main, codes=(0, 1))
+    tree, *rest = p.stdout.decode(errors="replace").split("\0")
+    conflicts = list(dict.fromkeys(rest[:rest.index("")] if "" in rest else rest))
     if not conflicts:
         return tree, []
     with tempfile.TemporaryDirectory() as d:
         index = os.path.join(d, "index")
         _run(cwd, "read-tree", tree, index=index)
-        for path in dict.fromkeys(conflicts):
-            entry = _git(cwd, "ls-tree", merge, "--", path).split("\t")[0].split()
+        for path in conflicts:
+            entry = _git(cwd, "ls-tree", main, "--", path).split("\t")[0].split()
             if entry:
                 _run(cwd, "update-index", "--add", "--cacheinfo",
                      f"{entry[0]},{entry[2]},{path}", index=index)
             else:
                 _run(cwd, "update-index", "--force-remove", "--", path, index=index)
-        return _git(cwd, "write-tree", index=index).strip(), list(dict.fromkeys(conflicts))
+        return _git(cwd, "write-tree", index=index).strip(), conflicts
 
 
 def span(db: sqlite3.Connection, checkout: Path, tid: str, branch: str, first: str,
@@ -170,11 +197,14 @@ def span(db: sqlite3.Connection, checkout: Path, tid: str, branch: str, first: s
         raise Refused(404, "those commits are not listed for this branch")
     i, j = ids.index(first), ids.index(last)
     before = b["head"] if first == WORK else run[i]["parent"]
-    if before is None:
-        before = _git(checkout, "hash-object", "-t", "tree", "/dev/null").strip()
     after = b["work"] if last == WORK else last
-    merges = [c["sha"] for c in run[i:j + 1] if c["main"]]
-    before, conflicts = _without_main(checkout, before, merges[-1]) if merges else (before, [])
+    if before is None:
+        empty = _git(checkout, "hash-object", "-t", "tree", "/dev/null").strip()
+        return {"before": empty, "after": after, "conflicts": []}
+    seen = _merge_base(checkout, b["head"] if last == WORK else last, b["trunk"])
+    conflicts: list[str] = []
+    if seen and not _is_ancestor(checkout, seen, before):
+        before, conflicts = _without_main(checkout, before, seen)
     return {"before": before, "after": after, "conflicts": conflicts}
 
 
@@ -182,7 +212,7 @@ def diff(db: sqlite3.Connection, checkout: Path, tid: str, branch: str, first: s
          last: str) -> dict:
     s = span(db, checkout, tid, branch, first, last)
     patch = _git(checkout, "diff", "-M", "--no-color", "--no-ext-diff", "--no-textconv",
-                 s["before"], s["after"])
+                 "--src-prefix=a/", "--dst-prefix=b/", s["before"], s["after"])
     return {**s, "patch": patch}
 
 
