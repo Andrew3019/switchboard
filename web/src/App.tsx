@@ -70,7 +70,8 @@ const Nothing = ({ phone }: { phone: boolean }) => (
 
 export function App() {
   const asked = useWhere();
-  const { state, error } = useServer(asked.view === "agents");
+  const under = asked.view === "read" ? parse(`#/${asked.get("back")}`) : asked;
+  const { state, error } = useServer(under.view === "agents");
   const look = useLook();
   const [opening, setOpening] = useState(false);
   const path = location.pathname.slice(1);
@@ -93,12 +94,11 @@ export function App() {
     <RepoList all={state} open={() => setOpening(true)} />
     {opening && <OpenRepo onClose={() => setOpening(false)} />}
   </main>;
-  return <RepoWindow key={current.id} look={look} all={state} current={current} asked={asked} error={error} />;
+  return <RepoWindow key={current.id} look={look} all={state} current={current} asked={asked} under={under} error={error} />;
 }
 
-function RepoWindow({ all, current, asked, error, look }: { look: ReturnType<typeof useLook>; all: State; current: RepoState; asked: Where; error: string | null }) {
+function RepoWindow({ all, current, asked, under, error, look }: { look: ReturnType<typeof useLook>; all: State; current: RepoState; asked: Where; under: Where; error: string | null }) {
   const state = { ...all, repos: [current] };
-  const under = asked.view === "read" ? parse(`#/${asked.get("back")}`) : asked;
   const width = useWidth();
   const phone = width < PHONE;
   const sizes = useSizes(width);
