@@ -68,7 +68,7 @@ export function Reader({ repo, path, back, agent, line, now }: { repo: string; p
       }
     >
       <div data-agent={agent || undefined}>
-        {error && <p className={error.code === 404 ? "q" : "bad"}>{error.code === 404 ? `There is no such file here: ${error.text}.` : `This file cannot be opened: ${error.text}`}</p>}
+        {error && <p className={error.code === 404 ? "q" : "bad"}>{error.code === 404 ? `Nothing to show: ${error.text}.` : `This file cannot be opened: ${error.text}`}</p>}
         {!file && !error && <p className="q">Loading</p>}
         {file && asText && file.text !== undefined && <Lines text={file.text} line={line} />}
         {file && !asText && file.kind === "md" && <article className="md page" dangerouslySetInnerHTML={{ __html: html }} />}
