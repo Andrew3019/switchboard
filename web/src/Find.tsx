@@ -200,7 +200,7 @@ export function Find({ state, back, onClose }: { state: State; back: string; onC
         ))}
         {error && <p className="bad note">Agents and files could not be read: {error}</p>}
         {recent?.error && <p className="bad note">GitHub could not be read: {recent.error}</p>}
-        {number && numbered[number]?.error && !all.length && <p className="bad note">#{number} could not be read from GitHub: {numbered[number].error}</p>}
+        {number && numbered[number]?.error && !all.some((h) => h.also === `#${number}`) && <p className="bad note">#{number} could not be read from GitHub: {numbered[number].error}</p>}
         {asked && !asked.data && <p className={`note ${asked.error ? "bad" : "q"}`} role="status">{asked.error ? `Conversations could not be searched: ${asked.error}` : "Searching conversations"}</p>}
         {asked?.data && !conversations.length && <p className="q note" role="status">Nobody said that in a conversation.</p>}
         {!all.length && !asked && <p className="q note">{found || error ? "Nothing is called that." : "Looking"}</p>}
