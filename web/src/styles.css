@@ -720,3 +720,36 @@ a.chip:hover { border-color: var(--ink); }
   .top .jump { flex: 1; }
 }
 .phone .repo-popup { left: 3vw; top: 46px; }
+
+.agents { container-type: inline-size; }
+.agent-totals, .agent-card { background: var(--pane); border: 1px solid var(--line); border-radius: 10px; }
+.agent-totals, .agent-totals > span { display: flex; align-items: center; gap: 6px; color: var(--ink2); }
+.agent-totals { flex-wrap: wrap; gap: 4px 14px; padding: 8px 14px; margin-bottom: 8px; }
+.agent-totals b { color: var(--ink); font-size: 21px; font-weight: 600; }
+.agent-totals > span:first-child:not(:only-child) { border-right: 1px solid var(--line); padding-right: 14px; }
+.agent-totals > span:last-child:not(:only-child) { border-left: 1px solid var(--line); padding-left: 14px; }
+.agent-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 8px; }
+@container (width < 920px) { .agent-cards { grid-template-columns: 1fr; } }
+.agent-card { padding-bottom: 6px; overflow: hidden; }
+.agent-card header { display: grid; grid-template-columns: 1fr auto; gap: 5px 10px; padding: 11px 14px 9px; border-bottom: 1px solid var(--line); margin-bottom: 10px; color: var(--ink3); }
+.agent-card header > a { font-weight: 600; font-size: 14px; color: var(--ink); }
+.agent-card header a:hover { color: var(--youTx); text-decoration: underline; }
+.agent-card header > div { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; color: var(--ink2); }
+.agent-card header div > a, .agent-card header div > .q, .agent-role { border: 1px solid var(--line); border-radius: 5px; padding: 0 6px; line-height: 18px; }
+.agent-card button { margin: 0 34px 4px; font-size: 12px; }
+.agent-branch .agent-branch { margin-left: 22px; position: relative; }
+.agent-branch .agent-branch::before, .agent-branch .agent-branch:not(:last-child)::after { content: ""; position: absolute; left: -2px; top: -30px; height: 42px; width: 10px; border-left: 1px solid var(--line3); border-bottom: 1px solid var(--line3); border-bottom-left-radius: 5px; pointer-events: none; }
+.agent-branch .agent-branch:not(:last-child)::after { top: 10px; bottom: 0; height: auto; border-bottom: 0; border-radius: 0; }
+.agent-row { display: grid; grid-template-columns: 12px auto 1fr auto minmax(44px, max-content); grid-template-rows: 24px 18px; align-items: center; column-gap: 7px; height: 50px; padding: 0 14px; }
+.agent-row:focus-visible { outline-offset: -2px; }
+.agent-row:hover { background: var(--hover); }
+.agent-row .m { font-size: 12.5px; font-weight: 500; }
+.agent-role { font-size: 11px; font-weight: 600; padding: 0 5px; line-height: 17px; }
+.agent-role[data-role="researcher"] { color: var(--at-in-review); }
+.agent-role[data-role="reviewer"] { color: var(--at-investigating); }
+.agent-state { color: var(--ink2); font-size: 12px; }
+.agent-state + .q { text-align: right; }
+.agent-state.working { color: var(--ok); }
+.agent-state.stuck { color: var(--bad); }
+.agent-state.you, .agent-line.asking { color: var(--youTx); font-weight: 500; }
+.agent-line { grid-column: 2 / -1; }

@@ -18,6 +18,7 @@ import { Where, go, parse, useWhere } from "./route";
 import { RepoList, Switcher } from "./Repos";
 import { Settings } from "./Settings";
 import { Edge, OVERLAY, PHONE, SizesContext, useSizes, useWidth } from "./sizes";
+import { Agents } from "./Agents";
 import { Tab, TasksCard } from "./Tasks";
 import { FreeTerminal, OpenRepo, TerminalsView } from "./Terminals";
 import { TrackView } from "./Track";
@@ -27,13 +28,13 @@ import { LooseQuestion, Workbench, questionAt } from "./Workbench";
 const POLL_MS = 2000;
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 
-function useServer() {
+function useServer(agents: boolean) {
   const [state, setState] = useState<State | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
     const load = () =>
-      getJSON<State>("/api/state").then(
+      getJSON<State>(agents ? `/api/state?agents=${location.pathname.slice(1)}` : "/api/state").then(
         (s) => {
           if (!alive) return;
           setState(s);
@@ -48,7 +49,7 @@ function useServer() {
       alive = false;
       clearInterval(t);
     };
-  }, []);
+  }, [agents]);
   return { state, error };
 }
 
@@ -69,8 +70,9 @@ const Nothing = ({ phone }: { phone: boolean }) => (
 );
 
 export function App() {
-  const { state, error } = useServer();
   const asked = useWhere();
+  const under = asked.view === "read" ? parse(`#/${asked.get("back")}`) : asked;
+  const { state, error } = useServer(under.view === "agents");
   const look = useLook();
   const [opening, setOpening] = useState(false);
   const path = location.pathname.slice(1);
@@ -93,12 +95,11 @@ export function App() {
     <RepoList all={state} open={() => setOpening(true)} />
     {opening && <OpenRepo onClose={() => setOpening(false)} />}
   </main>;
-  return <RepoWindow key={current.id} look={look} all={state} current={current} asked={asked} error={error} />;
+  return <RepoWindow key={current.id} look={look} all={state} current={current} asked={asked} under={under} error={error} />;
 }
 
-function RepoWindow({ all, current, asked, error, look }: { look: ReturnType<typeof useLook>; all: State; current: RepoState; asked: Where; error: string | null }) {
+function RepoWindow({ all, current, asked, under, error, look }: { look: ReturnType<typeof useLook>; all: State; current: RepoState; asked: Where; under: Where; error: string | null }) {
   const state = { ...all, repos: [current] };
-  const under = asked.view === "read" ? parse(`#/${asked.get("back")}`) : asked;
   const width = useWidth();
   const phone = width < PHONE;
   const sizes = useSizes(width);
@@ -163,7 +164,8 @@ function RepoWindow({ all, current, asked, error, look }: { look: ReturnType<typ
   const terminals = where.view === "terminals" || (where.view === "terminal" && !where.get("task"));
   const track = where.view === "track";
   const stats = where.view === "stats";
-  const bench = !terminals && !track && !stats;
+  const agents = where.view === "agents";
+  const bench = !agents && !terminals && !track && !stats;
   const [computerOpen, setComputerOpen] = useState(false);
   const details = computerOpen || stats || where.get("tab") === "stats";
   const agentLine = bench && !!at && (!where.get("tab") || (phone && where.get("tab") === "agent"));
@@ -186,6 +188,7 @@ function RepoWindow({ all, current, asked, error, look }: { look: ReturnType<typ
 
   const right = () => {
     if (question) return <LooseQuestion key={under.hash} state={state} repo={question.repo} id={question.id} rows={rows} back={home || "#/terminals"} />;
+    if (agents) return <Agents {...order.groups[0]} now={state.now} />;
     if (stats) return <StatsView state={state} />;
     if (track) return <TrackView state={state} order={order} phone={phone} />;
     if (where.view === "terminals") return <TerminalsView state={state} openRepo={() => setRepoWindow(true)} />;
@@ -218,6 +221,7 @@ function RepoWindow({ all, current, asked, error, look }: { look: ReturnType<typ
                 <a href={home || "#/needs"} aria-current={bench ? "page" : undefined}>Workbench</a>
                 <a href="#/track" aria-current={track ? "page" : undefined}>Track</a>
                 <a href="#/stats" aria-current={stats ? "page" : undefined}>Stats</a>
+                <a href="#/agents" aria-current={agents ? "page" : undefined}>Agents</a>
                 <a href="#/terminals" aria-current={terminals ? "page" : undefined}>Terminals</a>
               </nav>
             )}

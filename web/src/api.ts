@@ -300,6 +300,7 @@ export type Stuck = {
 };
 
 export type RepoState = {
+  trees?: Record<string, Node[]>;
   working: number;
   id: string;
   name: string;
