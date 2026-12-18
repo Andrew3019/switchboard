@@ -336,9 +336,6 @@ label.alsoq { cursor: pointer; }
 .alsoq .more { display: block; margin-top: 4px; font-size: 13px; white-space: pre-wrap; }
 .pick-agent { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .pick-agent select { border-color: var(--line3); height: 32px; color: var(--ink); background: var(--pane); padding: 0 6px; }
-.file { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 10px 8px; margin: 0 -8px; border-radius: 6px; }
-.file:hover { background: var(--hover); }
-.file a { font-weight: 500; }
 
 /* Agent */
 .card > .pw:has(> .pick) { display: block; flex: none; margin: 0 10px 8px; }
@@ -753,3 +750,74 @@ a.chip:hover { border-color: var(--ink); }
 .agent-state.stuck { color: var(--bad); }
 .agent-state.you, .agent-line.asking { color: var(--youTx); font-weight: 500; }
 .agent-line { grid-column: 2 / -1; }
+
+/* Files tab */
+.card.files { display: grid; grid-template-columns: 300px minmax(0, 1fr); overflow: hidden; }
+.files .fl { border-right: 1px solid var(--line); padding: 6px 8px 24px; }
+.files .fr { overflow: auto; position: relative; }
+.files h4 { display: flex; align-items: baseline; gap: 8px; font-size: 12px; font-weight: 550; color: var(--ink3); margin: 14px 6px 4px; }
+.files .row { display: flex; gap: 7px; align-items: center; width: 100%; height: 26px; padding: 0 6px; border-radius: 6px; white-space: nowrap; }
+.files button.row:hover, .files .commit:hover { background: var(--hover); }
+.files .row.sub { padding-left: 22px; }
+.files .row.on { background: var(--youBg); box-shadow: inset 2px 0 var(--you); }
+.files .row.seen .el { color: var(--ink3); }
+.files .row.dir { color: var(--ink2); }
+.files .chev { width: 14px; flex: none; color: var(--ink3); text-align: center; font-size: 11px; }
+.files .num { font: 11.5px var(--m); flex: none; white-space: nowrap; }
+.files .tag { font-size: 11px; color: var(--youTx); border: 1px solid var(--you); border-radius: 4px; padding: 0 5px; line-height: 15px; flex: none; }
+.files .fs { font: 600 10px/15px var(--m); width: 16px; text-align: center; border-radius: 3px; border: 1px solid var(--line3); flex: none; color: var(--youTx); }
+.files .fs.A { color: var(--ok); } .files .fs.D { color: var(--bad); }
+.files .filter { height: 30px; margin: 14px 0 0; padding: 0 10px; }
+.files .bpick { display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; padding: 0 10px; border: 1px solid var(--line3); border-radius: 7px; background: var(--pane); }
+.files .bpick:hover { background: var(--hover); }
+.files .pw:has(> .bpick) { display: flex; }
+.files .bpick .caret { color: var(--ink3); font-size: 10px; }
+.files .pop.bp, .files .pw > .pop { left: 0; right: 0; top: 36px; display: grid; }
+.files .bopt { display: flex; gap: 8px; align-items: center; height: 30px; padding: 0 8px; border-radius: 6px; }
+.files .bopt:hover { background: var(--hover); }
+.files .bopt[aria-current="true"] { background: var(--sel); }
+.files .commits { user-select: none; }
+.files .commit { display: grid; grid-template-columns: 58px minmax(0, 1fr); align-items: center; height: 26px; padding: 0 6px; cursor: pointer; white-space: nowrap; color: var(--ink3); border-left: 2px solid transparent; }
+.files .commit .sha { color: var(--ink3); }
+.files .commit.in { background: var(--youBg); border-left-color: var(--you); color: var(--ink); }
+.files .commit.in .sha { color: var(--youTx); }
+.files .commit.lo { border-top-right-radius: 6px; } .files .commit.hi { border-bottom-right-radius: 6px; }
+.files .commit.mm .el { font-style: italic; }
+.files .tools { position: sticky; top: 0; z-index: 4; display: flex; gap: 8px; align-items: center; height: 44px; padding: 0 12px; background: var(--pane); border-bottom: 1px solid var(--line); white-space: nowrap; }
+.files .tools .range { font-size: 13px; color: var(--ink); }
+.files .tools .b { height: 28px; }
+.files .file { margin: 10px 12px; border: 1px solid var(--line); border-radius: 8px; }
+.files .fh { position: sticky; top: 44px; z-index: 3; display: flex; gap: 8px; align-items: center; height: 36px; padding: 0 6px 0 8px; background: var(--side); border-bottom: 1px solid var(--line); border-radius: 8px 8px 0 0; white-space: nowrap; }
+.files .file.shut .fh { border-bottom: 0; border-radius: 8px; }
+.files .fh .nm { font-size: 12.5px; color: var(--ink); }
+.files .fh .tb { height: 26px; font-size: 12.5px; }
+.files .vw { display: flex; gap: 5px; align-items: center; font-size: 12.5px; color: var(--ink2); padding: 0 4px; }
+.files .dcode { overflow-x: auto; }
+.files .more { display: block; width: 100%; padding: 2px 12px; background: var(--side); color: var(--ink3); font: 12px var(--f); }
+.files .more:hover { color: var(--youTx); }
+.files .note { margin: 6px 10px 8px; border: 1px solid var(--you); border-radius: 8px; padding: 8px 10px; display: grid; gap: 6px; font: 13px/1.45 var(--f); white-space: normal; }
+.files .note .q { display: flex; gap: 4px; align-items: center; }
+.files .txt { white-space: pre-wrap; }
+.files .imgs { display: flex; gap: 24px; flex-wrap: wrap; padding: 12px; }
+.files .imgs figure { margin: 0; display: grid; gap: 4px; }
+.files .imgs img { max-width: 100%; border: 1px solid var(--line); border-radius: 6px; background: repeating-conic-gradient(var(--side) 0 25%, var(--pane) 0 50%) 0 0 / 16px 16px; }
+.files .md.pad { padding: 12px 18px; }
+.files .review { position: sticky; top: 52px; z-index: 5; margin: 8px 12px 0 auto; width: min(520px, calc(100% - 24px)); max-height: 70vh; overflow: auto; display: grid; gap: 8px; background: var(--pane); border: 1px solid var(--you); border-radius: 10px; padding: 12px; box-shadow: 0 10px 30px #0004; }
+.files .review ol { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
+.files .review .to { display: flex; gap: 8px; align-items: center; }
+.files .review select { border-color: var(--line3); }
+.files .plus { position: absolute; left: 2px; top: 1px; width: 16px; line-height: 16px; border-radius: 4px; text-align: center; font-weight: 700; background: var(--you); color: var(--youInk); }
+.files .diff { --diff-background-color: var(--pane); --diff-text-color: var(--ink); --diff-font-family: var(--m);
+  --diff-code-insert-background-color: color-mix(in srgb, var(--ok) 12%, var(--pane)); --diff-gutter-insert-background-color: color-mix(in srgb, var(--ok) 20%, var(--pane));
+  --diff-code-delete-background-color: color-mix(in srgb, var(--bad) 11%, var(--pane)); --diff-gutter-delete-background-color: color-mix(in srgb, var(--bad) 18%, var(--pane));
+  --diff-code-insert-edit-background-color: color-mix(in srgb, var(--ok) 32%, var(--pane)); --diff-code-delete-edit-background-color: color-mix(in srgb, var(--bad) 30%, var(--pane));
+  --diff-code-selected-background-color: var(--youBg); --diff-gutter-selected-background-color: var(--youBg);
+  font: 12px/1.65 var(--m); }
+.files .diff-gutter { position: relative; color: var(--ink3); }
+.files .diff-gutter-col { width: 48px; }
+.files .diff-widget-content, .files .diff-decoration-content { padding: 0; }
+.files .diff-hunk-header, .files .diff-decoration { background: var(--side); }
+.files .token.keyword, .files .token.boolean, .files .token.builtin { color: var(--youTx); font-weight: 550; }
+.files .token.string, .files .token.attr-value { color: var(--ok); }
+.files .token.comment { color: var(--ink3); font-style: italic; }
+.files .token.number, .files .token.function { color: var(--ink2); font-weight: 550; }

@@ -1,4 +1,4 @@
-import { ReactNode, useContext, useEffect, useRef, useState } from "react";
+import { ReactNode, Suspense, lazy, useContext, useEffect, useRef, useState } from "react";
 import { FullTask, GitHubRead, Pull, Question, RepoState, State, ago, enc, plural, post, pullHref, taskHref, taskName } from "./api";
 import { AgentBody, AgentPanel, Changes, Sel, View } from "./Agent";
 import { MergeView, Opened, PullAct, QuestionView, lateCommits, short, mergingSay } from "./Decide";
@@ -6,7 +6,7 @@ import { useEscape, usePoll, useStored } from "./hooks";
 import { ACTIVITY, Glyph, Icon, Mark, StageBar } from "./marks";
 import { openBoxes } from "./markdown";
 import { NEXT, Need, asksMerge, questionHref, shownByPull } from "./Needs";
-import { LinkItem, NotThere, Outside, agentHref, inOrder, pullName, setWhen, terminalHref, typed } from "./parts";
+import { NotThere, Outside, agentHref, inOrder, pullName, setWhen, terminalHref, typed } from "./parts";
 import { GitHubAge, LoosePull, PullRow, PullSummary } from "./Pull";
 import { Where, go } from "./route";
 import { Edge, OVERLAY, PHONE, SizesContext, useWidth } from "./sizes";
@@ -17,6 +17,7 @@ import { FreeAgent } from "./Terminals";
 import { Timeline } from "./Timeline";
 import { Popup } from "./Window";
 
+const Files = lazy(() => import("./Files"));
 const PAGE = 50;
 const QUESTION = /^q-(.+)-(\d+)$/;
 
@@ -287,15 +288,7 @@ function TaskView({ state, where, rows, panel, setPanel, up, repo, id, url, pull
     if (tab === "agent") return agent(true);
     if (tab === "pulls") return <Opened wide>{url ? <><div className="bs from"><GitHubAge read={read} now={now} /></div>{pullBody}</> : prList(true)}</Opened>;
     if (tab === "timeline") return <Opened>{timeline}</Opened>;
-    if (tab === "files") {
-      return (
-        <Opened>
-          {!nFiles && <p className="q">No files or issues yet.</p>}
-          {task.issues.map((x) => <div key={x.target} className="file"><LinkItem link={{ ...x, kind: "url" }} repo={repo.id} back={back} className="el" /><span className="q">Issue on GitHub</span></div>)}
-          {task.files.map((x) => <div key={x.target} className="file"><LinkItem link={{ ...x, kind: "file" }} repo={repo.id} back={back} className="el" /><span className="q">Note from an agent</span></div>)}
-        </Opened>
-      );
-    }
+    if (tab === "files") return <Suspense fallback={<Waiting error={null} />}><Files repo={repo.id} task={task} back={back} /></Suspense>;
     if (url) return pull ? <MergeView key={url} repo={repo.id} pull={pull} read={read} now={now} title={pullTitle} act={act} changes={askChanges} onDone={() => go(here())} /> : <Waiting error={null} />;
     const q = at ? open.find((x) => x.id === at) ?? known.current.get(at) : undefined;
     if (!at) return <Waiting error={null} />;

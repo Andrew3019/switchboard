@@ -31,8 +31,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Optional
 
-from . import (agentpage, codex, collector, config, conversation, limits, newtask, pictures,
-               pulls, stages, store, tasks, terminals, usage, validate, web_stats, websocket)
+from . import (agentpage, codex, collector, config, conversation, files, limits, newtask,
+               pictures, pulls, stages, store, tasks, terminals, usage, validate, web_stats,
+               websocket)
 from .herdr import EVERY_LINE, PANE_ENV, Herdr, HerdrError
 
 HOST = "127.0.0.1"
@@ -1197,6 +1198,10 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(*task_page(repo, self.server.cache, parts[3], min(
                     int(n), MAX_ENTRIES) if n.isdigit() and int(n) else ENTRIES_SHOWN))
             return
+        if len(parts) in (4, 5) and parts[:2] == ["api", "files"]:
+            if repo := self._repo(parts[2]):
+                self._files(repo, parts[3], parts[4] if len(parts) == 5 else "", q)
+            return
         if len(parts) in (3, 4) and parts[:2] == ["api", "pr"]:
             repo, found = self._repo(parts[2]), tasks.github_url(q.get("url", [""])[0])
             if repo and not (found and found[1] == "pull"):
@@ -1318,6 +1323,34 @@ class Handler(BaseHTTPRequestHandler):
         except HerdrError as e:
             return {"ok": False, "error": e.message}
         return {"ok": True}
+
+    def _files(self, repo: Repo, key: str, what: str, q: dict):
+        """The Files tab: a task's branches, the diff of a run of commits, or one file of it."""
+        arg = {k: v[0] for k, v in q.items()}
+        db = store.connect(path=repo.db_path, readonly=True)
+        try:
+            tid = tasks.resolve(db, key)["id"] if tasks.ready(db) else None
+            if tid is None:
+                raise KeyError(key)
+            if what == "":
+                return self._json(200, files.listing(db, repo.checkout, tid))
+            run = (arg.get("branch", ""), arg.get("first", ""), arg.get("last", ""))
+            if what == "diff":
+                return self._json(200, files.diff(db, repo.checkout, tid, *run))
+            if what == "blob":
+                path = arg.get("path", "")
+                data = files.blob(db, repo.checkout, tid, *run, arg.get("side", ""), path)
+                return self._send(200, data, mimetypes.guess_type(path)[0] or "text/plain", {
+                    "Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'"})
+            self._json(404, {"error": "no such call"})
+        except KeyError:
+            self._json(404, {"error": f"there is no task {key} in {repo.checkout.name}"})
+        except files.Refused as e:
+            self._json(e.code, {"error": str(e)})
+        except subprocess.TimeoutExpired:
+            self._json(504, {"error": "git took too long"})
+        finally:
+            db.close()
 
     def _raw(self, repo: Repo, path: str):
         """A file's own bytes, for a picture or an HTML page drawn in a frame without scripts."""
