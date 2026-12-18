@@ -228,6 +228,28 @@ class Conversation(WebTest):
                          [("note", None, "You have mail"), ("user", mid, "go")])
 
 
+class Search(WebTest):
+    def test_it_finds_what_was_said_and_opens_the_conversation_there(self):
+        """Words in a command's output are not a hit, and what follows the hit is shown too."""
+        file = self.checkout / "talk.jsonl"
+        said = [("assistant", [{"type": "text", "text": f"line {n}"}]) for n in range(60)]
+        said[30] = ("assistant", [{"type": "text", "text": 'The "Cache" is\nstale'}])
+        said[40] = ("user", [{"type": "tool_result", "tool_use_id": "t", "content": "only output"}])
+        file.write_text("".join(
+            json.dumps({"type": kind, "message": {"content": content}}) + "\n"
+            for kind, content in said))
+        mail = web.conversation.Mail(self.db, "worker-a")
+        self.assertIsNone(web.conversation.search(file, mail, "only output"))
+        hit = web.conversation.search(file, mail, '"cache" is\nstale')
+        self.assertEqual((hit["count"], hit["text"]), (1, 'The "Cache" is stale'))
+        page = web.conversation.read(file, mail, around=hit["offset"])
+        ids = [e["id"] for e in page["entries"]]
+        self.assertEqual(ids.index(hit["id"]), web.conversation.LEAD)
+        self.assertEqual(page["entries"][-1]["text"], "line 59")
+        earlier = web.conversation.read(file, mail, before=page["start"])
+        self.assertEqual(len(earlier["entries"]) + len(ids), 60)
+
+
 class MarkdownReader(WebTest):
     def ask_linking(self, path: Path) -> None:
         qid = store.create_question(self.db, asker="w", target="human", body="look?")

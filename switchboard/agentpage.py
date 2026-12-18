@@ -43,13 +43,13 @@ def transcript(a: dict, checkout: Path) -> Optional[Path]:
 
 
 def read(db: sqlite3.Connection, a: dict, checkout: Path, *, before: Optional[int],
-         since: Optional[int]) -> dict:
+         since: Optional[int], around: Optional[int] = None) -> dict:
     """A part of the conversation. `file` changes when the agent moves to another one."""
     path = transcript(a, checkout)
     if path is None:
         return {"file": None, "entries": [], "start": 0, "end": 0}
     mail = conversation.Mail(db, a["name"])
-    got = conversation.read(path, mail, before=before, since=since)
+    got = conversation.read(path, mail, before=before, since=since, around=around)
     task = (a.get("task") or "").strip()
     first = next((e for e in got["entries"] if e["kind"] == "user"), None)
     if got["start"] == 0 and first and first["from"] is None:

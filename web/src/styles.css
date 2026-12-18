@@ -362,6 +362,7 @@ p.main { flex: none; padding: 10px 14px; }
 .code > .copy { top: 5px; right: 5px; }
 .said > .copy { top: calc(100% - 4px); right: 0; z-index: 1; line-height: 16px; }
 .code:hover > .copy, .said:hover > .copy, .copy:focus-visible { opacity: 1; }
+.found-here { display: grid; border-radius: 8px; background: var(--sel); box-shadow: 0 0 0 8px var(--sel); }
 .tool { color: var(--ink3); font-size: 12px; }
 .tool summary { cursor: pointer; display: flex; gap: 7px; align-items: baseline; list-style: none; }
 .tool summary::-webkit-details-marker { display: none; }
@@ -439,6 +440,12 @@ a.chip:hover { border-color: var(--ink); }
 .found { height: 400px; }
 .found .lab { padding: 10px 0 4px; }
 .found .agr { cursor: pointer; }
+.found .agr:has(.said-in) { height: auto; align-items: flex-start; padding-block: 8px; }
+.found .agr:has(.said-in) .gl { margin-top: 4px; }
+.said-in { flex: 1; display: grid; gap: 3px; }
+.said-in .l { display: flex; gap: 8px; align-items: baseline; }
+.said-in .l > .m { flex: none; max-width: 50%; }
+.agr .q.lines { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; line-height: 1.45; }
 .found .agr > .el { flex: 0 1 auto; max-width: 62%; }
 .gap { width: 12px; flex: none; }
 
