@@ -171,15 +171,25 @@ class History:
         return self._loose.get(key, [])
 
     def _set(self, key: tuple, stage: str, at: int, *, assumed: bool = False,
-             given: bool = True) -> bool:
+             given: bool = True, followed: bool = False) -> bool:
         """Save the stage of a branch. The same one again keeps its age. -> whether it changed."""
         was = self.work.get(key)
         same = was is not None and was["stage"] == stage
         self.work[key] = {"stage": stage, "at": was["at"] if same else at, "assumed": assumed,
-                          "given": given or bool(same and was["given"])}
+                          "given": given or bool(same and was["given"]),
+                          "own_at": was["own_at"] if followed else at}
         if given:
             self._give(key, stage, at)
         return not same
+
+    def _follow(self, key: tuple, stage: str, at: int, urls: list[str]) -> None:
+        """An agent that sets the stage of its pull requests sets its own branch's too, when
+        that branch has no pull request and its stage, given and not Done, is older than them."""
+        was = self.work.get(key)
+        linked = [self.prs[u]["linked_at"] or 0 for u in urls if u in self.prs]
+        if was and (was["given"] or was["assumed"]) and was["stage"] != DONE and linked \
+                and (was["own_at"] or 0) <= min(linked) and not self.open_prs(key):
+            self._set(key, stage, at, followed=True)
 
     def _give(self, key: tuple, stage: str, at: int) -> None:
         if self.given.get(key, {}).get("stage") != stage:
@@ -302,6 +312,8 @@ class History:
             changed = False
             if p.get("own") and stage:
                 changed = self._set(on, stage, e["created_at"])
+            elif stage and urls:
+                self._follow(on, stage, e["created_at"], urls)
             elif kind == "done" and "stage" not in p and life not in began \
                     and life in self.mains:
                 self._set(on, DONE, e["created_at"], assumed=True, given=False)
@@ -410,6 +422,9 @@ class History:
                     del self.given[on]
             elif p.get("stage") and (kind == "pr_claimed" or p.get("given")):
                 self._give(on, p["stage"], e["created_at"])
+                life = self.life(e["agent"], e["id"])
+                self._follow(self.branch(self.home.get(life), self.on.get(life)), p["stage"],
+                             e["created_at"], [url])
         if kind in ("pr_linked", "pr_reopened") and url in self.prs and counts(self.prs[url]):
             on, home = self.prs[url]["branch"], self._where(e["task_id"])
             if p.get("was") and self.branch(home, p["was"]) != self.branch(home, on):
