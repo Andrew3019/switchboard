@@ -53,6 +53,12 @@ function inRuns(entries: Talk[]): Talk[][] {
   return runs;
 }
 
+const svg = (shape: string) =>
+  `<svg class="i" viewBox="0 0 16 16" aria-hidden="true">${shape}</svg>`;
+const COPY = svg('<rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5v-2a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2"/>');
+const COPIED = svg('<path d="m3.5 8.5 3 3 6-7"/>');
+const FAILED = svg('<path d="m4 4 8 8M12 4l-8 8"/>');
+
 /** An agent's message, with a button that copies it and one on each block of code in it. */
 function Said({ text }: { text: string }) {
   const html = useMemo(() => {
@@ -63,7 +69,8 @@ function Said({ text }: { text: string }) {
       pre.replaceWith(block);
       const button = doc.createElement("button");
       button.className = "copy";
-      button.textContent = "Copy";
+      button.title = "Copy code";
+      button.innerHTML = COPY;
       block.append(pre, button);
     });
     return doc.body.innerHTML;
@@ -75,14 +82,18 @@ function Said({ text }: { text: string }) {
         const button = (e.target as HTMLElement).closest<HTMLElement>(".copy");
         if (!button) return;
         const code = button.closest(".code")?.querySelector("pre")?.textContent?.replace(/\n$/, "");
-        const was = button.dataset.was ??= button.textContent!;
         const ok = await navigator.clipboard.writeText(code ?? text).then(() => true, () => false);
-        button.textContent = ok ? "Copied" : "Not copied";
-        setTimeout(() => (button.textContent = was), 1500);
+        const was = button.dataset.was ??= button.title;
+        button.innerHTML = ok ? COPIED : FAILED;
+        button.title = ok ? "Copied" : "Not copied";
+        setTimeout(() => {
+          button.innerHTML = COPY;
+          button.title = was;
+        }, 1500);
       }}
     >
       <div className="md" dangerouslySetInnerHTML={{ __html: html }} />
-      <button className="copy">Copy message</button>
+      <button className="copy" title="Copy message" dangerouslySetInnerHTML={{ __html: COPY }} />
     </div>
   );
 }
