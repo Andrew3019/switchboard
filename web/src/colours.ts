@@ -8,6 +8,12 @@ export const ORIGINAL: Record<Mode, Picks> = {
   dark: { you: "#6a98ff", bg: "#1d1f23", ok: "#5cc98a", bad: "#ff8d80" },
 };
 
+/** A colour for each stage. `Done` is close to the text colour. */
+const STAGES = {
+  light: { clarifying: "#7a7f8c", investigating: "#7b46d1", building: "#b86a00", "in-review": "#0b8796", "merge-ready": "#17753f", merging: "#8a7d00", done: "#3a3f4b" },
+  dark: { clarifying: "#9ba1af", investigating: "#b18cf5", building: "#eda23a", "in-review": "#3fc3d3", "merge-ready": "#5cc98a", merging: "#d6c84a", done: "#d4d8e2" },
+};
+
 /** The terminal's own colours, which no pick changes. */
 export const TERMINAL = {
   light: { tbg: "#202227", tink: "#e6e8eb", tdim: "#a0a5ae", tok: "#7bd5a0", tsel: "#3a4560" },
@@ -83,6 +89,7 @@ export function derive(pick: Picks, mode: Mode) {
     ink3: until(mix(ink, pane, 0.46), ink, under, 4.6),
     ok,
     bad,
+    ...Object.fromEntries(Object.entries(STAGES[mode]).map(([stage, colour]) => [`at-${stage}`, until(colour, far, [pane], 4.6)])),
     act: ink,
     actInk: pane,
   };
