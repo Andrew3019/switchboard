@@ -38,6 +38,8 @@ type Draft = { path: string; a?: number; b?: number };
 
 const short = (sha: string | null) => (sha === WORK ? "uncommitted" : (sha ?? "").slice(0, 7));
 const pathOf = (f: FileData) => (f.type === "delete" ? f.oldPath : f.newPath);
+const dirOf = (p: string) => p.slice(0, p.lastIndexOf("/") + 1);
+const byDir = (a: string, b: string) => dirOf(a).localeCompare(dirOf(b)) || a.localeCompare(b);
 const extOf = (p: string) => p.slice(p.lastIndexOf(".") + 1).toLowerCase();
 const changesOf = (hunks: HunkData[]) => hunks.flatMap((h) => h.changes);
 const lineOf = (c: ChangeData) => (c.type === "normal" ? c.newLineNumber : c.lineNumber);
@@ -110,7 +112,7 @@ export default function Files({ repo, task, back }: { repo: string; task: FullTa
             {entries.map((c, i) => (
               <div
                 key={c.sha}
-                className={`commit${i >= lo && i <= hi ? " in" : ""}${i === lo ? " lo" : ""}${i === hi ? " hi" : ""}${c.main ? " mm" : ""}`}
+                className={`commit${i >= lo && i <= hi ? " in" : ""}${i === lo ? " lo" : ""}${i === hi ? " hi" : ""}${c.main ? " mrg" : ""}`}
                 title={c.main ? `${c.subject}\nA merge of ${list.data?.main}: its changes are left out` : c.subject}
                 onMouseDown={(e) => { if (e.button) return; e.preventDefault(); press(i, e.shiftKey); }}
                 onMouseEnter={() => drag && pick(ids.indexOf(drag), i)}
@@ -134,9 +136,10 @@ export default function Files({ repo, task, back }: { repo: string; task: FullTa
       key={`${branch.name}`}
       left={left}
       url={`${base}/diff?branch=${enc(branch.name)}&first=${enc(ids[lo])}&last=${enc(ids[hi])}&at=${enc(stamp)}`}
-      blob={(side, path) => `${base}/blob?branch=${enc(branch.name)}&first=${enc(ids[lo])}&last=${enc(ids[hi])}&side=${side}&path=${enc(path)}`}
+      blob={(run, side, path) => `${base}/blob?branch=${enc(branch.name)}&first=${enc(run.split("..")[0])}&last=${enc(run.split("..")[1])}&side=${side}&path=${enc(path)}`}
       range={range}
       span={`${ids[lo]}..${ids[hi]}`}
+      picked={run}
       branch={branch}
       agents={list.data?.agents ?? []}
       main={list.data?.main ?? "main"}
@@ -147,11 +150,11 @@ export default function Files({ repo, task, back }: { repo: string; task: FullTa
   );
 }
 
-function Changes({ left, url, blob, range, span, branch, agents, main: trunk, repo, notes, setNotes }: {
-  left: ReactNode; url: string; blob: (side: "old" | "new", path: string) => string; range: string; span: string;
-  branch: Branch; agents: string[]; main: string; repo: string; notes: Note[]; setNotes: (n: Note[] | ((was: Note[]) => Note[])) => void;
+function Changes({ left, url, blob, range, span, picked, branch, agents, main: trunk, repo, notes, setNotes }: {
+  left: ReactNode; url: string; blob: (run: string, side: "old" | "new", path: string) => string; range: string; span: string;
+  picked: Run | null; branch: Branch; agents: string[]; main: string; repo: string; notes: Note[]; setNotes: (n: Note[] | ((was: Note[]) => Note[])) => void;
 }) {
-  const [diff, setDiff] = useState<{ span: string; data: Span } | null>(null);
+  const [diff, setDiff] = useState<{ span: string; range: string; data: Span } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [split, setSplit] = useStored("sb:files-split", false);
   const [filter, setFilter] = useState("");
@@ -167,15 +170,15 @@ function Changes({ left, url, blob, range, span, branch, agents, main: trunk, re
 
   useEffect(() => {
     let live = true;
-    getJSON<Span>(url).then((d) => live && (setDiff({ span, data: d }), setError(null)), (e) => live && setError(e.message));
+    getJSON<Span>(url).then((d) => live && (setDiff({ span, range, data: d }), setError(null)), (e) => live && setError(e.message));
     return () => { live = false; };
   }, [url]);
   useEffect(() => {
     if (main.current) main.current.scrollTop = 0;
-  }, [span]);
+  }, [picked]);
 
   const files = useMemo(() => (diff?.data.patch ? parseDiff(diff.data.patch, { nearbySequences: "zip" }) : []), [diff?.data.patch]);
-  const shown = files.filter((f) => pathOf(f).toLowerCase().includes(filter.toLowerCase())).sort((a, b) => pathOf(a).localeCompare(pathOf(b)));
+  const shown = files.filter((f) => pathOf(f).toLowerCase().includes(filter.toLowerCase())).sort((a, b) => byDir(pathOf(a), pathOf(b)));
   const big = (f: FileData) => changesOf(f.hunks).length > BIG || changesOf(f.hunks).some((c) => c.content.length > 1000);
   const signs = useMemo(() => Object.fromEntries(files.map((f) => [pathOf(f), sign(f)])), [files]);
   const isSeen = (p: string) => seen[p] === signs[p];
@@ -213,7 +216,7 @@ function Changes({ left, url, blob, range, span, branch, agents, main: trunk, re
     rows.push(
       <button key={p} data-row={p} className={`row${dir ? " sub" : ""}${active === p ? " on" : ""}${isSeen(p) ? " seen" : ""}`} title={p} onClick={() => jump(p)}>
         <St f={f} /><span className="el">{p.slice(cut + 1)}</span><span className="sp" />
-        {n > 0 && <span className="tag">{n}</span>}
+        {n > 0 && <span className="cn">{n}</span>}
         {isSeen(p) ? <span className="good num">✓</span> : <Stat f={f} />}
       </button>,
     );
@@ -244,12 +247,12 @@ function Changes({ left, url, blob, range, span, branch, agents, main: trunk, re
           const p = pathOf(f);
           return (
             <File
-              key={p} file={f} blob={blob} split={split} shut={isShut(f)} range={range} span={span} branch={branch.name}
+              key={p} file={f} blob={(side, path) => blob(diff!.span, side, path)} split={split} shut={isShut(f)} range={diff!.range} span={diff!.span} branch={branch.name}
               conflict={diff?.data.conflicts.includes(p) ?? false} built={built(p) || big(f)}
               toggle={() => setShut((s) => ({ ...s, [p]: !isShut(f) }))}
-              seen={isSeen(p)} setSeen={(v) => { setSeen((s) => ({ ...s, [p]: v ? signs[p] : "" })); setShut((s) => ({ ...s, [p]: v })); }}
+              seen={isSeen(p)} setSeen={(v) => { setSeen((s) => ({ ...s, [p]: v ? signs[p] : "" })); setShut(({ [p]: _, ...s }) => s); }}
               notes={mine.filter((c) => c.path === p)} draft={draft?.path === p ? draft : null} setDraft={setDraft}
-              add={(c) => { setNotes((was) => [...was, { ...c, id: Date.now() + Math.random(), branch: branch.name, range, at: span }]); setDraft(null); }}
+              add={(c) => { setNotes((was) => [...was, { ...c, id: Date.now() + Math.random(), branch: branch.name, range: diff!.range, at: diff!.span }]); setDraft(null); }}
               drop={(id) => setNotes((was) => was.filter((c) => c.id !== id))}
               refFn={(el) => { secs.current[p] = el; }}
             />
@@ -319,7 +322,9 @@ function File({ file, blob, split, shut, range, span, branch, conflict, built, t
   useEffect(() => { setHunks(file.hunks); setOldText(null); }, [file]);
 
   const changes = changesOf(hunks);
-  const at = (c: ChangeData) => changes.findIndex((x) => getChangeKey(x) === getChangeKey(c));
+  const live = useRef(changes);
+  live.current = changes;
+  const at = (c: ChangeData) => live.current.findIndex((x) => getChangeKey(x) === getChangeKey(c));
   const tokens = useMemo<HunkTokens | undefined>(() => {
     const lang = LANG[ext];
     if (shut || !hunks.length || changes.length > BIG * 2) return undefined;
@@ -349,7 +354,7 @@ function File({ file, blob, split, shut, range, span, branch, conflict, built, t
       const i = at(change);
       setSel([ev.shiftKey && draft?.a !== undefined ? draft.a : i, i]);
     },
-    onMouseEnter: ({ change }) => { if (sel && change) setSel([sel[0], at(change)]); },
+    onMouseEnter: ({ change }) => { if (change) setSel((s) => s && [s[0], at(change)]); },
   };
   const range0 = sel ? [Math.min(...sel), Math.max(...sel)] : draft?.a !== undefined ? [draft.a, draft.b!] : null;
   const selected = range0 ? changes.slice(range0[0], range0[1] + 1).map(getChangeKey) : [];
@@ -465,6 +470,7 @@ function Review({ notes, branch, agents, repo, onSent }: { notes: Note[]; branch
       : await post(`/api/agent/${enc(repo)}/${enc(to)}/tell`, { text });
     setBusy(false);
     if (!r.ok) return setSaid(r.error || "It was not sent.");
+    if ((r.result as { closed?: string[] } | null)?.closed?.length) return setSaid(`${to} is closed, so nobody will read it. Restore it, or pick another agent and send again.`);
     setSaid(null);
     setSummary("");
     onSent();

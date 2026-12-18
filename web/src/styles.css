@@ -764,7 +764,7 @@ a.chip:hover { border-color: var(--ink); }
 .files .row.dir { color: var(--ink2); }
 .files .chev { width: 14px; flex: none; color: var(--ink3); text-align: center; font-size: 11px; }
 .files .num { font: 11.5px var(--m); flex: none; white-space: nowrap; }
-.files .tag { font-size: 11px; color: var(--youTx); border: 1px solid var(--you); border-radius: 4px; padding: 0 5px; line-height: 15px; flex: none; }
+.files .cn { font-size: 11px; color: var(--youTx); border: 1px solid var(--you); border-radius: 4px; padding: 0 5px; line-height: 15px; flex: none; }
 .files .fs { font: 600 10px/15px var(--m); width: 16px; text-align: center; border-radius: 3px; border: 1px solid var(--line3); flex: none; color: var(--youTx); }
 .files .fs.A { color: var(--ok); } .files .fs.D { color: var(--bad); }
 .files .filter { height: 30px; margin: 14px 0 0; padding: 0 10px; }
@@ -782,7 +782,7 @@ a.chip:hover { border-color: var(--ink); }
 .files .commit.in { background: var(--youBg); border-left-color: var(--you); color: var(--ink); }
 .files .commit.in .sha { color: var(--youTx); }
 .files .commit.lo { border-top-right-radius: 6px; } .files .commit.hi { border-bottom-right-radius: 6px; }
-.files .commit.mm .el { font-style: italic; }
+.files .commit.mrg .el { font-style: italic; }
 .files .tools { position: sticky; top: 0; z-index: 4; display: flex; gap: 8px; align-items: center; height: 44px; padding: 0 12px; background: var(--pane); border-bottom: 1px solid var(--line); white-space: nowrap; }
 .files .tools .range { font-size: 13px; color: var(--ink); }
 .files .tools .b { height: 28px; }
@@ -811,7 +811,7 @@ a.chip:hover { border-color: var(--ink); }
   --diff-code-insert-background-color: color-mix(in srgb, var(--ok) 12%, var(--pane)); --diff-gutter-insert-background-color: color-mix(in srgb, var(--ok) 20%, var(--pane));
   --diff-code-delete-background-color: color-mix(in srgb, var(--bad) 11%, var(--pane)); --diff-gutter-delete-background-color: color-mix(in srgb, var(--bad) 18%, var(--pane));
   --diff-code-insert-edit-background-color: color-mix(in srgb, var(--ok) 32%, var(--pane)); --diff-code-delete-edit-background-color: color-mix(in srgb, var(--bad) 30%, var(--pane));
-  --diff-code-selected-background-color: var(--youBg); --diff-gutter-selected-background-color: var(--youBg);
+  --diff-code-selected-background-color: var(--youBg); --diff-gutter-selected-background-color: var(--youBg); --diff-omit-gutter-line-color: var(--line3);
   font: 12px/1.65 var(--m); }
 .files .diff-gutter { position: relative; color: var(--ink3); }
 .files .diff-gutter-col { width: 48px; }

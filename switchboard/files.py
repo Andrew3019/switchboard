@@ -14,7 +14,7 @@ import tempfile
 from pathlib import Path
 from typing import Optional
 
-from . import collector, pulls, stages, tasks
+from . import collector, pulls, stages, store, tasks
 
 WORK = "work"
 TIMEOUT = 30
@@ -50,9 +50,11 @@ def _rev(cwd, ref: str) -> Optional[str]:
 def _names(db: sqlite3.Connection, checkout: Path, tid: str) -> tuple[list[str], dict]:
     """The task's branch names, oldest first, and each worktree's branch."""
     checked = tasks._checked_out(checkout)
+    main = Path(store.main_checkout(checkout)).resolve()
     out: list[Optional[str]] = []
     for m in tasks.members(db).get(tid, []):
-        out += [m["branch"], checked.get(Path(m["cwd"]).resolve()) if m["cwd"] else None]
+        here = Path(m["cwd"]).resolve() if m["cwd"] else main
+        out += [m["branch"], checked.get(here) if here != main else None]
     out += [r["branch"] for r in db.execute(
         "SELECT branch FROM task_prs WHERE task_id=? ORDER BY linked_at", (tid,))]
     return [b for b in dict.fromkeys(out) if b], checked
@@ -62,7 +64,8 @@ def _base(cwd, tip: str, head: str) -> str:
     """Where the branch left the default branch, also once it is merged into it."""
     if _run(cwd, "merge-base", "--is-ancestor", head, tip, codes=(0, 1)).returncode:
         return _git(cwd, "merge-base", tip, head).strip()
-    path = _git(cwd, "rev-list", "--first-parent", "--ancestry-path", f"{head}..{tip}").split()
+    holds = set(_git(cwd, "rev-list", "--ancestry-path", f"{head}..{tip}").split())
+    path = [c for c in _git(cwd, "rev-list", "--first-parent", tip, f"^{head}").split() if c in holds]
     if not path:
         return head
     merged = _git(cwd, "rev-list", "--parents", "-n1", path[-1]).split()
