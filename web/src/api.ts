@@ -165,6 +165,7 @@ export type Task = {
     at: number | null;
     assumed: boolean;
     counts: { stage: Stage; n: number }[];
+    latest: { stage: Stage; at: number | null; assumed: boolean }[];
   } | null;
 };
 
