@@ -11,7 +11,7 @@ One coding agent on a real repository can run out of context partway through a j
 - **You start a task.** Type what you want in the page's New task box, or run `sb new "..."`. An agent takes the job in a git worktree of its own.
 - **It asks when a choice is yours.** The agent asks once, with the options and the one it recommends, and carries on when you answer.
 - **It brings in helpers when the job needs them.** Researchers, builders, and a fresh reviewer for every change that lands. Claude Code and Codex agents can review each other's work.
-- **Every message goes through one command.** Agents reach each other and you only through `sb`, so every exchange shows on the task's timeline.
+- **Every message goes through one command.** Agents reach each other and you only through `sb`, which saves every message.
 - **You approve, sb merges.** Agents do not merge without your yes. Press Approve on the pull request's page and sb merges that exact commit once its checks pass.
 
 ## The page
@@ -22,7 +22,7 @@ One coding agent on a real repository can run out of context partway through a j
 | Track | One row per task, with its pull requests across seven stages from Clarifying to Done |
 | Agents | The agents on every open task in the repo, and what each is doing |
 | Stats | Tokens used and lines merged, for today or the last 7 or 30 days |
-| Terminals | Every agent's terminal |
+| Terminals | Terminals that belong to no open task. An agent's own terminal opens from the agent |
 
 ## Quick start
 
@@ -37,7 +37,7 @@ sb init
 sb web
 ```
 
-`sb doctor` checks herdr's version and anything that conflicts with switchboard. A repository whose default branch is not `main` sets `base_branch`, for example to `origin/master`, in `.switchboard/settings.toml`.
+`sb doctor` checks herdr's version and anything that conflicts with switchboard.
 
 ## Under the hood
 
