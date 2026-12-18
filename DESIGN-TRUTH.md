@@ -682,20 +682,23 @@ terminal can be done on the page, and herdr keeps running underneath. `sb web` s
 is not running, and after a restart offers to bring the agents back. It does not start itself at
 login, and it is mine: an agent that runs it is refused. — confirmed 2026-12-17
 
+**Each window shows one repo.** I switch repos from the top left or open another window. Needs
+you shows that repo, and the repo button counts what waits in the others. — confirmed 2026-12-18
+
 **Clicking an agent puts me with it.** It opens on its Conversation, with its real Terminal one
 click away. The terminal is the same one herdr shows, and menus, permission popups and slash
 commands are answered there. A task has its own terminals, and a Terminals page lists those that
-belong to no open task, by repo. I can stop, close and bring back an agent from the page, and
-closing first says what goes with it. A repo `sb` does not know yet is opened from the page too. —
-confirmed 2026-12-17
+belong to no open task: this repo's, with Elsewhere in every window. I can stop, close and bring
+back an agent from the page, and closing first says what goes with it. A repo `sb` does not know
+yet is opened from the page too. — confirmed 2026-12-17, this repo's terminals 2026-12-18
 
 **Needs you, Tasks and New task stay on the left in every view.** Only the button in the top bar
 hides them. The views are the Workbench,
 Track, Terminals and Stats. Any panel can fill everything except the left side, and Esc goes back,
 except in a terminal, where every key goes to the terminal. Track shows progress only: no
-questions and no agent. "Needs you" is the one strong colour. I order the tasks and repos, size
-the panels, and pick light or dark and four colours, and the browser keeps all of that. —
-confirmed 2026-12-17
+questions and no agent. "Needs you" is the one strong colour. I order the tasks, size the
+panels, and pick light or dark and four colours, and the browser keeps all of that. — confirmed
+2026-12-17, the tasks alone 2026-12-18
 
 **The stats show only what was measured.** A number that cannot be read is left empty and never
 shown as 0. Reading them must stay light on the computer, and the text of conversations never
