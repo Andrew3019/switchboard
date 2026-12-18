@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { HttpError, ago, enc, getJSON, safeUrl } from "./api";
+import { HttpError, ago, enc, getJSON } from "./api";
 import { render } from "./markdown";
 import { readerHref } from "./parts";
 import { go } from "./route";
@@ -45,9 +45,10 @@ export function Reader({ repo, path, back, agent, line, now }: { repo: string; p
   const html = useMemo(() => {
     if (file?.kind !== "md") return "";
     const doc = render(file.text!);
-    doc.querySelectorAll("a[href$='.md']:not([data-path])").forEach((a) => {
-      const href = a.getAttribute("href") || "";
-      if (!safeUrl(href)) a.setAttribute("href", readerHref(repo, resolvePath(file.path, href), back));
+    doc.querySelectorAll<HTMLElement>("a[data-rel]").forEach((a) => {
+      const path = a.dataset.path!;
+      if (!path.startsWith("/") && !path.startsWith("~")) a.dataset.path = resolvePath(file.path, path);
+      a.setAttribute("href", readerHref(repo, a.dataset.path!, back, null, Number(a.dataset.line) || null));
     });
     return doc.body.innerHTML;
   }, [file, repo, back]);

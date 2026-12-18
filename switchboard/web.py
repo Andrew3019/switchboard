@@ -725,13 +725,17 @@ def _resolve(repo: Repo, path: str, agent: Optional[str]) -> Path:
     return next((b / p for b in bases if (b / p).exists()), bases[0] / p)
 
 
+def _in_git(p: Path) -> bool:
+    return any(part.lower() == ".git" for part in p.parts)
+
+
 def _readable(repo: Repo, p: Path) -> tuple[int, Any]:
     """The real file behind `p` when the page may read it: anything in a checkout of the repo
     outside `.git`, or a file a task or question linked. -> (200, real path) or (code, error)."""
-    if not p.is_absolute() or ".git" in p.parts:
+    if not p.is_absolute() or _in_git(p):
         return 403, "only absolute paths outside .git"
     real = p.resolve()
-    if ".git" in real.parts:
+    if _in_git(real):
         return 403, "only absolute paths outside .git"
     inside = any(real.is_relative_to(r.resolve()) for r in _md_roots(repo))
     if not inside:
@@ -748,8 +752,11 @@ def _readable(repo: Repo, p: Path) -> tuple[int, Any]:
 
 def read_file(repo: Repo, path: str, agent: Optional[str] = None) -> tuple[int, dict]:
     """A file for the pop-up, with its text when it is text and not too long to show."""
-    p = _resolve(repo, path, agent)
-    code, real = _readable(repo, p)
+    try:
+        p = _resolve(repo, path, agent)
+        code, real = _readable(repo, p)
+    except (ValueError, RuntimeError, OSError) as e:
+        return 400, {"error": str(e), "path": path}
     if code != 200:
         return code, {"error": real, "path": str(p)}
     size, suffix = real.stat().st_size, real.suffix.lower()
@@ -767,8 +774,9 @@ def read_file(repo: Repo, path: str, agent: Optional[str] = None) -> tuple[int, 
 
 def file_index(repo: Repo) -> dict:
     """Every file Find offers: what git sees in the checkout, and everything under `.switchboard/`."""
-    listing = _git(str(repo.checkout), "ls-files", "--cached", "--others", "--exclude-standard") or ""
-    paths = dict.fromkeys(listing.splitlines())
+    listing = _git(str(repo.checkout), "ls-files", "-z", "--cached", "--others",
+                   "--exclude-standard") or ""
+    paths = dict.fromkeys(filter(None, listing.split("\0")))
     for top, dirs, files in os.walk(repo.checkout / ".switchboard"):
         dirs.sort()
         for f in sorted(files):
@@ -815,7 +823,8 @@ def github_recent(repo: Repo, cache: Cache) -> dict:
 def github_number(repo: Repo, number: int) -> dict:
     """The pull request or issue with this number, from GitHub."""
     got, error = _gh(repo, ["api", f"repos/{{owner}}/{{repo}}/issues/{number}", "--jq",
-                            "{number, title, state, url: .html_url, pull: (.pull_request != null)}"])
+                            "{number, title, url: .html_url, pull: (.pull_request != null), "
+                            "state: (if .pull_request.merged_at then \"merged\" else .state end)}"])
     return {"found": got, "error": error}
 
 
@@ -1269,7 +1278,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def _raw(self, repo: Repo, path: str):
         """A file's own bytes, for a picture or an HTML page drawn in a frame without scripts."""
-        code, real = _readable(repo, Path(path))
+        try:
+            code, real = _readable(repo, Path(path))
+        except (ValueError, RuntimeError, OSError) as e:
+            code, real = 400, str(e)
         if code != 200:
             return self._json(code, {"error": real})
         if real.stat().st_size > RAW_MAX:

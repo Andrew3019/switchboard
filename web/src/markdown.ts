@@ -15,15 +15,23 @@ DOMPurify.addHook("afterSanitizeAttributes", (node) => {
   const href = node.getAttribute("href") || "";
   if (href.startsWith("#")) return;
   const ok = safeUrl(href);
+  const file = !ok && href.match(LINKED);
   if (ok) {
     node.setAttribute("target", "_blank");
     node.setAttribute("rel", "noopener noreferrer");
-  } else if (!href.endsWith(".md")) {
+  } else if (file) {
+    const path = decodeURI(file[1]);
+    node.setAttribute("href", pathHref(path, file[2] ? Number(file[2]) : null));
+    node.setAttribute("data-path", path);
+    node.setAttribute("data-rel", "1");
+    if (file[2]) node.setAttribute("data-line", file[2]);
+  } else {
     node.removeAttribute("href");
   }
 });
 
-const PATH = /(?<![\w.\/:~@-])(~?\/(?:[\w.@+-]+\/)+[\w.@+-]*[\w@+-]|(?:[\w.@+-]+\/)+[\w@+-]*\.[A-Za-z]\w{0,7})(?::(\d+))?(?![\w\/])/g;
+const PATH = /(?<![\w.\/:~@=?#&%-])(~?\/(?:[\w.@+-]+\/)+(?:[\w.@+-]*[\w@+-])?|(?:(?:\.{1,2}|[\w.@+-]*[\w@+-])\/)+[\w.@+-]*\.[A-Za-z]\w*)(?::(\d+))?(?![\w\/@+-]|\.\w)/g;
+const LINKED = /^([^:?#]+?)(?::(\d+))?$/;
 
 /** Where a file path written in text sits in it: `[start, end, path, line]` for each one. */
 export function findPaths(text: string): [number, number, string, number | null][] {

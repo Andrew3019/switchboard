@@ -69,8 +69,11 @@ export function Find({ state, back, onClose }: { state: State; back: string; onC
     ? [...sbPulls, ...gitPulls.filter((g) => !sbPulls.some((s) => s.key === g.key))]
     : gitPulls.slice(0, LATEST).map((g) => sbPulls.find((s) => s.key === g.key) ?? g);
   const roots = [...(here_?.index.roots ?? [])].sort((a, b) => b.length - a.length);
-  const root = roots.find((r) => typed.startsWith(`${r}/`));
-  const asked = (root ? typed.slice(root.length + 1) : typed.replace(/^\.\//, "")).toLowerCase();
+  const [, typedPath, typedLine] = typed.match(/^(.*?)(?::(\d+))?$/)!;
+  const line = Number(typedLine) || null;
+  const root = roots.find((r) => typedPath.startsWith(`${r}/`));
+  const asked = (root ? typedPath.slice(root.length + 1) : typedPath.replace(/^\.\//, "")).toLowerCase();
+  const absolute = /^[~/]/.test(typedPath) && typedPath.includes("/", 1);
   const files: Hit[] = [
     ...(here_?.files ?? []).map((f) => ({ target: f.target, title: f.title, say: taskName(f.task) })),
     ...(here_?.index.paths ?? []).map((p) => ({ target: `${here_!.index.checkout}/${p}`, title: null, say: p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "" })),
@@ -78,9 +81,14 @@ export function Find({ state, back, onClose }: { state: State; back: string; onC
     key: f.target, mark: null, text: f.title || f.target.split("/").pop()!, say: f.say, also: f.target.slice((here_?.index.checkout.length ?? -1) + 1),
     href: readerHref(repo, f.target, back),
   }));
-  const fileHit = (h: Hit) => `${h.text} ${h.also}`.toLowerCase().includes(asked);
-  const pasted = /^(~|\/)/.test(typed) && !files.some((f) => f.key === typed) && typed.includes("/")
-    ? [{ key: `open ${typed}`, mark: null, text: typed, mono: true, say: "open this path", href: readerHref(repo, typed, back) }]
+  const exact = (h: Hit) => h.also!.toLowerCase() === asked;
+  const fileHits = () => files
+    .filter((h) => `${h.text} ${h.also}`.toLowerCase().includes(asked) && !(absolute && h.key === typedPath))
+    .sort((a, b) => Number(exact(b)) - Number(exact(a)))
+    .slice(0, MOST_FILES)
+    .map((h) => (line && exact(h) ? { ...h, href: readerHref(repo, h.key, back, null, line) } : h));
+  const pasted: Hit[] = absolute
+    ? [{ key: `open ${typed}`, mark: null, text: typed, mono: true, say: "open this path", href: readerHref(repo, typedPath, back, null, line) }]
     : [];
   const groups: [string, Hit[]][] = [
     ["Tasks", tasks.filter(({ t }) => q || !t.finished).map(({ r, t }) => ({
@@ -102,7 +110,7 @@ export function Find({ state, back, onClose }: { state: State; back: string; onC
     ["Files", files],
   ];
   const pick = (name: string, hits: Hit[]) => {
-    if (name === "Files") return q ? [...pasted, ...hits.filter(fileHit).slice(0, MOST_FILES)] : hits.slice(0, FEW);
+    if (name === "Files") return q ? [...pasted, ...fileHits()] : hits.slice(0, FEW);
     if (!q) return hits.slice(0, name === "Pull requests" || name === "Issues" ? LATEST : FEW);
     return hits.filter(number ? (h) => h.also === `#${number}` || ok(h) : ok);
   };

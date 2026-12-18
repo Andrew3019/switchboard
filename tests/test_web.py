@@ -229,6 +229,7 @@ class MarkdownReader(WebTest):
         conf.write_text("x")
         self.ask_linking(conf)
         self.assertEqual(web.read_file(self.repo, str(conf))[0], 403)
+        self.assertEqual(web.read_file(self.repo, str(self.checkout / ".GIT" / "x.md"))[0], 403)
 
 
 if __name__ == "__main__":

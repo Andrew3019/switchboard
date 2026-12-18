@@ -45,11 +45,11 @@ export const readerHref = (repo: string, path: string, back: string, agent?: str
   `#/read?repo=${enc(repo)}&path=${enc(path)}&back=${enc(back)}${agent ? `&agent=${enc(agent)}` : ""}${line ? `&line=${line}` : ""}`;
 
 /** Plain text with every file path in it made a link to the file pop-up. */
-export function Paths({ text }: { text: string }) {
+export function Paths({ text, agent }: { text: string; agent?: string }) {
   const out: React.ReactNode[] = [];
   let from = 0;
   for (const [start, end, path, line] of findPaths(text)) {
-    out.push(text.slice(from, start), <a key={start} href={pathHref(path, line)} data-path={path} data-line={line ?? undefined}>{text.slice(start, end)}</a>);
+    out.push(text.slice(from, start), <a key={start} href={pathHref(path, line)} data-path={path} data-line={line ?? undefined} data-agent={agent}>{text.slice(start, end)}</a>);
     from = end;
   }
   out.push(text.slice(from));
