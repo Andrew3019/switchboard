@@ -628,13 +628,13 @@ nothing, and merging it on GitHub sets Done. The task shows the stage of the par
 stage for most recently, among its open pull requests and its branches that have none. Naming the
 same stage again counts, and a stage only assumed does not. A part that is Done does not make the
 task Done while another part is unfinished. In the list of tasks on `sb web`, a task with more than
-one such part stacks the bars of its three newest, newest on top, beside the task's stage. A branch
-no agent gave a stage, such as a coordinating agent's own, does not count while another part is
-unfinished. An agent that gives its pull requests a stage gives it to its own branch too, when that
-branch has no open pull request, was last given a stage before the first of those pull requests was
-linked, and is not Done, so an empty branch does not show an older stage than its pull requests. A
-pull request is assumed to be Building only when no agent gave its branch a stage, or the last work
-on that branch was already Done.
+one such part stacks the bars of three of them beside the task's stage: the task's own on top, then
+the newest of the rest. A branch no agent gave a stage, such as a coordinating agent's own, does
+not count while another part is unfinished. An agent that gives its pull requests a stage gives it
+to its own branch too, when that branch has no open pull request, was last given a stage before the
+first of those pull requests was linked, and is not Done, so an empty branch does not show an older
+stage than its pull requests. A pull request is assumed to be Building only when no agent gave its
+branch a stage, or the last work on that branch was already Done.
 
 A question asked at Merge ready that links pull requests is about those pull requests. Approving
 the merge also answers the question, once nothing else in it waits for approval. `sb web` shows
