@@ -31,7 +31,7 @@ const shifted = (list: string[], id: string, by: number) => {
 
 /** A person's own order of repos and tasks, kept in this browser, and the dragging that changes it. */
 export function useOrder(live: RepoState[]) {
-  const [stored, setStored] = useStored<Order>("sb:order", { repos: [], tasks: {}, folded: [] });
+  const [stored, setStored] = useStored<Order>(`sb:${live[0].id}:order`, { repos: [], tasks: {}, folded: [] });
   const [dragging, setDragging] = useState<string | null>(null);
   const still = useRef(live);
   if (!dragging) still.current = live;

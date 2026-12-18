@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import html
 import json
 import mimetypes
 import os
@@ -20,6 +21,7 @@ import secrets
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.parse
@@ -103,12 +105,45 @@ def checkout_for(git_dir: Path) -> Optional[Path]:
     return root
 
 
+def _icon(repo: Repo) -> tuple[bytes, str]:
+    types = {"favicon.ico": "image/x-icon", "favicon.png": "image/png",
+             "favicon.svg": "image/svg+xml", "apple-touch-icon.png": "image/png"}
+    candidates = []
+    for root, dirs, files in os.walk(repo.checkout):
+        dirs[:] = sorted(d for d in dirs if not d.startswith(".") and
+                         d not in {"node_modules", "vendor", "build", "dist", "target", "Pods"})
+        folder = Path(root)
+        for name in files:
+            path = folder / name
+            if folder.name == "AppIcon.appiconset" and name.lower().endswith(".png"):
+                candidates.append((0 if name == "AppIcon.png" else 1, path, "image/png"))
+            elif name in types:
+                candidates.append((len(path.parts), path, types[name]))
+    for _, path, mime in sorted(candidates):
+        try:
+            if path.is_file() and not path.is_symlink() and path.resolve().is_relative_to(repo.checkout):
+                return path.read_bytes(), mime
+        except OSError:
+            continue
+    name = repo.checkout.name
+    hue = int(hashlib.sha256(name.encode()).hexdigest()[:6], 16) % 360
+    letter = html.escape(name[0].upper())
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64">'
+           f'<rect width="64" height="64" rx="14" fill="hsl({hue},55%,38%)"/>'
+           f'<text x="32" y="48" text-anchor="middle" fill="white" font-size="46" '
+           f'font-family="sans-serif" font-weight="bold">{letter}</text></svg>')
+    return svg.encode(), "image/svg+xml"
+
+
 class Discovery:
     """Repos from the `sb` usage log, read incrementally, plus any named with `--repo`."""
 
     def __init__(self, extra: list[Path]):
         self.offsets: dict[Path, int] = {}
-        self.git_dirs: set[Path] = set(extra)
+        self.extra = set(extra)
+        self.git_dirs = set(extra)
+        self.temp = {Path(tempfile.gettempdir()).resolve(), Path("/tmp").resolve(),
+                     Path("/var/tmp").resolve(), Path("/private/var/folders")}
         self.repos: dict[str, Repo] = {}
         self.lock = threading.Lock()
 
@@ -135,7 +170,7 @@ class Discovery:
             found: dict[Path, Path] = {}
             for g in self.git_dirs:
                 c = checkout_for(g)
-                if c is not None:
+                if c is not None and (g in self.extra or not any(c.is_relative_to(t) for t in self.temp)):
                     found[g] = c
             known = {r.git_dir: r for r in self.repos.values()}
             out: dict[str, Repo] = {}
@@ -144,7 +179,7 @@ class Discovery:
                     out[known[g].id] = known[g]
                     continue
                 rid = validate.slug_name(found[g].name) or "repo"
-                if rid in out or rid in self.repos or \
+                if rid in {"api", "assets", "fonts", "licences"} or rid in out or rid in self.repos or \
                         sum(c.name == found[g].name for c in found.values()) > 1:
                     rid = f"{rid}-{hashlib.sha256(str(g).encode()).hexdigest()[:6]}"
                 out[rid] = Repo(rid, g, found[g])
@@ -499,6 +534,8 @@ def _read_repo(repo: Repo, cache: Cache, pull: Optional[str] = None,
 
     return {
         "id": repo.id, "name": repo.checkout.name, "checkout": str(repo.checkout),
+        "working": sum(a["visible"] and not s.get("gone") and s.get("derived_state") == "working"
+                       for a in agents.values() if (s := a["status"])),
         "status_error": cache.status_error.get(repo.id),
         "pr_error": cache.pr_error.get(repo.id),
         "comment_errors": synced.get("comments", []),
@@ -529,7 +566,7 @@ def state(cache: Cache) -> dict:
             repos.append(r)
         except (sqlite3.Error, OSError) as e:
             repos.append({"id": repo.id, "name": repo.checkout.name,
-                          "checkout": str(repo.checkout), "error": str(e), "tasks": [],
+                          "checkout": str(repo.checkout), "working": 0, "error": str(e), "tasks": [],
                           "no_task": [], "questions": [], "requests": [], "between": [],
                           "stuck": [], "menus": [], "dispatchers": []})
     _join_sent(repos, cache.discovery.repos)
@@ -555,25 +592,18 @@ def find_page(cache: Cache) -> dict:
 
 
 def _join_sent(repos: list[dict], known: dict[str, Repo]) -> None:
-    """Show a job sent on to another repo once, by its line there, or say it never arrived."""
+    """Keep a link at the origin when a forwarded request arrives."""
     shown = {x["id"] for r in repos for x in r["requests"]}
     for r in repos:
-        kept = []
         for x in r["requests"]:
-            jobs = []
-            for j in x["jobs"]:
-                if to := j.get("sent"):
-                    if to["request"] in shown:
-                        continue
-                    there = known.get(to["repo"])
-                    if time.time() - to["at"] > NOT_STARTED and not (
-                            there and newtask.known(there.checkout, to["request"])):
-                        j = {**j, "state": "failed", "can": ["retry"],
-                             "lead": f"Did not start in {to['repo']}"}
-                jobs.append(j)
-            if jobs or x["note"] or x["question"] or not x["jobs"]:
-                kept.append({**x, "jobs": jobs})
-        r["requests"] = kept
+            for job in x["jobs"]:
+                if not (to := job.get("sent")):
+                    continue
+                there = known.get(to["repo"])
+                if to["request"] in shown or (there and newtask.known(there.checkout, to["request"])):
+                    job.update(lead=f"Started in {to['repo']}. ", destination=to["repo"])
+                elif time.time() - to["at"] > NOT_STARTED:
+                    job.update(state="failed", can=["retry"], lead=f"Did not start in {to['repo']}")
 
 
 def task_page(repo: Repo, cache: Cache, key: str, entries: int) -> tuple[int, dict]:
@@ -953,6 +983,10 @@ class Handler(BaseHTTPRequestHandler):
         parts = [urllib.parse.unquote(p) for p in url.path.strip("/").split("/")]
         if url.path == "/api/state":
             return self._json(200, state(self.server.cache))
+        if len(parts) == 3 and parts[:2] == ["api", "icon"]:
+            if repo := self._repo(parts[2]):
+                self._send(200, *_icon(repo), {"Content-Security-Policy": "sandbox; default-src 'none'"})
+            return
         if url.path == "/api/file":
             repo = self._repo(q.get("repo", [""])[0])
             if repo:

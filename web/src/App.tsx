@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { State, getJSON, taskHref } from "./api";
+import { RepoState, State, getJSON, taskHref } from "./api";
 import { Computer, ComputerButton, Machine } from "./Computer";
 import { Feedback } from "./Feedback";
 import { StatsView, Work, WorkContext, WorkError } from "./Stats";
 import { Find } from "./Find";
 import { HerdrNote } from "./Herdr";
-import { dropClosedAnswers, useLook, usePoll, useStored } from "./hooks";
+import { dropClosedAnswers, useTitle, useLook, usePoll, useStored } from "./hooks";
 import { Limits } from "./Limits";
 import { Icon, Logo } from "./marks";
 import { NeedsCard, needs } from "./Needs";
@@ -14,6 +14,7 @@ import { useOrder } from "./order";
 import { LoosePull } from "./Pull";
 import { Reader } from "./Reader";
 import { Where, go, parse, useWhere } from "./route";
+import { RepoList, Switcher } from "./Repos";
 import { Settings } from "./Settings";
 import { Edge, OVERLAY, PHONE, SizesContext, useSizes, useWidth } from "./sizes";
 import { Tab, TasksCard } from "./Tasks";
@@ -69,18 +70,44 @@ const Nothing = ({ phone }: { phone: boolean }) => (
 export function App() {
   const { state, error } = useServer();
   const asked = useWhere();
-  const under = asked.view === "read" ? parse(`#/${asked.get("back")}`) : asked;
   const look = useLook();
+  const [opening, setOpening] = useState(false);
+  const path = location.pathname.slice(1);
+  const id = asked.get("repo") || questionAt(asked.get("at"))?.repo || new URLSearchParams(location.search).get("repo") || path || localStorage.getItem("sb:repo");
+  const current = state?.repos.find(r => r.id === id);
+  useEffect(() => {
+    if (!current) return;
+    if (current.id !== path) {
+      location.replace(`/${current.id}${asked.hash}`);
+      return;
+    }
+    const remember = () => localStorage.setItem("sb:repo", current.id);
+    remember();
+    window.addEventListener("focus", remember);
+    return () => window.removeEventListener("focus", remember);
+  }, [current?.id, path, asked.hash]);
+  if (!state || (current && current.id !== path)) return <p className="pad">{error || "Loading"}</p>;
+  if (!current) return <main className="card repo-list">
+    <h3>Choose a repo</h3>
+    <RepoList all={state} open={() => setOpening(true)} />
+    {opening && <OpenRepo onClose={() => setOpening(false)} />}
+  </main>;
+  return <RepoWindow key={current.id} look={look} all={state} current={current} asked={asked} error={error} />;
+}
+
+function RepoWindow({ all, current, asked, error, look }: { look: ReturnType<typeof useLook>; all: State; current: RepoState; asked: Where; error: string | null }) {
+  const state = { ...all, repos: [current] };
+  const under = asked.view === "read" ? parse(`#/${asked.get("back")}`) : asked;
   const width = useWidth();
   const phone = width < PHONE;
   const sizes = useSizes(width);
-  const order = useOrder(state?.repos ?? []);
+  const order = useOrder(state.repos);
   const [left, setLeft] = useStored("sb:left", true);
   const [panel, setPanel] = useStored("sb:panel", true);
   const [over, setOver] = useState(false);
   const [repoWindow, setRepoWindow] = useState(false);
   const [finding, setFinding] = useState(false);
-  const [last, setLast] = useStored<{ hash: string; from: From }>("sb:last", { hash: "", from: null });
+  const [last, setLast] = useStored<{ hash: string; from: From }>(`sb:${current.id}:last`, { hash: "", from: null });
 
   const question = questionAt(under.get("at"));
   const list = (under.view === "needs" || under.view === "activity") && !question;
@@ -110,6 +137,14 @@ export function App() {
   }, []);
   const rows = state ? needs(state) : [];
   const count = rows.length;
+  useTitle(`(${count}) ${current.name}`);
+  useEffect(() => {
+    const icon = document.createElement("link");
+    icon.rel = "icon";
+    icon.href = `/api/icon/${current.id}`;
+    document.head.append(icon);
+    return () => icon.remove();
+  }, [current.id]);
   const terminals = where.view === "terminals" || (where.view === "terminal" && !where.get("task"));
   const track = where.view === "track";
   const stats = where.view === "stats";
@@ -135,7 +170,6 @@ export function App() {
   if (onList) up.current = under.hash || "#/needs";
 
   const right = () => {
-    if (!state) return null;
     if (question) return <LooseQuestion key={under.hash} state={state} repo={question.repo} id={question.id} rows={rows} back={home || "#/terminals"} />;
     if (stats) return <StatsView state={state} />;
     if (track) return <TrackView state={state} order={order} phone={phone} />;
@@ -145,15 +179,15 @@ export function App() {
     return <Workbench state={state} where={where} rows={rows} panel={shown} setPanel={showPanel} back={home || "#/needs"} up={up.current} />;
   };
   const { needs: high } = sizes.sizes;
-  const needsCard = state && (
+  const needsCard = (
     <NeedsCard state={state} rows={rows} hash={where.hash}>
       {!phone && <Edge of="needs" side="bottom" label="Height of Needs you" />}
     </NeedsCard>
   );
-  const tasksCard = state && (
+  const tasksCard = (
     <TasksCard state={state} order={order} at={bench ? at : null} tab={keepTab(where)} openRepo={() => setRepoWindow(true)} terminals={phone} />
   );
-  const newTask = state && <NewTask state={state} from={at ?? last.from} focus={focus} />;
+  const newTask = <NewTask state={state} from={at ?? last.from} focus={focus} />;
   return (
     <SizesContext.Provider value={sizes}>
       <WorkError.Provider value={!!work.error}>
@@ -162,6 +196,8 @@ export function App() {
         <header className="top">
           <div className="half">
             <span className="logo"><Logo />{!phone && "switchboard"}</span>
+            {!phone && <span className="q">×</span>}
+            <Switcher all={all} current={current} open={() => setRepoWindow(true)} />
             {!phone && (
               <nav className="seg" aria-label="View">
                 <a href={home || "#/needs"} aria-current={bench ? "page" : undefined}>Workbench</a>
@@ -180,7 +216,7 @@ export function App() {
                 <button className="tb" onClick={() => { setLeft(true); setTimeout(() => document.getElementById("new-task")?.focus()); }}>New task</button>
               </>
             )}
-            {state && <HerdrNote state={state} away={Boolean(error)} phone={phone} />}
+            <HerdrNote state={all} away={Boolean(error)} phone={phone} />
             {!phone && (
               <>
                 <button className="tb" aria-pressed={left} aria-label="Show or hide the left side" title="Left side" onClick={() => setLeft(!left)}><Icon name="left" /></button>
@@ -197,8 +233,7 @@ export function App() {
             </Popup>
           </div>
         </header>
-        {!state && <p className="pad">{error ? `sb web is not answering: ${error}` : "Loading"}</p>}
-        {state && !phone && (
+        {!phone && (
           <div className="cols" style={{ gridTemplateColumns: `${left ? `${sizes.sizes.left}px ` : ""}minmax(0, 1fr)` }}>
             {left && (
               <div className="side" style={{ gridTemplateRows: `minmax(112px, ${high ? `${high}px` : "min(372px, 41%)"}) minmax(200px, 1fr) auto` }}>
@@ -209,7 +244,7 @@ export function App() {
             {right()}
           </div>
         )}
-        {state && phone && (
+        {phone && (
           <>
             <div className="cols">{onList === "needs" ? needsCard : onList === "activity" ? tasksCard : onList === "new" ? newTask : right()}</div>
             <nav className="ptabs" aria-label="Parts of the page">
@@ -220,10 +255,10 @@ export function App() {
             </nav>
           </>
         )}
-        {state && asked.view === "read" && <Reader repo={asked.get("repo")} path={asked.get("path")} back={asked.get("back")} now={state.now} />}
+        {asked.view === "read" && <Reader repo={asked.get("repo")} path={asked.get("path")} back={asked.get("back")} now={state.now} />}
         {loose && <LoosePull repo={loose.r} url={loose.p.url} title={loose.p.title} onClose={() => go(phone ? up.current : home || "#/needs")} />}
         {repoWindow && <OpenRepo onClose={() => setRepoWindow(false)} />}
-        {state && finding && <Find state={state} back={(asked.view === "read" ? under.hash : where.hash).replace(/^#\//, "")} onClose={() => setFinding(false)} />}
+        {finding && <Find state={state} back={(asked.view === "read" ? under.hash : where.hash).replace(/^#\//, "")} onClose={() => setFinding(false)} />}
       </div>
       </Machine.Provider></WorkContext.Provider>
       </WorkError.Provider>

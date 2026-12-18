@@ -237,3 +237,34 @@ class MarkdownReader(WebTest):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RepoWindows(WebTest):
+    def test_temp_checkout_requires_explicit_selection_and_reserved_name_gets_suffix(self):
+        checkout = self.checkout.parent / "api"
+        self.checkout.rename(checkout)
+        git = checkout / ".git"
+        log = checkout / "usage.jsonl"
+        log.write_text(json.dumps({"repo": str(git)}) + "\n")
+        with mock.patch.dict(os.environ, SWITCHBOARD_USAGE_DIR=str(checkout)):
+            self.assertEqual(web.Discovery([]).refresh(), {})
+            repo, = web.Discovery([git]).refresh().values()
+        self.assertRegex(repo.id, "^api-[0-9a-f]{6}$")
+
+    def test_icon_ignores_skill_files_and_links_outside_the_checkout(self):
+        skill = self.checkout / ".claude"
+        skill.mkdir()
+        (skill / "favicon.png").write_bytes(b"skill")
+        (self.checkout / "favicon.ico").symlink_to(self.repo.db_path)
+        self.assertIn(b">R</text>", web._icon(self.repo)[0])
+        icon = self.checkout / "ios/demo/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
+        icon.parent.mkdir(parents=True)
+        icon.write_bytes(b"app")
+        self.assertEqual(web._icon(self.repo), (b"app", "image/png"))
+
+    def test_arrived_job_keeps_its_destination_at_the_origin(self):
+        job = {"sent": {"request": "a.repo", "repo": "repo", "at": 0}}
+        origin = {"requests": [{"id": "a", "jobs": [job]}]}
+        destination = {"requests": [{"id": "a.repo", "jobs": []}]}
+        web._join_sent([origin, destination], {"repo": self.repo})
+        self.assertEqual(origin["requests"][0]["jobs"][0]["destination"], "repo")
