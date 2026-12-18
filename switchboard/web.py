@@ -57,6 +57,13 @@ SEARCH_FROM = 3
 SEARCH_SHOWN = 50
 FEEDBACK_LABEL = "sb-web"
 FEEDBACK_TITLE = 120
+FILE_MAX = 1_000_000
+RAW_MAX = 32_000_000
+INDEX_MAX = 5000
+IMAGES = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"}
+GITHUB_WAIT = 15
+GITHUB_FRESH = 60
+GITHUB_RECENT = 30
 HUMAN = "human"
 CHECKOUT = Path(__file__).resolve().parent.parent
 SB = CHECKOUT / "bin" / "sb"
@@ -240,6 +247,7 @@ class Cache:
         self.sync_at: dict[str, float] = {}
         self.syncing: dict[str, Future] = {}
         self.github: dict[tuple[str, str], dict] = {}
+        self.recent: dict[str, dict] = {}
         self.pool = ThreadPoolExecutor(max_workers=8)
         self.sync_pool = ThreadPoolExecutor(max_workers=8)
         self.herdr = Herdr()
@@ -591,7 +599,8 @@ def find_page(cache: Cache) -> dict:
                         "task": {"id": t["id"], "title": t["title"]}}
                        for t in found for n in t["nodes"]],
             "files": [{**f, "task": {"id": t["id"], "title": t["title"]}}
-                      for t in found for f in t["files"]]})
+                      for t in found for f in t["files"]],
+            "index": file_index(repo)})
     return {"repos": repos}
 
 
@@ -729,23 +738,125 @@ def _linked(repo: Repo, path: str) -> Optional[str]:
     return None
 
 
-def read_markdown(repo: Repo, path: str) -> tuple[int, dict]:
-    p = Path(path)
-    if not p.is_absolute() or p.suffix.lower() != ".md" or ".git" in p.parts:
-        return 403, {"error": "only absolute .md paths outside .git"}
-    linked = _linked(repo, path)
-    if linked is None:
-        return 403, {"error": "that file is not linked to a task or from a question"}
-    for parent in [p, *p.parents]:
-        if parent.is_symlink():
-            return 403, {"error": "a symlink in the path"}
+def _agent_cwd(repo: Repo, name: str) -> Optional[Path]:
+    db = store.connect(path=repo.db_path, readonly=True)
+    try:
+        row = db.execute("SELECT cwd FROM agents WHERE name=?", (name,)).fetchone()
+    finally:
+        db.close()
+    return Path(row["cwd"]) if row and row["cwd"] else None
+
+
+def _resolve(repo: Repo, path: str, agent: Optional[str]) -> Path:
+    """The file a path names: a relative one is looked for in the agent's folder, then every checkout."""
+    p = Path(path).expanduser()
+    if p.is_absolute():
+        return p
+    bases = [*filter(None, [agent and _agent_cwd(repo, agent)]), *_md_roots(repo)]
+    return next((b / p for b in bases if (b / p).exists()), bases[0] / p)
+
+
+def _in_git(p: Path) -> bool:
+    return any(part.lower() == ".git" for part in p.parts)
+
+
+def _readable(repo: Repo, p: Path) -> tuple[int, Any]:
+    """The real file behind `p` when the page may read it: anything in a checkout of the repo
+    outside `.git`, or a file a task or question linked. -> (200, real path) or (code, error)."""
+    if not p.is_absolute() or _in_git(p):
+        return 403, "only absolute paths outside .git"
     real = p.resolve()
-    if linked == "question" and not any(real.is_relative_to(r) for r in _md_roots(repo)):
-        return 403, {"error": "outside this repo's checkouts"}
+    if _in_git(real):
+        return 403, "only absolute paths outside .git"
+    inside = any(real.is_relative_to(r.resolve()) for r in _md_roots(repo))
+    if not inside:
+        if _linked(repo, str(p)) != "task":
+            return 403, "outside this repo's checkouts"
+        if any(parent.is_symlink() for parent in [p, *p.parents]):
+            return 403, "a symlink in the path"
+    if real.is_dir():
+        return 404, "that is a folder"
     if not real.is_file():
-        return 404, {"error": "no such file"}
-    return 200, {"path": path, "text": real.read_text(errors="replace"),
-                 "mtime": int(real.stat().st_mtime)}
+        return 404, "no such file"
+    return 200, real
+
+
+def read_file(repo: Repo, path: str, agent: Optional[str] = None) -> tuple[int, dict]:
+    """A file for the pop-up, with its text when it is text and not too long to show."""
+    try:
+        p = _resolve(repo, path, agent)
+        code, real = _readable(repo, p)
+    except (ValueError, RuntimeError, OSError) as e:
+        return 400, {"error": str(e), "path": path}
+    if code != 200:
+        return code, {"error": real, "path": str(p)}
+    size, suffix = real.stat().st_size, real.suffix.lower()
+    out = {"path": str(p), "mtime": int(real.stat().st_mtime), "size": size}
+    if suffix in IMAGES:
+        return 200, {**out, "kind": "image"}
+    if size > FILE_MAX:
+        return 200, {**out, "kind": "big"}
+    data = real.read_bytes()
+    if b"\0" in data[:8000]:
+        return 200, {**out, "kind": "binary"}
+    kind = "md" if suffix == ".md" else "html" if suffix in (".html", ".htm") else "text"
+    return 200, {**out, "kind": kind, "text": data.decode(errors="replace")}
+
+
+def file_index(repo: Repo) -> dict:
+    """Every file Find offers: what git sees in the checkout, and everything under `.switchboard/`."""
+    listing = _git(str(repo.checkout), "ls-files", "-z", "--cached", "--others",
+                   "--exclude-standard") or ""
+    paths = dict.fromkeys(filter(None, listing.split("\0")))
+    for top, dirs, files in os.walk(repo.checkout / ".switchboard"):
+        dirs.sort()
+        for f in sorted(files):
+            if not f.startswith("state.db"):
+                paths[str((Path(top) / f).relative_to(repo.checkout))] = None
+        if len(paths) > INDEX_MAX:
+            break
+    return {"checkout": str(repo.checkout), "roots": [str(r) for r in _md_roots(repo)],
+            "paths": list(paths)[:INDEX_MAX]}
+
+
+def _gh(repo: Repo, args: list[str]) -> tuple[Any, Optional[str]]:
+    try:
+        p = subprocess.run(["gh", *args], cwd=str(repo.checkout), capture_output=True, text=True,
+                           timeout=GITHUB_WAIT)
+    except subprocess.TimeoutExpired:
+        return None, "GitHub did not answer in time"
+    except OSError as e:
+        return None, f"gh could not be started: {e}"
+    if p.returncode != 0:
+        return None, p.stderr.strip() or f"gh exited {p.returncode}"
+    return json.loads(p.stdout), None
+
+
+def github_recent(repo: Repo, cache: Cache) -> dict:
+    """The newest pull requests and issues on GitHub, read at most once a minute."""
+    with cache.lock:
+        hit = cache.recent.get(repo.id)
+    if hit and time.time() - hit["at"] < GITHUB_FRESH:
+        return hit
+    fields = "number,title,state,url,updatedAt"
+    (pulls_, e1), (issues, e2) = cache.pool.map(lambda kind: _gh(repo, [
+        kind, "list", "--state", "all", "--limit", str(GITHUB_RECENT), "--json", fields]),
+        ["pr", "issue"])
+    out = {"at": time.time(), "error": e1 or e2,
+           "pulls": [{**x, "state": x["state"].lower()} for x in pulls_ or []],
+           "issues": [{**x, "state": x["state"].lower()} for x in issues or []]}
+    if not out["error"]:
+        with cache.lock:
+            cache.recent[repo.id] = out
+    return out
+
+
+def github_number(repo: Repo, number: int) -> dict:
+    """The pull request or issue with this number, from GitHub."""
+    got, error = _gh(repo, ["api", f"repos/{{owner}}/{{repo}}/issues/{number}", "--jq",
+                            "{number, title, url: .html_url, pull: (.pull_request != null), "
+                            "state: (if .pull_request.merged_at then \"merged\" else .state end)}"])
+    return {"found": got, "error": error}
 
 
 def _life(repo: Repo, name: str, at: Optional[int]) -> Optional[dict]:
@@ -951,8 +1062,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("X-Frame-Options", "DENY")
-        for k, v in (extra or {}).items():
+        extra = {"X-Frame-Options": "DENY", **(extra or {})}
+        for k, v in extra.items():
             self.send_header(k, v)
         self.end_headers()
         if self.command != "HEAD":
@@ -1023,7 +1134,20 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/api/file":
             repo = self._repo(q.get("repo", [""])[0])
             if repo:
-                self._json(*read_markdown(repo, q.get("path", [""])[0]))
+                agent = q.get("agent", [""])[0]
+                self._json(*read_file(repo, q.get("path", [""])[0],
+                                      agent if validate.AGENT_NAME.match(agent) else None))
+            return
+        if url.path.startswith("/api/raw/"):
+            rid, _, rest = url.path[len("/api/raw/"):].partition("/")
+            if repo := self._repo(urllib.parse.unquote(rid)):
+                self._raw(repo, "/" + urllib.parse.unquote(rest))
+            return
+        if url.path == "/api/github":
+            repo, n = self._repo(q.get("repo", [""])[0]), q.get("number", [""])[0]
+            if repo:
+                self._json(200, github_number(repo, int(n)) if n.isdigit()
+                           else github_recent(repo, self.server.cache))
             return
         def number(key: str) -> Optional[int]:
             n = q.get(key, [""])[0]
@@ -1194,6 +1318,23 @@ class Handler(BaseHTTPRequestHandler):
         except HerdrError as e:
             return {"ok": False, "error": e.message}
         return {"ok": True}
+
+    def _raw(self, repo: Repo, path: str):
+        """A file's own bytes, for a picture or an HTML page drawn in a frame without scripts."""
+        try:
+            code, real = _readable(repo, Path(path))
+        except (ValueError, RuntimeError, OSError) as e:
+            code, real = 400, str(e)
+        if code != 200:
+            return self._json(code, {"error": real})
+        if real.stat().st_size > RAW_MAX:
+            return self._json(413, {"error": "too big to show"})
+        ctype = mimetypes.guess_type(real.name)[0] or "application/octet-stream"
+        self._send(200, real.read_bytes(), ctype, {
+            "X-Frame-Options": "SAMEORIGIN",
+            "Content-Security-Policy": "sandbox allow-same-origin; default-src 'self' data:; "
+            "style-src 'self' 'unsafe-inline' data:; script-src 'none'; form-action 'none'; "
+            "frame-ancestors 'self'"})
 
     def _static(self, path: str):
         rel = path.lstrip("/") or "index.html"

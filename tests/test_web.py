@@ -262,16 +262,12 @@ class MarkdownReader(WebTest):
         self.db.execute("UPDATE questions SET parts=? WHERE id=?", (json.dumps(parts), qid))
         self.db.commit()
 
-    def test_serves_only_md_files_a_question_links_inside_the_checkout(self):
+    def test_serves_any_file_inside_the_checkout_and_nothing_outside_it_or_in_git(self):
         notes = self.checkout / "notes"
         notes.mkdir()
-        linked = notes / "a.md"
-        linked.write_text("# hi")
-        (notes / "b.md").write_text("# not linked")
-        self.ask_linking(linked)
-        code, body = web.read_markdown(self.repo, str(linked))
-        self.assertEqual((code, body["text"]), (200, "# hi"))
-        self.assertEqual(web.read_markdown(self.repo, str(notes / "b.md"))[0], 403)
+        (notes / "b.html").write_text("<p>not linked</p>")
+        code, body = web.read_file(self.repo, "notes/b.html")
+        self.assertEqual((code, body["kind"], body["text"]), (200, "html", "<p>not linked</p>"))
 
         outside = Path(tempfile.mkdtemp())
         self.addCleanup(lambda: subprocess.run(["rm", "-rf", str(outside)]))
@@ -279,12 +275,13 @@ class MarkdownReader(WebTest):
         (self.checkout / "via").symlink_to(outside)
         through_link = self.checkout / "via" / "c.md"
         self.ask_linking(through_link)
-        self.assertEqual(web.read_markdown(self.repo, str(through_link))[0], 403)
+        self.assertEqual(web.read_file(self.repo, str(through_link))[0], 403)
 
         conf = self.checkout / ".git" / "x.md"
         conf.write_text("x")
         self.ask_linking(conf)
-        self.assertEqual(web.read_markdown(self.repo, str(conf))[0], 403)
+        self.assertEqual(web.read_file(self.repo, str(conf))[0], 403)
+        self.assertEqual(web.read_file(self.repo, str(self.checkout / ".GIT" / "x.md"))[0], 403)
 
 
 if __name__ == "__main__":

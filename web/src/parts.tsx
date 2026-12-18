@@ -1,6 +1,7 @@
 import { TextareaHTMLAttributes, RefObject, useLayoutEffect, useRef, useState } from "react";
 import { Entry, Link as QLink, PRName, Result, TaskPR, ago, enc, post, safeUrl } from "./api";
 import { Icon } from "./marks";
+import { findPaths, pathHref } from "./markdown";
 
 export const setWhen = (now: number, at: number | null | undefined, assumed: boolean | undefined) =>
   at && !assumed ? `set ${ago(now, at)}` : null;
@@ -40,16 +41,25 @@ export function NotThere({ what }: { what: string }) {
   );
 }
 
-export const readerHref = (repo: string, path: string, back: string) =>
-  `#/read?repo=${enc(repo)}&path=${enc(path)}&back=${enc(back)}`;
+export const readerHref = (repo: string, path: string, back: string, agent?: string | null, line?: number | null) =>
+  `#/read?repo=${enc(repo)}&path=${enc(path)}&back=${enc(back)}${agent ? `&agent=${enc(agent)}` : ""}${line ? `&line=${line}` : ""}`;
+
+/** Plain text with every file path in it made a link to the file pop-up. */
+export function Paths({ text, agent }: { text: string; agent?: string }) {
+  const out: React.ReactNode[] = [];
+  let from = 0;
+  for (const [start, end, path, line] of findPaths(text)) {
+    out.push(text.slice(from, start), <a key={start} href={pathHref(path, line)} data-path={path} data-line={line ?? undefined} data-agent={agent}>{text.slice(start, end)}</a>);
+    from = end;
+  }
+  out.push(text.slice(from));
+  return <>{out}</>;
+}
 
 /** A link from an agent, opened where it can be read. `back` is the address under the window. */
 export function LinkItem({ link, repo, back, className }: { link: QLink; repo: string; back: string; className?: string }) {
   if (link.kind === "file") {
     const short = link.target.split("/").slice(-2).join("/");
-    if (!link.target.toLowerCase().endsWith(".md")) {
-      return <span className="wrap">{link.title} <span className="m">{link.target}</span></span>;
-    }
     return <a href={readerHref(repo, link.target, back)} className={className} title={link.target}>{link.title || short}</a>;
   }
   return safeUrl(link.target)

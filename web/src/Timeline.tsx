@@ -1,7 +1,7 @@
 import { CSSProperties, ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { BranchBox, Row, TimelineItem, pullHref } from "./api";
 import { render } from "./markdown";
-import { AgentLink, pullName } from "./parts";
+import { AgentLink, Paths, pullName } from "./parts";
 
 const clock = (at: number) =>
   new Date(at * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
@@ -47,7 +47,7 @@ function said(x: Row, by: ReactNode): ReactNode {
       {by}
       {x.kind === "question" && <b>Asked you: </b>}
       {x.kind === "asked" && <b>You asked: </b>}
-      {x.text}
+      {x.text && <Paths text={x.text} />}
     </>
   );
 }
@@ -58,7 +58,7 @@ function Line({ x, repo, task, last }: { x: Row; repo: string; task?: string; la
   return (
     <div className="tl-row">
       <span className="w" title={new Date(x.at * 1000).toLocaleString()}>{clock(x.at)}</span>
-      <div className={`x${x.state === "waiting" ? " ask" : full ? " full" : ""}${x.helper ? " help" : ""}${last ? " end" : ""}`} style={{ "--c": colour(x.stage) } as CSSProperties}>
+      <div data-agent={x.agent && x.agent !== "human" ? x.agent : undefined} className={`x${x.state === "waiting" ? " ask" : full ? " full" : ""}${x.helper ? " help" : ""}${last ? " end" : ""}`} style={{ "--c": colour(x.stage) } as CSSProperties}>
         <Clamp end={x.state && x.state !== "waiting" && <span className="q"> {x.state === "answered" ? "Answered" : "Withdrawn"}</span>}>
           {said(x, x.agent && <><AgentLink repo={repo} name={x.agent} at={x.at} task={task} />{x.text && ": "}</>)}
         </Clamp>
