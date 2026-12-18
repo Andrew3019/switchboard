@@ -83,7 +83,7 @@ function Said({ text }: { text: string }) {
         if (!button) return;
         const code = button.closest(".code")?.querySelector("pre")?.textContent?.replace(/\n$/, "");
         const ok = await navigator.clipboard.writeText(code ?? text).then(() => true, () => false);
-        const was = button.title;
+        const was = button.dataset.was ??= button.title;
         button.innerHTML = ok ? COPIED : FAILED;
         button.title = ok ? "Copied" : "Not copied";
         setTimeout(() => {
