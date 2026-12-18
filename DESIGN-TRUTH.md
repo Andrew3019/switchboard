@@ -618,22 +618,23 @@ which only `sb` sets.** — confirmed 2026-12-16, Merging 2026-12-17
 - **Merging.** `sb` is merging it, or waits for its checks.
 - **Done.** Merged, or the report was delivered.
 
-A stage blocks nothing, and Merge ready is not permission to merge. A stage belongs to a branch
-in a task. Any agent working on that branch can set it, the latest one wins, and it can go back
-and forth. The agent the branch was made for, or was handed to, must name the stage when it asks
-Andrew something, finishes, or starts a helper, and the command is refused without one. The
-stage given with a new helper is for the branch that helper works on. Between those, `sb update`
-adds a line to the timeline and can change the stage. A pull request shows its branch's stage:
-opening one changes nothing, and merging it on GitHub sets Done. The task shows the stage of the
-part an agent named a stage for most recently, among its open pull requests and its branches
-that have none. Naming the same stage again counts. In the list of tasks on `sb web`, a task
-with more than one such part stacks the bars of its three newest, newest on top, beside the
-task's stage. A branch no agent gave a stage, such as a coordinating agent's own, does not count
-while another part is unfinished. An agent that gives its pull requests a stage gives it to its
-own branch too, when that branch has no open pull request, was last given a stage before the
-first of those pull requests was linked, and is not Done, so an empty branch does not show an
-older stage than its pull requests. A pull request is assumed to be Building only when no agent
-gave its branch a stage, or the last work on that branch was already Done.
+A stage blocks nothing, and Merge ready is not permission to merge. A stage belongs to a branch in
+a task. Any agent working on that branch can set it, the latest one wins, and it can go back and
+forth. The agent the branch was made for, or was handed to, must name the stage when it asks Andrew
+something, finishes, or starts a helper, and the command is refused without one. The stage given
+with a new helper is for the branch that helper works on. Between those, `sb update` adds a line to
+the timeline and can change the stage. A pull request shows its branch's stage: opening one changes
+nothing, and merging it on GitHub sets Done. The task shows the stage of the part an agent named a
+stage for most recently, among its open pull requests and its branches that have none. Naming the
+same stage again counts, and a stage only assumed does not. A part that is Done does not make the
+task Done while another part is unfinished. In the list of tasks on `sb web`, a task with more than
+one such part stacks the bars of its three newest, newest on top, beside the task's stage. A branch
+no agent gave a stage, such as a coordinating agent's own, does not count while another part is
+unfinished. An agent that gives its pull requests a stage gives it to its own branch too, when that
+branch has no open pull request, was last given a stage before the first of those pull requests was
+linked, and is not Done, so an empty branch does not show an older stage than its pull requests. A
+pull request is assumed to be Building only when no agent gave its branch a stage, or the last work
+on that branch was already Done.
 
 A question asked at Merge ready that links pull requests is about those pull requests. Approving
 the merge also answers the question, once nothing else in it waits for approval. `sb web` shows

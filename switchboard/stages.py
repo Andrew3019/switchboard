@@ -181,7 +181,7 @@ class History:
         self.named[key] = max(self.named.get(key, (0, 0)), (at, self._event))
         self.work[key] = {"stage": stage, "at": was["at"] if same else at, "assumed": assumed,
                           "given": given or bool(same and was["given"]),
-                          "own_at": was["own_at"] if followed else at}
+                          "own_at": was["own_at"] if followed else at, "followed": followed}
         if given:
             self._give(key, stage, at)
         return not same
@@ -428,6 +428,7 @@ class History:
                     del self.given[on]
             elif p.get("stage") and (kind == "pr_claimed" or p.get("given")):
                 self._give(on, p["stage"], e["created_at"])
+                self.named[on] = (e["created_at"], e["id"])
                 life = self.life(e["agent"], e["id"])
                 self._follow(self.branch(self.home.get(life), self.on.get(life)), p["stage"],
                              e["created_at"], [url])
@@ -631,10 +632,10 @@ class History:
                 "rows": rows[::-1]}
 
     def stage(self, tid: str) -> dict:
-        """`{stage, at, assumed, counts, latest}`: the stage of the part with the newest activity.
+        """`{stage, at, assumed, counts, latest}`: the stage of the unfinished part an agent named
+        a stage for most recently, or Done when every part is.
 
-        `latest` is the stages of up to three parts, newest activity first, when there are two
-        or more.
+        `latest` is the stages of up to three parts, newest first, when there are two or more.
         """
         found = self.agents.get(tid, [])
         prs = [p for p in self.prs.values() if p["task_id"] == tid and counts(p)]
@@ -642,20 +643,26 @@ class History:
         here = {self.branch(tid, self.on.get((m["name"], m["spawn"])))
                 for m in found if not m["closed"]}
         left = [{"stage": p["stage"], "at": p["stage_at"], "assumed": bool(p["stage_assumed"]),
-                 "named": max((p["stage_at"] or 0, 0), self.named.get(self._pr_key(u), (0, 0)))}
+                 "named": max((0 if p["stage_assumed"] else p["stage_at"] or 0, 0),
+                              self.named.get(self._pr_key(u), (0, 0)))}
                 for u, p in self.prs.items()
                 if p["task_id"] == tid and counts(p) and p["state"] == "open" and p["stage"]]
         at_work = [{**x, "named": max((x["at"] or 0, 0), self.named.get(key, (0, 0)))}
                    for key, x in own.items() if key in here]
-        left += [x for x in at_work if x["given"] or x["assumed"]]
+        # A branch that follows its pull requests would show the same stage twice.
+        left += [x for x in at_work if (x["given"] or x["assumed"])
+                 and not (left and x.get("followed"))]
         # A branch no agent gave a stage counts only once every other part is finished.
         if all(x["stage"] == DONE for x in left):
             left += [x for x in at_work if not (x["given"] or x["assumed"])]
         if left:
             left.sort(key=lambda x: x["named"], reverse=True)
             seen = sorted({x["stage"] for x in left}, key=RANK.get, reverse=True)
-            return {**_bare(left[0]), "counts": [{"stage": s, "n": sum(x["stage"] == s for x in left)}
-                                          for s in seen] if len(seen) > 1 else [],
+            head = next((x for x in left if x["stage"] != DONE), left[0])
+            left.remove(head)
+            left.insert(0, head)
+            return {**_bare(head), "counts": [{"stage": s, "n": sum(x["stage"] == s for x in left)}
+                                   for s in seen] if len(seen) > 1 else [],
                     "latest": [_bare(x) for x in left[:3]] if len(left) > 1 else []}
         past = [{"stage": DONE, "at": p["ended_at"], "assumed": False}
                 for p in prs if p["state"] == "merged"]

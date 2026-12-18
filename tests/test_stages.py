@@ -131,7 +131,7 @@ class StageTest(unittest.TestCase):
         self.agent("helper", task=tid, parent="lead", branch="helper")
         self.branch = "helper"
         for stage, shows in (("Merge ready", "Merge ready"),
-                             ("Done", "Done, 1 done, 1 clarifying")):
+                             ("Done", "Clarifying, 1 done, 1 clarifying")):
             self.update("news", stage, me="helper")
             self.assertEqual(stages.say(stages.History(self.db).stage(tid)), shows)
 
@@ -173,7 +173,9 @@ class StageTest(unittest.TestCase):
                     store.log_event(self.db, kind="question_asked", agent=f"lead{n}",
                                     task_id=tid, question=n, target="human",
                                     **stages.save(self.db, landing))
-                self.assertEqual(stages.say(stages.History(self.db).stage(tid)), shows)
+                now = stages.History(self.db).stage(tid)
+                self.assertEqual(stages.say(now), shows)
+                self.assertEqual(len(now["latest"]), 0 if n < 3 else 2)
 
     def test_naming_the_same_stage_again_keeps_its_age(self):
         tid = self.agent("lead")
