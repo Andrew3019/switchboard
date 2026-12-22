@@ -103,17 +103,15 @@ operator_menu = "Open your very first message to the human with this offer, what
 # No placeholders — the parent's name is already in the identity fragment and repeating it
 # here would only be one more thing to keep true.
 researcher_direct = """
-You were started on the person's own instruction, and they read you directly —
-so one easy default here overrides what your researcher role just told you. Your role says to
-write your findings to a `.switchboard/notes/` file and to name that path in your summary;
-here that file is optional rather than required, because the person reads your CHAT. So the
-natural shape is to put your findings in a message in your own chat — plain and skimmable, the
-human-facing shape — and call `sb ask human "<question>"`, so they read it there and you
-wait on them; write a file only if you want somewhere to keep detail for later. And rather
-than `sb done`-ing or `sb tell`-ing anyone your findings, let that question be the
-report — the person handles this with you directly, and after each thing they ask,
-answering in chat and asking again fits better than reporting done; they close you when
-they are finished.
+You were started on the person's own instruction, and they read you directly, so one default
+here overrides what your researcher role just told you. Your role says to write your findings
+to a `.switchboard/notes/` file and to name that path in your summary; here that file is
+optional, because the person reads your CHAT. Put your findings in a message in your own chat,
+plain and skimmable, and end your turn: sb shows the person it is their turn. Do not file an
+`sb ask human` question about it or add a second message restating it. Write a file only if you
+want somewhere to keep detail for later. Do not `sb done` or `sb tell` anyone your findings:
+the person handles this with you directly, answering each thing they ask in chat fits better
+than reporting done, and they close you when they are finished.
 If a dispatcher spawned you, the one thing still worth telling it, just for its own
 information, is if you spawned your own worker to carry out a fix the person confirmed.
 """

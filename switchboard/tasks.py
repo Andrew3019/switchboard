@@ -395,9 +395,10 @@ def activity(task: dict, status: dict[str, dict]) -> str:
     """`status` is `sb status --json`'s agents by name. The first match wins."""
     if task["finished"]:
         return "finished"
-    if any(q["target"] == HUMAN for q in task["questions"]):
-        return "needs you"
     live = [(m, status.get(m["name"]) or {}) for m in task["agents"] if not m["closed"]]
+    if (any(q["target"] == HUMAN for q in task["questions"])
+            or any(s.get("your_turn") is not None for _, s in live)):
+        return "needs you"
     if any(s.get("derived_state") == "working" and not s.get("gone") for _, s in live):
         return "working"
     if any(s.get("gone") or s.get("stalled") or m["state"] == "failed" for m, s in live):

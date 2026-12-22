@@ -95,7 +95,7 @@ class RolesTest(unittest.TestCase):
             "a big design question": "behaviour-changing design question",
             "blocked on running something": "stuck on running",
             "told to block": "told to ask",
-            "going back and forth": "back and forth",
+            "talking directly gets one reply, not a question": "answer in your chat once and end your turn",
             "finished work needing approval": "needs Andrew's input or approval",
         }.items():
             with self.subTest(reason=reason):

@@ -373,6 +373,14 @@ CREATE TABLE agents (
     task_id       TEXT,               -- the `tasks` row this agent works in. NULL for a
                                       -- dispatcher, which is in none. `task` above is the
                                       -- brief, a different thing.
+    heard_human   INTEGER NOT NULL DEFAULT 0,  -- 1 = the last prompt this agent was
+                                      -- given came from Andrew: typed in its pane, sent
+                                      -- as `human`, or its first task when he started
+                                      -- it. Written by the UserPromptSubmit hook.
+    your_turn     TEXT,               -- the start of the reply it ended its turn on, when
+                                      -- that turn answered Andrew and left nothing running.
+                                      -- NULL = not waiting on him. Set by the Stop hook,
+                                      -- cleared by its next prompt or his dismissing it.
     request_id    TEXT,               -- the `sb new` request that started this agent, and
     request_job   INTEGER,            -- which of its jobs. Written with the row, so that a
                                       -- repeated request finds the agent it already made.
@@ -2208,6 +2216,15 @@ def set_turn(db: sqlite3.Connection, name: str, turn: Optional[str]) -> None:
     """
     try:
         db.execute("UPDATE agents SET turn=? WHERE name=?", (turn, name))
+        db.commit()
+    except sqlite3.OperationalError:
+        pass
+
+
+def set_your_turn(db: sqlite3.Connection, name: str, said: Optional[str]) -> None:
+    """Record that this agent waits on Andrew with `said`, or that it no longer does."""
+    try:
+        db.execute("UPDATE agents SET your_turn=? WHERE name=?", (said, name))
         db.commit()
     except sqlite3.OperationalError:
         pass

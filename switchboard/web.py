@@ -477,6 +477,7 @@ def _read_repo(repo: Repo, cache: Cache, pull: Optional[str] = None,
             "created_at": a["created_at"], "branch": a.get("branch"),
             "workspace": a.get("workspace"), "about": a.get("about"),
             "menu": bool(s.get("at_prompt")), "herdr": s.get("herdr_state"),
+            "your_turn": s.get("your_turn"),
             "folder": a["cwd"] if a["cwd"] and Path(a["cwd"]).is_dir() else None,
             "question": ({"id": asks[-1]["id"], "target": asks[-1]["target"],
                           "body": asks[-1]["body"], "created_at": asks[-1]["created_at"]}
@@ -537,6 +538,10 @@ def _read_repo(repo: Repo, cache: Cache, pull: Optional[str] = None,
                           "idle": s.get("idle"), "unread": s.get("unread", 0),
                           "last_activity": s.get("last_activity"),
                           "created_at": a["created_at"], "task": task_of(a)})
+    turns = [{"name": name, "said": s["your_turn"], "created_at": a["created_at"],
+              "last_activity": s.get("last_activity"), "task": task_of(a)}
+             for name, a in agents.items()
+             if (s := a["status"]) and a["visible"] and s.get("your_turn") is not None]
     tops = [node(n, 0) for n, a in agents.items()
             if a["task_id"] is None and not tasks.pane_closed(a)]
     menus = [{"name": n, "created_at": a["created_at"], "task": task_of(a),
@@ -555,7 +560,7 @@ def _read_repo(repo: Repo, cache: Cache, pull: Optional[str] = None,
         "questions": typed + [q for q in questions if q["target"] == HUMAN],
         "requests": requests, "between": [q for q in questions if q["target"] != HUMAN
                     and agents.get(q["target"], {}).get("ended_at") is None],
-        "stuck": stuck, "pull": known, "menus": menus, "dispatchers": tops,
+        "stuck": stuck, "turns": turns, "pull": known, "menus": menus, "dispatchers": tops,
     }
 
 
@@ -581,7 +586,7 @@ def state(cache: Cache, agents: Optional[str] = None) -> dict:
             repos.append({"id": repo.id, "name": repo.checkout.name,
                           "checkout": str(repo.checkout), "working": 0, "error": str(e), "tasks": [],
                           "no_task": [], "questions": [], "requests": [], "between": [],
-                          "stuck": [], "menus": [], "dispatchers": []})
+                          "stuck": [], "turns": [], "menus": [], "dispatchers": []})
     _join_sent(repos, cache.discovery.repos)
     return {"now": int(time.time()), "repos": repos, "herdr": cache.restart()}
 
@@ -889,6 +894,7 @@ def agent_page(repo: Repo, cache: Cache, name: str, at: Optional[int]) -> tuple[
         "deleted": a["deleted"], "closed_at": a.get("ended_at") if closed else None,
         "gone": bool(s.get("gone")) and not closed, "menu": bool(s.get("at_prompt")),
         "herdr": s.get("herdr_state"), "derived": s.get("derived_state"),
+        "your_turn": s.get("your_turn"),
         "finished": a.get("state") == "done", "waiting": pending,
         "can_return": bool(not a["deleted"] and a["session_id"] and stands),
         "worktree_gone": bool(a["cwd"]) and not stands,
@@ -1309,6 +1315,8 @@ class Handler(BaseHTTPRequestHandler):
                 or close_agent(repo, name, body.get("shown")["force"])
         if verb == "restore":
             return run_sb(repo, ["restore", "--json", name], timeout=CLOSE_TIMEOUT)
+        if verb == "dismiss":
+            return run_sb(repo, ["dismiss", "--json", name])
         if verb not in ("stop", "focus"):
             return None
         try:

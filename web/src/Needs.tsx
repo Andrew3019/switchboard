@@ -6,7 +6,7 @@ import { Dialog } from "./Window";
 
 export type Need = {
   key: string;
-  kind: "terminal" | "question" | "merge" | "stuck";
+  kind: "terminal" | "question" | "turn" | "merge" | "stuck";
   title: string;
   where: string;
   at: number | null;
@@ -15,8 +15,8 @@ export type Need = {
   task: string | null;
 };
 
-const MARKS: Record<Need["kind"], Mark> = { terminal: "you", question: "you", merge: "merge", stuck: "stuck" };
-export const NEXT = { terminal: "an agent waiting", question: "a question", merge: "a merge", stuck: "a stuck agent" };
+const MARKS: Record<Need["kind"], Mark> = { terminal: "you", question: "you", turn: "you", merge: "merge", stuck: "stuck" };
+export const NEXT = { terminal: "an agent waiting", question: "a question", turn: "your turn", merge: "a merge", stuck: "a stuck agent" };
 
 export const questionHref = (repo: string, q: { id: number; task_id: string | null }) =>
   q.task_id ? taskHref(repo, q.task_id, "decision", q.id) : `#/needs?at=${enc(`q-${repo}-${q.id}`)}`;
@@ -42,6 +42,10 @@ export function needs(state: State): Need[] {
     key: `question ${r.id} ${x.id}`, kind: "question", title: x.body, at: x.created_at, task: x.task_id && `${r.id} ${x.task_id}`, href: questionHref(r.id, x),
     where: x.request ? `About your new task in ${r.name}` : x.task_id ? `Question in ${taskName({ id: x.task_id, title: x.task_title })}` : `Question from ${x.asker}`,
   }));
+  const turns = all((r) => r.turns ?? []).sort((a, b) => (b.x.last_activity ?? 0) - (a.x.last_activity ?? 0)).map(({ x, r }): Need => ({
+    key: `turn ${r.id} ${x.name}`, kind: "turn", title: x.said || `${x.name} replied to you`, at: x.last_activity, task: x.task && `${r.id} ${x.task.id}`,
+    where: `Your turn, ${x.name} in ${inTask(x.task, r)}`, href: agentHref(r.id, x.name, x.created_at, "conversation", x.task?.id),
+  }));
   const merges = all((r) => r.tasks.flatMap((t) => t.prs.filter(asksMerge).map((p) => ({ p, t }))))
     .sort((a, b) => (b.x.p.stage_at ?? 0) - (a.x.p.stage_at ?? 0))
     .map(({ x: { p, t }, r }): Need => ({
@@ -54,7 +58,7 @@ export function needs(state: State): Need[] {
     where: `${x.gone ? "Its pane is gone" : "Stuck"}, in ${inTask(x.task, r)}${x.unread ? `, ${x.unread} unread` : ""}`,
     href: agentHref(r.id, x.name, x.created_at, "conversation", x.task?.id),
   }));
-  return [...waiting, ...asked, ...merges, ...stuck];
+  return [...waiting, ...asked, ...turns, ...merges, ...stuck];
 }
 
 function Between({ q, repo, now }: { q: Question; repo: RepoState; now: number }) {
@@ -96,7 +100,7 @@ export function NeedsCard({ state, rows, hash, children }: { state: State; rows:
           <a key={n.key} href={n.href} className={`it${n.href === hash ? " on" : ""}`} title={n.title}
             onClick={() => window.dispatchEvent(new CustomEvent("sb:need", { detail: n.href }))}>
             <Glyph mark={MARKS[n.kind]} />
-            <span className={`t el${n.kind === "question" || n.kind === "merge" ? "" : " m"}`}>{n.title}</span>
+            <span className={`t el${n.kind === "question" || n.kind === "merge" || n.kind === "turn" ? "" : " m"}`}>{n.title}</span>
             <span className="r">{n.at ? span(state.now - n.at) : ""}</span>
             <span className="s el">{n.where}</span>
           </a>

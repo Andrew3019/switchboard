@@ -489,6 +489,9 @@ def build_parser() -> argparse.ArgumentParser:
     wd = cmd("withdraw", help="retract your own still-open question")
     wd.add_argument("id", type=int, metavar="ID")
 
+    ds = cmd("dismiss", hidden=True, help="stop showing an agent as waiting on your turn")
+    ds.add_argument("agent")
+
     es = cmd("escalate", help="re-ask the human a question nobody else answered",
              description="The question keeps its id, its asker and its text, and now "
                          "targets the human.")
@@ -2538,6 +2541,15 @@ def _dispatch(args, b: Broker, db, h: Herdr) -> int:
     if cmd == "withdraw":
         r = b.withdraw(args.id, me=me)
         _emit(args, f"withdrew question {args.id}", r)
+        return 0
+
+    if cmd == "dismiss":
+        if me != HUMAN:
+            raise ValueError("only a person dismisses a Your turn item")
+        if store.get_agent(db, args.agent) is None:
+            raise KeyError(f"no such agent: {args.agent}")
+        store.set_your_turn(db, args.agent, None)
+        _emit(args, f"{args.agent} no longer shows as your turn", {"agent": args.agent})
         return 0
 
     if cmd == "escalate":

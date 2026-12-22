@@ -697,6 +697,9 @@ class AgentStatus:
     # published by a collector running older code both have to construct. None reads as "no
     # opinion" everywhere, which is what a row from before this existed is entitled to.
     derived_state: Optional[str] = None
+    # The start of the reply this agent ended its turn on, while that reply answered Andrew
+    # and nothing else explains the idleness. None otherwise.
+    your_turn: Optional[str] = None
 
     @property
     def restorable(self) -> bool:
@@ -1129,7 +1132,7 @@ class AgentStatus:
         queue is the flood §9 exists to prevent.
         """
         return (self.blocked or self.at_prompt or self.unread > 0
-                or self.waiting_to_be_rung or self.stalled or self.signal_drift
+                or self.your_turn is not None or self.waiting_to_be_rung or self.stalled or self.signal_drift
                 or self.not_restorable)
 
     @property
@@ -1225,7 +1228,7 @@ class AgentStatus:
             # Derived in `collect` and carried for the same reason `liveness` is: a
             # renderer reading a published envelope cannot recompute it: `derived_state`
             # needs the whole fleet's obligations.
-            "derived_state",
+            "derived_state", "your_turn",
         )}
         # Derived, but part of the contract: a consumer must not have to re-derive drift
         # from a rule that lives in this file.
@@ -1648,7 +1651,8 @@ def _bound_waits(agents: list, awaited_children: dict, awaiting_reply: dict) -> 
 
 def _derived_row(row, *, idle: bool, excuse: Optional[str], turn: Optional[str],
                  alive: Optional[bool], asking_human: bool, child: bool,
-                 awaiting_task: bool, agent: bool, external: bool) -> str:
+                 awaiting_task: bool, agent: bool, external: bool,
+                 your_turn: bool = False) -> str:
     """Which Appendix A row this agent is on — one of `DERIVED_STATES`.
 
     THE LADDER IS THE TABLE, read top to bottom, and the whole of what that ordering buys is
@@ -1700,6 +1704,8 @@ def _derived_row(row, *, idle: bool, excuse: Optional[str], turn: Optional[str],
         return AWAITING_EXTERNAL
     if finished:
         return COMPLETED
+    if your_turn:
+        return WAITING_ON_HUMAN
     return STALLED if excuse is None else WORKING
 
 
@@ -1960,6 +1966,8 @@ def collect(
         # anyway — no turn edge has ever been recorded here — and every predicate below
         # falls back to herdr for it.
         turn = row["turn"] if "turn" in row.keys() else None
+        your_turn = (row["your_turn"] if "your_turn" in row.keys()
+                     and row["role"] != "dispatcher" else None)
         # Whether this agent's turn is OVER. The one question `stalled` actually asks,
         # answered by our own signal where we have one and by herdr where we do not. Before
         # the signal existed this line WAS the whole of it, and it is the line that broke:
@@ -1990,6 +1998,7 @@ def collect(
                   else "waiting on children" if name in live_parent
                   else "waiting on a reply" if name in awaiting_reply
                   else "waiting on an answer from another agent" if name in asked_agents
+                  else "waiting on you" if your_turn is not None
                   else "starting up" if starting
                   # LAST, so a row that has a reason of its own says that reason instead:
                   # every excuse above is a fact about the agent, and this one is only
@@ -2024,7 +2033,8 @@ def collect(
             child=(name in live_parent or (wait_is_fresh and wait_mode in ("any", "all"))),
             awaiting_task=awaiting,
             agent=(name in awaiting_reply or name in asked_agents),
-            external=(wait_is_fresh and wait_mode == "background"))
+            external=(wait_is_fresh and wait_mode == "background"),
+            your_turn=your_turn is not None)
         agents.append(AgentStatus(
             name=name,
             role=row["role"],
@@ -2069,6 +2079,8 @@ def collect(
             # unlike `idle_excuse` it is set on every row, because "working" and "completed"
             # are answers a canonical vocabulary has to be able to give.
             derived_state=derived,
+            your_turn=(your_turn if idle and excuse == "waiting on you"
+                       and derived == WAITING_ON_HUMAN else None),
             wait_expired=wait_expired and idle and excuse is None,
             wait_excuse=wait_excuse,
             # `unended` and not `running`, so a row carrying the legacy `blocked` state,

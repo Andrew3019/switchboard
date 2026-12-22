@@ -27,6 +27,7 @@ export type Node = {
   done: { text: string | null; at: number } | null;
   menu: boolean;
   herdr: string | null;
+  your_turn?: string | null;
   folder?: string | null;
   closed?: boolean;
   deleted?: boolean;
@@ -247,6 +248,7 @@ export type AgentFull = {
   menu: boolean;
   herdr: string | null;
   derived: string | null;
+  your_turn: string | null;
   finished: boolean;
   waiting: { id: number; text: string; at: number }[];
   can_return: boolean;
@@ -316,6 +318,7 @@ export type RepoState = {
   requests: Request[];
   between: Question[];
   stuck: Stuck[];
+  turns: { name: string; said: string; created_at: number; last_activity: number | null; task: { id: string; title: string | null } | null }[];
   menus: { name: string; created_at: number; last_activity: number | null; task: { id: string; title: string | null } | null }[];
   dispatchers: Node[];
 };

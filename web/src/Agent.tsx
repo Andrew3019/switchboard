@@ -37,9 +37,9 @@ export const useTerminals = () => usePoll<{ terminals: Term[] }>("/api/terminals
 export const runs = (t: Term) =>
   t.agent ? `${t.agent}, started by hand, ${t.state === "working" ? "working" : t.state === "blocked" ? "waiting for you" : "idle"}` : t.running || "idle";
 
-export function nodeMark(n: Pick<Node, "closed" | "deleted" | "menu" | "gone" | "derived" | "finished" | "herdr"> & { question?: Node["question"] }): Mark {
+export function nodeMark(n: Pick<Node, "closed" | "deleted" | "menu" | "gone" | "derived" | "finished" | "herdr" | "your_turn"> & { question?: Node["question"] }): Mark {
   if (n.closed || n.deleted) return "done";
-  if (n.question?.target === "human" || n.menu) return "you";
+  if (n.question?.target === "human" || n.menu || n.your_turn != null) return "you";
   if (n.gone || n.derived === "stalled") return "stuck";
   if (n.herdr === "working") return "working";
   return n.finished ? "open" : "idle";
@@ -48,6 +48,7 @@ export function nodeMark(n: Pick<Node, "closed" | "deleted" | "menu" | "gone" | 
 function say(n: Node, now: number): string {
   if (n.question) return n.question.target === "human" ? `Waiting on you: ${n.question.body}` : `Waiting on ${n.question.target}`;
   if (n.menu) return "Waiting in its terminal";
+  if (n.your_turn != null) return "Your turn: it replied to you";
   if (n.closed) return n.done?.text ? `Closed: ${n.done.text}` : "Closed";
   if (n.finished) return n.done?.text ? `Done, still open: ${n.done.text}` : "Done, still open";
   if (n.gone) return "Its pane is gone";
@@ -208,6 +209,13 @@ function MessageBox({ url, repo, agent, box, toTerminal, sent, changes, endChang
     sent();
   }
   const stuck = agent.derived === "stalled";
+  async function dismiss() {
+    setBusy(true);
+    const r = await post(`${url}/dismiss`);
+    setBusy(false);
+    setMsg(r.ok ? null : { ok: false, text: r.error || "That did not work." });
+    sent();
+  }
   return (
     <>
       {changes && (
@@ -232,6 +240,7 @@ function MessageBox({ url, repo, agent, box, toTerminal, sent, changes, endChang
         </button>
         {msg && <span className={`el small ${msg.ok ? "q" : "bad"}`} role="status" title={msg.text}>{msg.text}</span>}
         <span className="sp" />
+        {agent.your_turn != null && <button className="tb" disabled={busy} onClick={dismiss} title="Take it out of Needs you without replying">Dismiss your turn</button>}
         <button className="tb" onClick={() => setClosing(true)}>Close agent</button>
         <button
           className="b intr"
