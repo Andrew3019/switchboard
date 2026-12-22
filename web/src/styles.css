@@ -379,10 +379,11 @@ p.main { flex: none; padding: 10px 14px; }
 .cv .said { max-width: calc(72ch + 44px); padding-left: 16px; }
 .cv .said::before { content: ""; position: absolute; left: 0; top: calc(0.8em - 3px); width: 6px; height: 6px; border-radius: 50%; background: var(--ink2); }
 .cv .md p, .cv .md ul, .cv .md ol, .cv .md pre, .cv .md table, .cv .md blockquote { margin: 9px 0; }
-.cv .md li { margin: 4px 0; }
+.cv .md li { margin-block: 4px; }
 .cv .md h1 { font-size: 1.3em; } .cv .md h2 { font-size: 1.15em; } .cv .md h3, .cv .md h4 { font-size: 1em; }
 .cv .md h1, .cv .md h2, .cv .md h3, .cv .md h4 { margin: 20px 0 6px; line-height: 1.3; }
 .cv .md > :first-child { margin-top: 0; }
+.cv .md > :last-child { margin-bottom: 0; }
 .cv .md pre { font-size: max(12px, calc(var(--rs) - 2px)); line-height: 1.55; }
 .copy { position: absolute; display: grid; border: 0; border-radius: 5px; background: none; color: var(--ink3); padding: 4px; cursor: pointer; opacity: 0; }
 .code > .copy { top: 4px; right: 4px; background: var(--side); }

@@ -113,6 +113,7 @@ export function useEscape(back: () => void) {
   }, []);
 }
 
+const GENERIC = ["system-ui", "serif", "sans-serif", "monospace", "ui-monospace", "ui-serif", "ui-sans-serif"];
 const DARK = window.matchMedia("(prefers-color-scheme: dark)");
 
 /** The theme and the picked colours, kept in this browser and painted on the page. */
@@ -131,7 +132,7 @@ export function useLook() {
     const shades = { ...derive(look.picks[mode], mode, reading.soft).shades, ...TERMINAL[mode] };
     for (const [name, colour] of Object.entries(shades)) style.setProperty(`--${name}`, colour);
     style.setProperty("--rs", `${reading.size}px`);
-    const family = reading.font === "system-ui" ? "system-ui" : `"${reading.font.replace(/["\\;]/g, "")}"`;
+    const family = GENERIC.includes(reading.font) ? reading.font : `"${reading.font.replace(/["\\;]/g, "")}"`;
     style.setProperty("--rf", reading.font ? `${family}, var(--f)` : "var(--f)");
     style.colorScheme = mode;
   }, [look, mode]);
