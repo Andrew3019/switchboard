@@ -12,11 +12,11 @@ model = "careful"
 #
 # SCOPED WRITE (2026-08-27), back when the seed decided it. This was `[]` — read-only, on the argument
 # that a reviewer which edits the thing it is reviewing has reviewed nothing. That argument
-# holds for the DESIGN it is judging and not for the one case the design now names: a minor
+# holds for the DESIGN it is judging and not for one narrow case, the minor fix. A minor
 # is local, unambiguous, inside the approved contract and verifiable without a design
 # choice, and returning one costs a whole redispatch loop to change a line the reviewer is
-# already looking at. DESIGN-TRUTH: "A safe local unambiguous minor fix is applied by the
-# reviewer and named in the result." The independence that matters is preserved by the
+# already looking at. So a safe local unambiguous minor fix is applied by the reviewer and
+# named in the result. The independence that matters is preserved by the
 # prompt, which forbids widening scope or redesigning and turns any uncertainty about
 # whether a fix is minor into a major finding instead of an edit.
 #
@@ -74,7 +74,7 @@ No `cleanup` field, here or in any other role: what stays open is a run-time dec
 THE THREE LEVELS, AND WHAT THE ROLE DOES WITH EACH (2026-08-27). "The problems in priority
 order, worst first" was the whole of the classification, and "drop anything that is only a
 difference of taste" the whole of the nit rule — so a reviewer had one bucket and a hint.
-The design now distinguishes three by what each one COSTS to act on: a major is returned
+The role now distinguishes three by what each one COSTS to act on: a major is returned
 with the evidence that makes it defensible, a minor is applied by the reviewer that found
 it, and a nit is not reported at all. The proportionality clause (a rare low-impact problem
 with a large fix) is stated with the major rather than as a separate rule, because that is

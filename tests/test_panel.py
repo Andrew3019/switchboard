@@ -1051,7 +1051,7 @@ class TheReconcilerTrigger(PanelTest):
         self.assertEqual(len(self.sb_runs()), 2)
 
     def test_a_stall_spawns_nothing_and_the_sweep_still_runs(self):
-        """DESIGN-TRUTH rules out "The reconciler's nudge to an agent that went quiet.",
+        """The reconciler's nudge to an agent that went quiet is ruled out,
         so a stalled agent is no longer a reason to spawn anything at all — it used to be the trigger's whole
         first half, and an unattended stall cost one process every `RECONCILE_SWEEP` for
         the rest of the day.

@@ -1537,8 +1537,8 @@ def mutation(db: sqlite3.Connection):
 
 
 # No `cleanup`: nothing writes that column any more, so every new row takes its `close`
-# default (see `Broker.cleanup`, and DESIGN-TRUTH.md's "`--keep`, `--ephemeral`,
-# `--include-kept`, `--leave-children`"). The column itself stays, and rows written before
+# default (see `Broker.cleanup`; the `--keep`, `--ephemeral`,
+# `--include-kept` and `--leave-children` flags are gone). The column itself stays, and rows written before
 # the removal keep the value they were given.
 _INSERT_AGENT = """INSERT {or_ignore} INTO agents
        (name, parent, role, tier, task, state, session_id, cwd, workspace, branch,
@@ -2166,8 +2166,8 @@ def live_tops(db: sqlite3.Connection) -> list[sqlite3.Row]:
     start` would have opened a third without the line telling the human how to get back to
     the one blocked and waiting on them. `is_top` is written by `_top` alone, backfilled
     once for the rows that predate the column, and it cannot go stale when a role is
-    renamed, because it is not a name. DESIGN-TRUTH says the same thing about which of the
-    two facts decides anything: the stamp, not the prompt.
+    renamed, because it is not a name. Of the two facts, only the stamp decides anything,
+    never the prompt.
 
     `parent IS NULL` stays alongside it. Every stamped row has always had it, so it selects
     nothing extra; it costs a term and it means a row that somehow carried the stamp under
@@ -2925,7 +2925,7 @@ def set_wait(db: sqlite3.Connection, name: str, mode: str,
     already under the watermark — so nothing wakes the parent until `wake_expired_waits`
     pings it. How wide that window is has not been measured and no number is claimed for it;
     what bounds the cost is that it is self-healing, which is why the cheaper recheck is
-    taken. DESIGN-TRUTH: a rare low-impact issue does not justify a large complex fix merely
+    taken: a rare low-impact issue does not justify a large complex fix merely
     because it can be imagined.
     """
     if mode not in ("background", "any", "all"):

@@ -131,7 +131,7 @@ class ReasonTest(unittest.TestCase):
 
     def test_the_refusal_does_not_hand_back_a_shape_to_copy(self):
         """Read at the moment the agent is composing for a human, so anything copyable in
-        it anchors harder than the protocol does (DESIGN-TRUTH 2026-08-14: none of the
+        it anchors harder than the protocol does (Andrew, 2026-08-14: none of the
         human-facing rules may become something to copy). It says where the message goes,
         never what is in it, and offers no specimen call to imitate."""
         with self.assertRaises(validate.Invalid) as e:
@@ -338,8 +338,8 @@ class CliBoundaryTest(unittest.TestCase):
         self.assertEqual(args.name, "feature/api-v2")
 
     def test_the_interrupt_verb_is_gone_and_the_mode_replaces_it(self):
-        """Item 3.2. Interrupting is a delivery mode of `tell`, and DESIGN-TRUTH's
-        rejected list says the verb is not a second way to spell it. Both halves are
+        """Item 3.2. Interrupting is a delivery mode of `tell`, and the verb is
+        not a second way to spell it. Both halves are
         checked here: an agent typing the old verb is told plainly by argparse, and the
         capability it used to reach is still reachable."""
         with self.assertRaises(SystemExit):
@@ -350,7 +350,7 @@ class CliBoundaryTest(unittest.TestCase):
 
     def test_the_ask_verb_does_not_wait(self):
         """Item 3.6 removed an `sb ask` that BLOCKED its caller in a poll loop, which is
-        the one thing DESIGN-TRUTH forbids outright — no agent ever waits on another agent.
+        the one thing that is forbidden outright — no agent ever waits on another agent.
         #325 gave the name back to a verb that records a durable Question and returns; this
         pins that it is the second one, by the shape of its signature."""
         _validate(parse(["ask", "worker-1", "ready?"]))

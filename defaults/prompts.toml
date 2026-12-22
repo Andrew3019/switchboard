@@ -31,8 +31,8 @@
 identity = "You are agent '{name}', role '{role}'. You report to '{parent}': they spawned you, and in hands-free mode your `sb done` summary is what they see of your work."
 
 # What roles exist, told to every agent right after its own —
-# DESIGN-TRUTH: "The role list is live vocabulary, not a hardcoded prompt list", which
-# fixes how it is built too.
+# The role list is live vocabulary, not a hardcoded prompt list, which fixes how it is
+# built too.
 # So `{roles}` is filled from the merged role table this repo actually has
 # (`Broker.roles`), and naming the shipped five in this string would be the failed version of
 # this fragment even on the day it is accurate — a repo that adds `.switchboard/roles/x.md`
@@ -160,14 +160,13 @@ wrong idea is the failure. Beyond the length aim above, none of this is a shape 
 # agents get their standing instructions as `AGENTS.md` and would not see it.
 #
 # 2026-12-17: rewritten as a short set without the skill's numbers. It and `for_people` replaced
-# two longer texts that overlapped. DESIGN-TRUTH allows clipped wording on scaffolding in what a
-# person reads, and `for_people` said where that held until 2026-12-22. It no longer grants it:
+# two longer texts that overlapped. `for_people` allowed clipped wording on scaffolding in what
+# a person reads until 2026-12-22. It no longer does:
 # Anthropic's Opus 5.6 prompting guide says rules that drop grammar for brevity make the model's
 # writing harder to follow, and Andrew approved removing it. Whole sentences hold everywhere.
 #
-# The rules ban em dashes in what an AGENT writes. That this file, `protocol.md` and
-# DESIGN-TRUTH.md are full of them is not a licence: they are Andrew's prose, not output
-# being judged.
+# The rules ban em dashes in what an AGENT writes. That this file and `protocol.md` are full
+# of them is not a licence: they are not output being judged.
 #
 # No placeholders. Reword or replace it per repo in `<repo>/.switchboard/prompts.toml` like
 # any other entry here.

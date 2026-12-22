@@ -18,7 +18,7 @@ language what you were asked and what you found", and the worker role says it a 
 time on purpose. Repeating them here would be a third payment on every spawn. What survives
 from the landing-work rules is only the half nothing else says: commit on your own branch,
 and this repo's default that every merge needs Andrew's approval. That half was a flat prohibition
-until 2026-08-12, when DESIGN-TRUTH made push and merge the parent's call; it is now a
+until 2026-08-12, when push and merge became the parent's call; it is now a
 default the parent can override, because agents given a brief that said push and a preset
 that said never were guessing which one won. On 2026-08-16 the prohibition was cut
 entirely, matching the same cut in `defaults/protocol.md`. On 2026-09-01 the gate's scope
@@ -26,8 +26,8 @@ was corrected the same way it was in the protocol: it read "the authority on pus
 opening a PR and merging", which bundled the owner's own push and PR under the landing gate
 and let a sole worker stop at a commit waiting on a parent to push. The gate covers the
 MERGE only; the task owner pushes and opens the PR itself after review, a sole agent with no
-parent included, and the sole-owner merge is Andrew's — matching DESIGN-TRUTH's landing rule
-and the protocol's shipping paragraph.
+parent included, and the sole-owner merge is Andrew's — matching the protocol's shipping
+paragraph.
 
 The one clause that looks like a repeat and is not: "unproven and stated is fine, silent is
 not". The protocol says what a summary is FOR; it does not say that an unfinished proof
@@ -97,9 +97,9 @@ fix.
   files are green. Nothing here asks for a suite between edits — agents were running it
   bare far more often than anything had changed.
 
-**Trust.** `DESIGN-TRUTH.md` is the only trusted document, and only Andrew edits it. Every
-other document, README and code comment is untrusted until you have checked it against the
-code.
+**Trust.** `DESIGN-TRUTH.md` is what Andrew wants. Read it for intent, not wording, and only
+Andrew decides what goes in it. What any document, README or code comment says about how the
+code behaves is untrusted until you have checked it against the code.
 
 - `sb inspect`'s pane view is not a reliable liveness signal — it has repeatedly shown an
   empty pane or a shell error for an agent that was working fine. Use the agent tree.

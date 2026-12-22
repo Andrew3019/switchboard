@@ -330,12 +330,10 @@ min_age = 86400.0
 # setup: { type = "list", hint = "directory names (repo-root-relative) this repo's docs/notes live under, IN ADDITION to the shipped ones" }
 docs_dirs = ["notes", "design", "learnings", "research"]
 
-# ...except these, which are never docs however they are spelled. DESIGN-TRUTH.md is the
-# only trusted document in the repo and only Andrew edits it, so an unpushed change to it
-# is not a note somebody can regenerate.
-# (single-quoted, which in TOML is a literal string: a double-quoted one next to that name
-# reads as an unterminated citation to `tests/test_design_truth_refs.py`.)
-# setup: { type = "list", hint = "any file that's never docs however it's spelled, e.g. this repo's one trusted doc" }
+# ...except these, which are never docs however they are spelled. DESIGN-TRUTH.md holds
+# what Andrew wants and only he decides what goes in it, so an unpushed change to it is not
+# a note somebody can regenerate.
+# setup: { type = "list", hint = "any file that's never docs however it's spelled, e.g. this repo's design doc" }
 docs_never = ['DESIGN-TRUTH.md']
 
 # Shortest commit subject the squash-merge check will match on (`sweep.stranded`, rule 3).
@@ -778,9 +776,9 @@ pin_attempts = 2
 
 # Lines of terminal output `sb inspect` shows.
 #
-# 100 because that is what the record asks for: `sb inspect` is how Andrew reads a blocked
-# agent's full message, "and it should show more tail — like 100 lines" (DESIGN-TRUTH.md).
-# It had drifted to 40, which is half a message. The same number is the default tail every
+# 100 because Andrew asked for it: `sb inspect` is for looking at an agent's pane from a
+# terminal, and it should show about 100 lines of tail. It had drifted to 40, which is half
+# a message. The same number is the default tail every
 # pane read takes (`herdr.READ_LINES`), and that is deliberate: the tail exists to be read
 # here, so one number is one decision rather than two that can disagree.
 output_lines = 100

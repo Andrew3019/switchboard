@@ -470,7 +470,7 @@ class NothingLeftInPythonTest(unittest.TestCase):
                 self.assertEqual(value, config.setting(key))
 
     def test_inspect_shows_the_tail_the_record_asks_for(self):
-        """DESIGN-TRUTH: `sb inspect` "should show more tail — like 100 lines". It had
+        """`sb inspect` should show about 100 lines of tail. It had
         drifted to 40. All three readers take the one setting, so a bump anywhere else is
         a second number that can disagree with this one."""
         from switchboard import herdr, output, status

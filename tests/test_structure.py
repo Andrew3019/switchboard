@@ -218,8 +218,7 @@ class WorktreeIsNotTopnessTest(Fixture, unittest.TestCase):
         self.assertEqual(self.h.calls_of("create_worktree"), [kid])
 
     def test_a_sub_orchestrators_whole_subtree_stays_in_one_space(self):
-        """Three deep. DESIGN-TRUTH: "A worker's whole subtree therefore stays in
-        that one space by default"."""
+        """Three deep. A worker's whole subtree stays in that one space by default."""
         lead = self.b.delegate("t", topic="t", role="lead", me=self._top())
         sub = self.b.delegate("t", topic="t", role="lead", me=lead)
         kid = self.b.delegate("t", topic="t", role="worker", me=sub)
@@ -240,8 +239,8 @@ class WorktreeIsNotTopnessTest(Fixture, unittest.TestCase):
 
 
 class BareAgentCannotDelegateTest(Fixture, unittest.TestCase):
-    """DESIGN-TRUTH: "An agent whose set lacks `spawn` is refused when it delegates, though
-    no role leaves it out now."
+    """An agent whose set lacks `spawn` is refused when it delegates, though no role leaves
+    it out now.
 
     Nothing enforced this before, and it was not hypothetical: a `worker`-role agent in the
     live store had spawned 17 children, orchestrators among them.
@@ -353,8 +352,8 @@ class BareAgentCannotDelegateTest(Fixture, unittest.TestCase):
 
 class TreeBoundaryTest(Fixture, unittest.TestCase):
     """Two entries, one boundary. Any other dispatcher's whole tree is invisible, and the
-    human crosses freely —
-    DESIGN-TRUTH: "Siblings are not invisible" + "Only agents have the scope constraints."
+    human crosses freely. Siblings are not invisible, and only agents have the scope
+    constraints.
 
     The boundary is a TOP's whole tree, not the caller's descendants. `cleanup` scopes to
     `_descendants(me)`, which is a tighter rule that belongs to that one verb; copying it

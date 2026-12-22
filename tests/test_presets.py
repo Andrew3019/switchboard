@@ -291,7 +291,7 @@ class ReadingAPresetTest(unittest.TestCase):
 
     def test_the_third_parameter_is_apply(self):
         """List, read, apply on one verb —
-        DESIGN-TRUTH: "`sb presets` needs a parameter to list, and one to apply the prompt"."""
+        `sb presets` needs a parameter to list and one to apply the prompt."""
         from switchboard import cli
 
         parser = cli.build_parser()

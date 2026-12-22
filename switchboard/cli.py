@@ -571,8 +571,7 @@ def build_parser() -> argparse.ArgumentParser:
     pr = cmd("presets", help="list available presets, print one, or apply one to yourself")
     pr.add_argument("name", nargs="?", help="print this preset instead of listing")
     # The third parameter asked for, next to list and read —
-    # DESIGN-TRUTH: "`sb presets` needs a parameter to list, and one to apply the prompt"
-    # — and applying pastes it into the caller's OWN session, the same path as any message,
+    # `sb presets` needs a parameter to list and one to apply the prompt, and applying pastes it into the caller's OWN session, the same path as any message,
     # so it arrives tagged and durable rather than as command output. No confirmation step
     # and no dry run — an agent that types this has already decided.
     pr.add_argument("--apply", action="store_true",
@@ -663,8 +662,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # No `new` here. A space is minted by ONE path — a top's `sb delegate` — and this verb
     # is what is left of workspaces once that is true: the two read/teardown halves, which
-    # are the human's, not an agent's. See DESIGN-TRUTH.md's "`sb workspace new` is
-    # deleted, provided the other commands cover it fully".
+    # are the human's, not an agent's.
     tk = cmd("task", help="tasks: what was asked for, its agents, pull requests and files")
     tsub = tk.add_subparsers(dest="tcmd", required=True, metavar="COMMAND")
 
@@ -1221,7 +1219,7 @@ def _scope(b: Broker, me: str, mine: bool) -> dict:
 
     `tree` is the boundary — the caller's own top's whole tree, siblings included, or
     `None` for the human, who is bounded by nothing —
-    DESIGN-TRUTH: "Only agents have the scope constraints."
+    Only agents have the scope constraints.
     `mine` is the `--mine` flag and still means the caller's own subtree, which is
     narrower; the flag asks for less and cannot ask for more.
 
@@ -2403,7 +2401,7 @@ def _dispatch(args, b: Broker, db, h: Herdr) -> int:
             # and that question waits on the board until somebody answers it. Saying so
             # beats printing "(no new messages)", which reads as "nothing needs you" and is
             # a different claim entirely. The board, not `sb status`: `sb board` is the
-            # human's surface (DESIGN-TRUTH.md), and an asking agent is a marked row there
+            # human's surface, and an asking agent is a marked row there
             # carrying its question (`board.wants_you`, `board.marker`).
             _emit(args,
                   "you have no inbox — agents that need you ASK, and an open question "

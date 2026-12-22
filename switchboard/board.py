@@ -41,7 +41,7 @@ stay as the record of what was proven; this is the version that is maintained.
 turn before anything called it. It is now called from `broker._open_board`, which
 every spawn reaches through `broker.delegate` — so every agent, not only a
 top-level orchestrator, opens with a board beside it. There is no declining it:
-every sb-made view is split with the board (DESIGN-TRUTH.md's "`--no-board`.").
+every sb-made view is split with the board, and there is no `--no-board`.
 """
 
 from __future__ import annotations
@@ -389,8 +389,8 @@ def marker(a) -> str:
     # AWAITING RESTORE before GONE, because the two are one reading apart and only one of
     # them is a death (§9). The word GONE is `status._attention`'s for the half that cannot
     # come back; this half has a checkout and a session and one command that fixes it, so
-    # the marker carries the command — the board is Andrew's view (DESIGN-TRUTH.md: "`sb
-    # status` is for agents; `sb board` is Andrew's view of the tree"), and a row that says
+    # the marker carries the command — `sb status` is for agents and
+    # `sb board` is Andrew's view of the tree, and a row that says
     # only GONE about an agent a single command brings back is the board telling him the
     # wrong thing about his own fleet. The wording matches the DRIFT line in
     # `status._attention` so the two surfaces say the same thing about one agent.
