@@ -1,12 +1,26 @@
 export type Mode = "light" | "dark";
 export type Picks = { you: string; bg: string; ok: string; bad: string };
-export type Look = { theme: Mode | "auto"; picks: Record<Mode, Picks> };
+export type Reading = { size: number; font: string; soft: boolean };
+export type Look = { theme: Mode | "auto"; picks: Record<Mode, Picks>; reading?: Reading };
 
 /** The four colours a person picks, as they come. Every other shade is worked out from them. */
 export const ORIGINAL: Record<Mode, Picks> = {
   light: { you: "#1d5bff", bg: "#ffffff", ok: "#17753f", bad: "#bd2618" },
   dark: { you: "#6a98ff", bg: "#1d1f23", ok: "#5cc98a", bad: "#ff8d80" },
 };
+
+/** Ready-made sets of picks, each for one mode. */
+export const PRESETS: { name: string; mode: Mode; pick: Picks }[] = [
+  { name: "Light", mode: "light", pick: ORIGINAL.light },
+  { name: "Paper", mode: "light", pick: { you: "#2f5fd0", bg: "#f5f0e6", ok: "#276634", bad: "#ac241d" } },
+  { name: "Soft grey", mode: "light", pick: { you: "#3a62c9", bg: "#eceef1", ok: "#1f6540", bad: "#a7271d" } },
+  { name: "Dark", mode: "dark", pick: ORIGINAL.dark },
+  { name: "Dim", mode: "dark", pick: { you: "#8aa8f0", bg: "#24262a", ok: "#79c79a", bad: "#f19a8f" } },
+  { name: "Terminal", mode: "dark", pick: { you: "#6a98ff", bg: "#0f1012", ok: "#74cf9a", bad: "#ff8d80" } },
+];
+
+/** How conversations and markdown pages are set. An empty font means the page's own sans. */
+export const READING: Reading = { size: 15, font: "", soft: false };
 
 /** A colour for each stage. `Done` is close to the text colour. */
 const STAGES = {
@@ -54,8 +68,8 @@ function until(colour: string, to: string, on: string[], least: number): string 
   return to;
 }
 
-/** Every shade of the page, from the four picks. `moved` names the picks that had to shift to stay readable. */
-export function derive(pick: Picks, mode: Mode) {
+/** Every shade of the page, from the four picks. `soft` dims the text toward the background. `moved` names the picks that had to shift to stay readable. */
+export function derive(pick: Picks, mode: Mode, soft = false) {
   const dark = mode === "dark";
   const far = dark ? WHITE : BLACK;
   const near = dark ? BLACK : WHITE;
@@ -71,7 +85,8 @@ export function derive(pick: Picks, mode: Mode) {
   const you = until(pick.you, far, [pane, panel.side], 3);
   const youBg = mix(pane, you, dark ? 0.2 : 0.075);
   const under = [...all, youBg];
-  const ink = until(mix(mix(far, pick.bg, dark ? 0.06 : 0), dark ? "#dfe6f5" : "#161a24", 0.9), far, under, 10);
+  const strong = mix(mix(far, pick.bg, dark ? 0.06 : 0), dark ? "#dfe6f5" : "#161a24", 0.9);
+  const ink = soft ? until(mix(strong, pane, 0.22), far, under, 7) : until(strong, far, under, 10);
   const ok = until(pick.ok, far, all, 4.6);
   const bad = until(pick.bad, far, all, 4.6);
   const shades = {

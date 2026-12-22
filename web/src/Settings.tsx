@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Look, Mode, ORIGINAL, Picks, derive } from "./colours";
+import { useMemo, useState } from "react";
+import { Look, Mode, ORIGINAL, PRESETS, Picks, READING, Reading, derive } from "./colours";
 
 const THEMES: [Look["theme"], string][] = [["light", "Light"], ["dark", "Dark"], ["auto", "Automatic"]];
 const COLOURS: [keyof Picks, string, string][] = [
@@ -9,6 +9,69 @@ const COLOURS: [keyof Picks, string, string][] = [
   ["bad", "Stuck and failing", "Triangles and warnings"],
 ];
 const CODE = /^#[0-9a-f]{6}$/;
+const BUILT_IN: [string, string][] = [["", "Geist"], ["Geist Mono", "Geist Mono"], ["system-ui", "This computer's own"]];
+const FONTS = [
+  "SF Mono", "Menlo", "Monaco", "JetBrains Mono", "Fira Code", "IBM Plex Mono", "Cascadia Code", "Source Code Pro",
+  "Hack", "Iosevka", "MesloLGS NF", "MesloLGS Nerd Font Mono", "PT Mono", "Andale Mono", "Ubuntu Mono", "Courier New",
+  "Helvetica Neue", "Inter", "Georgia", "Charter",
+];
+
+/** Whether the browser draws `name` from a font on this computer, judged by text width against two fallbacks. */
+function installed(name: string) {
+  const pen = document.createElement("canvas").getContext("2d")!;
+  const sample = "mmmmmmmmmmlli10OO";
+  return ["monospace", "serif"].some((base) => {
+    pen.font = `40px ${base}`;
+    const without = pen.measureText(sample).width;
+    pen.font = `40px "${name}", ${base}`;
+    return pen.measureText(sample).width !== without;
+  });
+}
+
+function ReadingSettings({ reading, setReading }: { reading: Reading; setReading: (next: Reading) => void }) {
+  const found = useMemo(() => FONTS.filter(installed), []);
+  const fonts: [string, string][] = [...BUILT_IN, ...found.map((f): [string, string] => [f, f])];
+  const listed = fonts.some(([value]) => value === reading.font);
+  const [typed, setTyped] = useState(listed ? "" : reading.font);
+  return (
+    <div className="rd">
+      <h4>Reading</h4>
+      <p className="q">For agent conversations and markdown files.</p>
+      <label>
+        <span>Text size <span className="q">{reading.size}px</span></span>
+        <input type="range" min={12} max={20} step={0.5} value={reading.size} onChange={(e) => setReading({ ...reading, size: Number(e.target.value) })} />
+      </label>
+      <label>
+        <span>Font</span>
+        <select value={listed ? reading.font : "other"} onChange={(e) => {
+          if (e.target.value === "other") return;
+          setTyped("");
+          setReading({ ...reading, font: e.target.value });
+        }}>
+          {fonts.map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+          <option value="other" disabled={!typed}>{typed || "Another, typed below"}</option>
+        </select>
+      </label>
+      <input
+        className="fi"
+        type="text"
+        aria-label="Another font on this computer"
+        placeholder="Another font on this computer"
+        spellCheck={false}
+        value={typed}
+        onChange={(e) => {
+          setTyped(e.target.value);
+          setReading({ ...reading, font: e.target.value.trim() });
+        }}
+      />
+      <div className="seg" role="group" aria-label="Text brightness">
+        <button aria-pressed={!reading.soft} onClick={() => setReading({ ...reading, soft: false })}>Full contrast</button>
+        <button aria-pressed={reading.soft} onClick={() => setReading({ ...reading, soft: true })}>Softer text</button>
+      </div>
+      <p className="q">Softer text applies to the whole page.</p>
+    </div>
+  );
+}
 
 function Colour({ name, hint, value, onPick }: {
   name: string; hint: string; value: string; onPick: (code: string) => void;
@@ -40,7 +103,8 @@ export function Settings({ look, setLook, mode, resetSizes }: {
   look: Look; setLook: (look: Look) => void; mode: Mode; resetSizes?: () => void;
 }) {
   const picks = look.picks[mode];
-  const { moved } = derive(picks, mode);
+  const reading = { ...READING, ...look.reading };
+  const { moved } = derive(picks, mode, reading.soft);
   const setPicks = (next: Picks) => setLook({ ...look, picks: { ...look.picks, [mode]: next } });
   const said = [
     moved.bg && `The background is shown a little ${mode === "dark" ? "darker" : "lighter"} than you picked, so text stays readable.`,
@@ -58,6 +122,23 @@ export function Settings({ look, setLook, mode, resetSizes }: {
         </div>
       </div>
       <div>
+        <h4>Colour sets</h4>
+        <div className="sets">
+          {PRESETS.map(({ name, mode: on, pick }) => {
+            const shades = derive(pick, on).shades;
+            const chosen = mode === on && (Object.keys(pick) as (keyof Picks)[]).every((k) => picks[k] === pick[k]);
+            return (
+              <button key={name} aria-pressed={chosen} onClick={() => setLook({ ...look, theme: on, picks: { ...look.picks, [on]: pick } })}>
+                <span className="chip" style={{ background: shades.pane, borderColor: shades.line }}>
+                  <i style={{ background: shades.you }} /><b style={{ background: shades.ink }} />
+                </span>
+                {name}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      <div>
         <h4>Colours in {mode}</h4>
         {COLOURS.map(([key, name, hint]) => (
           <Colour key={key} name={name} hint={hint} value={picks[key]} onPick={(code) => setPicks({ ...picks, [key]: code })} />
@@ -67,6 +148,7 @@ export function Settings({ look, setLook, mode, resetSizes }: {
           <button className="b" onClick={() => setPicks(ORIGINAL[mode])}>Back to the original colours</button>
         )}
       </div>
+      <ReadingSettings reading={reading} setReading={(next) => setLook({ ...look, reading: next })} />
       {resetSizes && (
         <div>
           <h4>Panels</h4>
