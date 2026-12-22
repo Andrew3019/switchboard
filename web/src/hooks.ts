@@ -1,6 +1,6 @@
 import { RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { HttpError, RepoState, getJSON } from "./api";
-import { Look, Mode, ORIGINAL, TERMINAL, derive } from "./colours";
+import { Look, Mode, ORIGINAL, READING, TERMINAL, derive } from "./colours";
 
 export function useTitle(title: string) {
   useEffect(() => {
@@ -127,8 +127,12 @@ export function useLook() {
   const mode: Mode = look.theme === "auto" ? (dark ? "dark" : "light") : look.theme;
   useLayoutEffect(() => {
     const { style } = document.documentElement;
-    const shades = { ...derive(look.picks[mode], mode).shades, ...TERMINAL[mode] };
+    const reading = { ...READING, ...look.reading };
+    const shades = { ...derive(look.picks[mode], mode, reading.soft).shades, ...TERMINAL[mode] };
     for (const [name, colour] of Object.entries(shades)) style.setProperty(`--${name}`, colour);
+    style.setProperty("--rs", `${reading.size}px`);
+    const family = reading.font === "system-ui" ? "system-ui" : `"${reading.font.replace(/["\\;]/g, "")}"`;
+    style.setProperty("--rf", reading.font ? `${family}, var(--f)` : "var(--f)");
     style.colorScheme = mode;
   }, [look, mode]);
   return { look, setLook, mode };
