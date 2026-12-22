@@ -32,7 +32,7 @@ what now speaks on it. No new hook, no new settings entry, no new process: the h
 already fired once per turn returns a line when a rule applies to that agent, and the empty
 string, exactly as before, when none does.
 
-Three pieces:
+Four pieces:
 
 * `settings_file()` writes the per-repo settings JSON that carries BOTH hooks — and the
   directory grant that lets an agent write the notes and briefs the protocol asks it for —
@@ -45,6 +45,9 @@ Three pieces:
   private `CODEX_HOME` rather than a settings JSON handed over as `--settings`.
 * `mark_turn()` is the signal, written by `bin/sb-activity-hook` at the start of a turn
   and by `run()` at the end of one.
+* `_attach_message()` copies the reply a turn ended on onto the question or report the agent
+  filed before it. The agent runs the command first because Claude Code often keeps only a
+  summary of text written before a tool call, while `Stop` carries the last reply whole.
 
 Verified against the real CLI rather than the docs (2026-08-11): with `--settings <file>`
 and **no** `--bare`, the hook fires; `--bare` skips hooks entirely.
@@ -71,6 +74,7 @@ from . import config
 from . import guidance
 from . import output
 from . import store
+from . import validate
 
 HUMAN = config.setting("vocabulary.human")
 MAIN_ROLE = config.setting("vocabulary.main_role")
@@ -78,6 +82,7 @@ SENDERS = re.compile(r"^\[sb: from ([^\]\n]*)\]", re.M)
 TASK_SUFFIX = re.compile(r"\s*\(task [^)]*\)")
 CUT_SUFFIX = re.compile(r"\s*… \[\+\d+ chars\]$")
 SAID_LINES = 3
+MESSAGE_MIN = 80                # characters a chat message needs before it can be a question's
 SAID_CLIP = 300
 
 _SETTINGS_DIRNAME = "hooks"
@@ -222,10 +227,10 @@ def codex_hook_commands(cwd: Optional[Path] = None) -> dict[str, str]:
     all this returns. `switchboard/codex.py` turns it into TOML; the matcher, the shape and
     the timeout are its business, not this file's.
 
-    NOTHING HERE CAN LOOP ANY MORE, and that is worth naming because it used to be the
+    NOTHING HERE CAN LOOP, and that is worth naming because it used to be the
     delicate part. openai/codex#37937 is an open bug in which a Stop hook that keeps
     blocking loops with no escape at all; the gate that could do that is gone (#325) and
-    `run` returns `{}` unconditionally, so the shared decision cannot meet that bug.
+    `run` blocks only when `stop_hook_active` is unset, so it cannot meet that bug.
 
     Returns {} rather than raising, for `stop_hook_args`' reason: the signal is worth a
     lot, but not a spawn.
@@ -439,6 +444,39 @@ def _last_said(payload: dict) -> str:
     return text if len(text) <= SAID_CLIP else text[:SAID_CLIP] + "…"
 
 
+def _message(payload: dict) -> Optional[str]:
+    """The reply this turn ended on, or None if it is too short to be a message. One that sb asked
+    for counts at any length."""
+    said = validate._CONTROL.sub("", payload.get("last_assistant_message") or "").strip()
+    return said if len(said) >= MESSAGE_MIN or (said and payload.get("stop_hook_active")) else None
+
+
+def _attach_message(db: sqlite3.Connection, row: sqlite3.Row, payload: dict) -> Optional[str]:
+    """Copy the reply a turn ended on onto the question or report filed before it.
+
+    -> what to tell the agent when its question still needs a message, once per turn end."""
+    questions = [(q["id"], parts) for q in store.open_questions(db, asker=row["name"], target=HUMAN)
+                 if q["escalated_at"] is None and (parts := json.loads(q["parts"] or "{}"))
+                 and not parts.get("context") and "message" not in parts]
+    message = _message(payload)
+    if questions and not message and not payload.get("stop_hook_active"):
+        return config.prompt("notify.question_without_message", _repo())
+    if not questions and not message:
+        return None
+    began = db.execute("SELECT id FROM events WHERE kind='turn_start' AND "
+                       "json_extract(payload, '$.target')=? ORDER BY id DESC LIMIT 1",
+                       (row["name"],)).fetchone()
+    with store.mutation(db):
+        for qid, parts in questions:
+            db.execute("UPDATE questions SET parts=? WHERE id=?",
+                       (json.dumps({**parts, "message": message}), qid))
+        if message:
+            db.execute("UPDATE events SET payload=json_set(payload, '$.more', ?) WHERE id="
+                       "(SELECT MAX(id) FROM events WHERE agent=? AND kind='done' AND id>?)",
+                       (message, row["name"], began["id"] if began else 0))
+    return None
+
+
 def _usage_limit_record(payload: dict) -> Optional[tuple[int, str]]:
     """The five-hour quota record at the end of this StopFailure transcript."""
     transcript = payload.get("transcript_path")
@@ -505,9 +543,10 @@ def _open(stdin_text: str, db_path: Optional[Path]) -> tuple[dict, Optional[sqli
 
 
 def run(stdin_text: str, db_path: Optional[Path] = None) -> dict[str, Any]:
-    """The `Stop` hook: payload in, hook response out. -> always `{}`.
+    """The `Stop` hook: payload in, hook response out. -> usually `{}`.
 
-    The empty object lets the turn end, and it is the ONLY thing this returns now. The gate
+    The empty object lets the turn end. The one exception is a question to Andrew filed with no
+    message for him to read: the agent is asked for it, once (`stop_hook_active`). The gate
     that used to answer `{"decision": "block", "reason": …}` here is gone (#325): an agent
     that ends a turn without reporting simply ends, and the silence surfaces on the board
     rather than being argued with in the pane. The shape is kept — a dict the caller
@@ -525,6 +564,13 @@ def run(stdin_text: str, db_path: Optional[Path] = None) -> dict[str, Any]:
     payload, db = _open(stdin_text, db_path)
     if db is None:
         return {}
+    try:
+        a = _agent_row(db, payload)
+        if a is not None and (missing := _attach_message(db, a, payload)):
+            db.close()
+            return {"decision": "block", "reason": missing}
+    except Exception:                            # noqa: BLE001 — the turn edge matters more
+        pass
     try:
         mark_turn(payload, db, store.TURN_IDLE)
     except Exception:                            # noqa: BLE001 — never trap an agent

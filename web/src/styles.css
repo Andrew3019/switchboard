@@ -362,6 +362,9 @@ select option { background: var(--pane); color: var(--ink); }
 .dq { font-size: 24px; line-height: 31px; letter-spacing: -0.016em; margin: 6px 0 10px; overflow-wrap: anywhere; }
 .ctx { font-size: 15px; line-height: 1.6; color: var(--ink2); max-width: 72ch; white-space: pre-wrap; overflow-wrap: anywhere; }
 .ctx.first { margin-bottom: 12px; }
+.md.asked { max-width: 72ch; }
+.opened .ce > .md.asked { font-size: 15px; }
+.alsoq .md.asked { font-size: 13px; margin-top: 4px; }
 .links { margin-top: 14px; }
 .links .b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .since { font-size: 13px; line-height: 1.5; margin-top: 14px; white-space: pre-wrap; }

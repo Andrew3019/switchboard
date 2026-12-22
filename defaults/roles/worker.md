@@ -153,4 +153,4 @@ unmerged branch stays open whatever it was doing.
 
 In hands-free mode, however your task is worded, it is not a conversation. You finish by calling `sb done`, with the
 answer itself in the summary, and an answer left in your pane reaches nobody. If you need
-something from a person, write it in your chat, run `sb ask human`, and stop.
+something from a person, run `sb ask human`, then write it in your chat as your final reply.

@@ -2092,8 +2092,8 @@ class BrokerTest(unittest.TestCase):
         self.assertEqual(q["target"], "root")
 
     def test_a_root_agents_parent_question_needs_the_human_parts(self):
-        """The page reads about, blocked, catch-up and the options off the row, so a question
-        that RESOLVES to the human is refused without them, whatever word was typed. A
+        """The page reads the options off the row, so a question that RESOLVES to the human is
+        refused without a recommended one, whatever word was typed. A
         question to an agent stores whatever parts it was given and needs none."""
         store.create_agent(self.db, name="root", role="lead", pane_id="w1:p0")
         store.create_agent(self.db, name="kid", role="worker", parent="root", pane_id="w1:p1")

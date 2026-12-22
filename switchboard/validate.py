@@ -82,11 +82,6 @@ _BAD_IN_REF = re.compile(r"[\x00-\x20~^:?*\[\\\x7f]")
 _URL = re.compile(r"https?://\S+\Z", re.I)
 _SCHEME = re.compile(r"[a-z][a-z0-9+.-]*:", re.I)
 
-# The parts a question to a person must carry, as (key in `parts`, the flag that sets it).
-HUMAN_QUESTION_PARTS = (("about", "--about"), ("context", "--context"),
-                        ("blocked", "--blocked"), ("catch_up", "--catch-up"),
-                        ("options", "--recommend"))
-
 
 class Invalid(ValueError):
     """A caller's argument is unusable. The message is written for the person who typed
@@ -170,10 +165,10 @@ def reason(value: Optional[str], field: str = "reason") -> str:
                    f"may carry" if len(v) > MAX_QUESTION_LINE else "must be a single line")
         raise Invalid(
             f"{field} {problem}. It is the one-line decision, a headline, NOT the "
-            f"message the human reads — they read your own chat, and the parts you pass "
-            f"with the other flags. So do not shorten or "
-            f"flatten your message to fit: leave it whole, as the last thing in your "
-            f"chat, where they will read it, and keep this field to one line naming the "
+            f"message the human reads — they read the chat reply you end your turn on, "
+            f"which sb copies onto their page. So do not shorten or "
+            f"flatten your message to fit: write it whole, as your "
+            f"final reply after this command, and keep this field to one line naming the "
             f"decision you are waiting for."
         )
     return v
@@ -185,9 +180,9 @@ def question_parts(*, about: Optional[str] = None, context: Optional[str] = None
                    cwd: str) -> Optional[dict]:
     """The structured parts of `sb ask`, as stored in `questions.parts`. None if none given.
 
-    The text parts never reach herdr, so they may be multi-line. `context` is the whole
-    explanation from the agent's chat — the human may read only the page — so it is capped
-    like a message, not like a part. A file link is resolved
+    The text parts never reach herdr, so they may be multi-line. `context` replaces the
+    final reply that `hooks._attach_message` adds as `message`, so it is capped like a message,
+    not like a part. A file link is resolved
     against `cwd` and stored in full, symlinks followed, because whoever reads it later
     stands somewhere else.
     """
@@ -214,15 +209,12 @@ def question_parts(*, about: Optional[str] = None, context: Optional[str] = None
 
 
 def human_question(parts: Optional[dict]) -> None:
-    """Refuse a question to a person that is missing a part the page needs to show it."""
-    missing = [flag for key, flag in HUMAN_QUESTION_PARTS if not (parts or {}).get(key)]
-    if missing:
+    """Refuse a question to a person that recommends nothing."""
+    if not (parts or {}).get("options"):
         raise Invalid(
-            f"a question to the human needs {', '.join(missing)}: what the work is about, "
-            f"everything they need to know to answer (the explanation from your chat), "
-            f"what is blocked until they answer, what happened since they last replied to "
-            f"you, and the option you recommend. They read these on their page beside "
-            f"the one-line decision.")
+            "a question to the human needs --recommend, the option you recommend. They read "
+            "it on their page beside the one-line decision and your final reply, which "
+            "sb copies there.")
 
 
 def _option(value: str, field: str) -> dict:
