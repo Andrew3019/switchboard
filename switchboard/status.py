@@ -702,6 +702,7 @@ class AgentStatus:
     # The start of the reply this agent ended its turn on, while that reply answered Andrew
     # and nothing else explains the idleness. None otherwise.
     your_turn: Optional[str] = None
+    mode: Optional[str] = None
 
     @property
     def restorable(self) -> bool:
@@ -1230,7 +1231,7 @@ class AgentStatus:
             # Derived in `collect` and carried for the same reason `liveness` is: a
             # renderer reading a published envelope cannot recompute it: `derived_state`
             # needs the whole fleet's obligations.
-            "derived_state", "your_turn",
+            "derived_state", "your_turn", "mode",
         )}
         # Derived, but part of the contract: a consumer must not have to re-derive drift
         # from a rule that lives in this file.
@@ -1620,7 +1621,10 @@ def _bound_waits(agents: list, awaited_children: dict, awaiting_reply: dict) -> 
     declaration for its window — so a row carrying one is left to that mechanism whatever its
     children are doing. Two opinions about one declaration is how the fleet comes to say
     "waiting" on one readout and "stalled" on the next.
+
+    An agent in discussion never breaks: Andrew is talking with it, and it owes no `sb done`.
     """
+    from . import store
     was = {a.name: a.derived_state for a in agents}
     live = {a.name: a for a in agents}
 
@@ -1632,7 +1636,7 @@ def _bound_waits(agents: list, awaited_children: dict, awaiting_reply: dict) -> 
 
     for a in agents:
         if (a.stalled or a.idle_excuse is None or a.wait_excuse is not None
-                or a.idle < STALL_THRESHOLD):
+                or a.idle < STALL_THRESHOLD or a.mode == store.DISCUSSION):
             continue
         if a.derived_state == WAITING_ON_CHILD:
             # The table's own pair: a child that is `stalled` or is itself `waiting on
@@ -1971,6 +1975,7 @@ def collect(
         your_turn = (row["your_turn"] if "your_turn" in row.keys()
                      and row["role"] != MAIN_ROLE else None)
         dismissed = bool(your_turn is not None and row["your_turn_dismissed"])
+        discussing = store.mode_of(row) == store.DISCUSSION
         # Whether this agent's turn is OVER. The one question `stalled` actually asks,
         # answered by our own signal where we have one and by herdr where we do not. Before
         # the signal existed this line WAS the whole of it, and it is the line that broke:
@@ -2004,6 +2009,7 @@ def collect(
                   else "waiting on you, dismissed" if dismissed
                   else "waiting on you" if your_turn is not None
                   else "starting up" if starting
+                  else "waiting on you" if discussing
                   # LAST, so a row that has a reason of its own says that reason instead:
                   # every excuse above is a fact about the agent, and this one is only
                   # "not long enough to mean anything yet". See STALLED_FLOOR.
@@ -2038,7 +2044,7 @@ def collect(
             awaiting_task=awaiting,
             agent=(name in awaiting_reply or name in asked_agents),
             external=(wait_is_fresh and wait_mode == "background"),
-            your_turn=your_turn is not None)
+            your_turn=your_turn is not None or discussing)
         agents.append(AgentStatus(
             name=name,
             role=row["role"],
@@ -2085,6 +2091,7 @@ def collect(
             derived_state=derived,
             your_turn=(your_turn if idle and excuse == "waiting on you"
                        and derived == WAITING_ON_HUMAN else None),
+            mode=store.mode_of(row),
             wait_expired=wait_expired and idle and excuse is None,
             wait_excuse=wait_excuse,
             # `unended` and not `running`, so a row carrying the legacy `blocked` state,
@@ -2199,7 +2206,17 @@ def collect(
         # debounce for those rows and becomes the durable record of when the session went
         # away — which is the one §9 field that was genuinely not persisted before, and is
         # what `Broker._crash_time` needs to place an old absence on the clock at all.
+        #
+        # An idle discussion whose pane went while this herdr was running was closed by
+        # Andrew, so it is recorded too. One spawned before this herdr started and not
+        # restored since may only have lost its pane to the restart.
         restorable = {a.name for a in agents if a.restorable}
+        talks = [a for a in agents if a.gone and a.restorable and a.turn == TURN_IDLE
+                 and a.mode == store.DISCUSSION]
+        if talks and (up_since := h.started_at()) is not None:
+            restorable -= {a.name for a in talks} & {r["agent"] for r in db.execute(
+                "SELECT DISTINCT agent FROM events WHERE kind IN "
+                "('delegate','restore','start','fork') AND created_at>?", (int(up_since),))}
         if tracks_absence:
             absent = _confirmed_gone(db, absent, absent_since, now, keep=restorable)
         _record_gone(db, [n for n in absent if n not in restorable])
@@ -2596,14 +2613,20 @@ def _record_gone(db: sqlite3.Connection, names: list[str]) -> None:
         # Read BEFORE the write, because the write is what makes it `failed`: the parent
         # and the task are what the message is made of.
         row = store.get_agent(db, name)
+        # Andrew ends a discussion by closing its pane, so between turns that is no failure.
+        closed = (row is not None and store.mode_of(row) == store.DISCUSSION
+                  and row["turn"] == TURN_IDLE)
+        end = "done" if closed else GONE_STATE
         changed = db.execute(
             f"UPDATE agents SET state=?, ended_at=COALESCE(ended_at, ?) "
             f"WHERE name=? AND state IN ({reapable})",
-            (GONE_STATE, ts, name, *REAPABLE)).rowcount
+            (end, ts, name, *REAPABLE)).rowcount
         if not changed:
             db.commit()                  # nothing of ours to keep; do not hold the lock
             continue
-        parent = row["parent"] if row else None
+        if closed:
+            db.execute("UPDATE agents SET pane_id=NULL WHERE name=?", (name,))
+        parent = row["parent"] if row and not closed else None
         if parent:
             # Same connection, so this call's own commit is what makes the state change
             # durable too — the failure and the ping land together or not at all. Its
@@ -2617,7 +2640,7 @@ def _record_gone(db: sqlite3.Connection, names: list[str]) -> None:
         # The distinction the state column does not carry: this end was observed, not
         # reported. See GONE_STATE. `told` is who the ping was written for, so the log
         # says whether anybody was reachable at all.
-        store.log_event(db, kind="gone", agent=name, state=GONE_STATE, told=parent)
+        store.log_event(db, kind="gone", agent=name, state=end, told=parent)
 
 
 def _failure_note(name: str, task: Optional[str]) -> str:

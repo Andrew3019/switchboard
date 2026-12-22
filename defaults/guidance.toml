@@ -41,10 +41,12 @@
 #           rule that silently never fires. There is deliberately NO free-text condition and
 #           no "is this non-trivial" judgement: a rule either has an observable it turns on
 #           or it does not belong here.
-#   repeat  `every-time`, `once`, or `once-until-clear` (the default). `once` is for a fact
-#           that is worth saying exactly once per agent; `once-until-clear` says it again
-#           only if the state went away and came back, which is what makes a recurring
-#           situation recur without turning into a per-turn drip.
+#   repeat  `every-time`, `once`, or `once-until-clear` (the default). `every-time` goes
+#           with every message, and with command output only if the rule names a `command`.
+#           `once` is for a fact that is worth saying exactly once per agent;
+#           `once-until-clear` says it again only if the state went away and came back,
+#           which is what makes a recurring situation recur without turning into a per-turn
+#           drip.
 #
 # PRECEDENCE. Most specific wins the ORDER things are said in, not the right to be said:
 # live-state (`when`/`holds`/`lacks`) first, then `command`, then `role`, then global, ties
@@ -54,6 +56,15 @@
 # blocks; arrays JOIN, so the shipped rows survive. The file is read afresh EVERY TURN, so
 # an edit here reaches agents that are already running — including this one — on their next
 # turn. That is the point of it being data.
+
+
+# DISCUSSION MODE. This row is what tells an agent its mode, so it goes with every message, and an
+# agent that stops seeing it is hands-free. `protocol.md` quotes its first two words.
+[[rule]]
+id = "discussion-mode"
+when = [{fact = "mode", op = "==", value = "discussion"}]
+repeat = "every-time"
+text = "Discussion mode. Andrew is here with you. Answer in chat and stop. Do not ask or report through sb unless Andrew asks."
 
 
 # REPORTS are a summary channel, not a transcript. The fact is evaluated after `done` or
@@ -90,7 +101,7 @@ text = "A child of yours has finished on a branch of its own. `sb merge <child>`
 # legitimate status read; when no child is live, there is no reason to mention waiting.
 [[rule]]
 id = "wait-for-children-instead-of-status-poll"
-when = [{fact = "live_children", op = ">=", value = 1}]
+when = [{fact = "live_children", op = ">=", value = 1}, {fact = "mode", op = "!=", value = "discussion"}]
 repeat = "once-until-clear"
 text = "When children are what you are waiting on, end the turn with `sb waiting --all` (or `sb waiting --any` for the first result); use plain `sb waiting` for provider work, rather than polling with repeated `sb status`."
 
@@ -180,7 +191,7 @@ text = "Three things to get right at a spawn. WHO: a `worker` owns an outcome an
 # still integrating should stay in the chain, not hand its fan-out upward.
 [[rule]]
 id = "hand-children-up-when-you-step-out"
-when = [{fact = "live_children", op = ">=", value = 1}]
+when = [{fact = "live_children", op = ">=", value = 1}, {fact = "mode", op = "!=", value = "discussion"}]
 repeat = "once"
 text = "You have children still working. Finishing normally is fine — they keep running and their summaries reach you. But if you are stepping OUT of the chain rather than integrating them — you spawned somebody to carry the work on and your own part is over — `sb done --preserve-children` hands your live children up to your own parent instead of leaving them under an agent that has finished. They keep their panes, checkouts and work, and your summary is the hand-off note their new parent reads."
 

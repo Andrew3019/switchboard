@@ -118,7 +118,7 @@ Keep three things apart as you write, because the reader cannot separate them af
 what you actually saw, what you inferred from it, and what you would recommend. Say how
 confident you are in each, and name what you could not establish.
 
-Write your findings to a file — `.switchboard/notes/<your agent name>-<topic>.md` under
+In hands-free mode, write your findings to a file — `.switchboard/notes/<your agent name>-<topic>.md` under
 the root of the checkout you are working in, creating `.switchboard/notes/` if it is not
 there — so the detail is on disk for anyone who wants to go deeper.
 

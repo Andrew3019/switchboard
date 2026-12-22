@@ -1423,6 +1423,19 @@ class StatusTest(unittest.TestCase):
         self.assertEqual(a.idle_excuse, "waiting on an answer from a person")
         self.assertEqual(a.derived_state, status.WAITING_ON_HUMAN)
 
+    def test_a_discussion_is_not_stalled_while_its_worker_waits_on_a_review(self):
+        for name, parent in (("r", None), ("w", "r"), ("rev", "w")):
+            store.create_agent(self.db, name=name, role="worker", parent=parent)
+        later = store.now() + int(status.STALL_THRESHOLD) + 1
+        def r():
+            return self.by_name(status.collect(self.db, FakeHerdr(
+                [alive("r", "idle"), alive("w", "idle"), alive("rev", "working")]), now=later))["r"]
+        self.assertTrue(r().stalled)
+        self.db.execute("UPDATE agents SET mode='discussion' WHERE name='r'")
+        self.db.commit()
+        self.assertFalse(r().stalled)
+        self.assertEqual(r().idle_excuse, "waiting on children")
+
     def test_waiting_on_human_outranks_waiting_on_child(self):
         """Appendix A's ordering intent: a lead that asked a person something is waiting on
         the person, not on a child that happens to still be alive."""
@@ -1795,6 +1808,7 @@ _STATUS_JSON_SAMPLE = {                                  # a minimal legal argv 
     "tell": ["w1", "hi"], "inbox": [], "waiting": [],
     "done": ["finished"], "ask": ["human", "which branch?"], "answer": ["1", "main"],
     "resolve": ["1"], "withdraw": ["1"], "escalate": ["1"], "dismiss": ["w1"], "questions": [],
+    "mode": ["w1", "discussion"],
     # Summary optional — a bare `sb close` is the silent self-close.
     "close": [],
     "status": [], "presets": [], "models": [], "init": [], "doctor": [],

@@ -22,7 +22,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from switchboard import hooks, status, store  # noqa: E402
+from switchboard import config, hooks, status, store  # noqa: E402
 from switchboard.herdr import Herdr  # noqa: E402
 from tests.test_herdr import AGENT_JSON, FakeHerdr, ok  # noqa: E402
 
@@ -125,6 +125,65 @@ class YourTurnTest(unittest.TestCase):
         self.assertIsNotNone(a.your_turn)
         a = self.turn("and the other one?", background_tasks=[{"id": "b1"}])
         self.assertIsNone(a.your_turn)
+
+    def test_a_discussion_waits_on_andrew_whoever_sent_the_last_message(self):
+        store.create_agent(self.db, name="r1", role="researcher", session_id="s1")
+        self.assertTrue(self.turn("[sb: from w1] it is built").stalled)
+        self.db.execute("UPDATE agents SET mode='discussion'")
+        self.db.commit()
+        a = self.collect()
+        self.assertFalse(a.stalled)
+        self.assertIsNone(a.your_turn)
+        self.assertIsNotNone(self.turn("[sb: from w1] it is built").your_turn)
+        a = self.turn("[sb: from w1] ok", background_tasks=[{"id": "b1"}])
+        self.assertIsNone(a.your_turn)
+        store.set_state(self.db, "r1", "done")
+        self.assertIsNotNone(self.turn("and that one?").your_turn)
+
+    def test_the_discussion_line_goes_with_every_message_and_stops_with_the_mode(self):
+        store.create_agent(self.db, name="r1", role="researcher", session_id="s1")
+        def heard():
+            return hooks.run_activity(json.dumps({"session_id": "s1", "prompt": "hi"}),
+                                      db_path=self.path)
+        self.assertEqual(heard(), "")
+        self.db.execute("UPDATE agents SET mode='discussion'")
+        self.db.commit()
+        for _ in range(3):
+            self.assertIn("[sb: guidance] Discussion mode.", heard())
+        self.db.execute("UPDATE agents SET mode='hands-free'")
+        self.db.commit()
+        self.assertEqual(heard(), "")
+
+    def test_a_discussion_closed_in_herdr_is_finished_and_a_herdr_restart_is_not(self):
+        from tests import test_status
+        now = store.now()
+        for started, mode, end in ((now - 900, "discussion", "done"),
+                                   (now - 30, "discussion", "working"),
+                                   (now - 900, "hands-free", "working")):
+            with self.subTest(started=started - now, mode=mode):
+                name = f"r{started}{mode[0]}"
+                store.create_agent(self.db, name=name, role="researcher", session_id=name,
+                                   cwd=self.tmp.name)
+                self.db.execute("UPDATE agents SET mode=? WHERE name=?", (mode, name))
+                store.set_turn(self.db, name, store.TURN_IDLE)
+                self.db.execute("UPDATE agents SET pane_id='p1' WHERE name=?", (name,))
+                store.log_event(self.db, kind="delegate", agent=name)
+                self.db.execute("UPDATE events SET created_at=? WHERE agent=?", (now - 60, name))
+                store.log_event(self.db, kind="question_answered", agent=name)
+                h = test_status.FakeHerdr()
+                h.started_at = lambda: started
+                for at in (now, now + status.GONE_CONFIRM_GRACE + 1):
+                    status.collect(self.db, h, now=int(at))
+                row = store.get_agent(self.db, name)
+                self.assertEqual((row["state"], row["pane_id"]),
+                                 (end, None if end == "done" else "p1"))
+
+    def test_the_switch_to_hands_free_is_not_andrew_talking(self):
+        store.create_agent(self.db, name="r1", role="researcher", session_id="s1")
+        self.assertIsNotNone(self.turn("which cache?").your_turn)
+        a = self.turn("[sb: from human] " + config.prompt("notify.hands_free"))
+        self.assertIsNone(a.your_turn)
+        self.assertTrue(a.stalled)
 
     def test_mail_mid_reply_wakes_resumes_and_task_titles_are_not_andrew(self):
         store.create_agent(self.db, name="r1", role="researcher", session_id="s1")

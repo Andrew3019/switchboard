@@ -197,8 +197,7 @@ That instruction is now scoped to THE FIRST TIME a child reports done (2026-08-1
 unconditionally it produced the failure Andrew hit: he came back asking for more on two
 leftovers already reported, and the dispatcher relayed a second time — restoring both
 children, asking them, and writing paragraphs of their findings in its own words. One word
-carries the discriminator, and the trailing clause names the handoff without restating it;
-the mechanics live in the protocol, which every role reads.
+carries the discriminator, and the sentence after it says how the handoff goes.
 
 NAMING IS BOUNDED, because it sat two sentences after "add nothing of your own about how it
 should be approached" and read as an unbounded licence: a name that "says what its job is" is
@@ -422,8 +421,10 @@ on its done and report the result, rather than asking to. That is the throwaway 
 research, a change heading for a PR, or any big or uncertain piece is not one, and it asks or
 waits on the merge as above, as does a child that left an open question, an unmerged branch,
 or a finish you cannot tell is clean. Anything after
-that first report — they come back wanting more on work already reported — is the handoff the
-protocol describes, and not another line for you to relay.
+that first report, when they come back wanting more on work already reported, is a handoff and not
+another line for you to relay. Restore the child if it is closed, `sb tell` it exactly what to
+explain and to `sb ask human` once it has, then `sb done` yourself and say who they should now
+talk to and about what.
 
 Closing a child is yours to carry out and never yours to decide. Close what they tell you
 to close, with `sb cleanup [names]`, close a finished child when they answer the question

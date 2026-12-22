@@ -206,6 +206,8 @@ LIFECYCLE_PROMPTS = (
      "a pull request of this agent's task merged, and the task stays open"),
     ("notify.not_yet",
      "a person answered a question about merging in words, which approves nothing"),
+    ("notify.hands_free",
+     "`sb mode` switches this agent to hands-free"),
     ("notify.preset",
      "`sb presets <name> --apply` pastes a preset into this agent's own session"),
     ("notify.granted",
@@ -5079,7 +5081,7 @@ class Broker:
         model: Optional[str] = None, as_prompt: Optional[str] = None,
         with_: Sequence[str] = (), workspace: Optional[str] = None,
         path: Optional[Path] = None, task: Optional[str] = None,
-        untitled: bool = False, owns_task: bool = False, direct: bool = False,
+        untitled: bool = False, owns_task: bool = False,
         _report_bindings: bool = False,
     ) -> dict:
         """Render the real spawn instruction assembly without creating an agent.
@@ -5174,24 +5176,6 @@ class Broker:
             "condition": "non-empty prompt",
             "ownership": ("external-to-switchboard" if as_prompt is not None else role_owner),
             "included": bool(prompt), "text": prompt or "",
-        })
-        # A researcher spawned by the top dispatcher was spawned on the person's own
-        # instruction and is read directly, so it is nudged to report in its own chat and
-        # `sb ask human` rather than write a notes file and `done` back up the tree. Placed AFTER
-        # the role prompt on purpose: researcher.md unconditionally tells every researcher to
-        # write that file and name its path, so the nudge has to be the LAST word and to say
-        # out loud that it relaxes the rule just given, rather than contradicting it silently
-        # from above (a fix over `spawn.researcher_direct`'s original pre-role position).
-        # `is_top(parent)` reads the spawner's stamp on the live path; on a nameless preview
-        # the parent defaults to HUMAN, which is not top, so the segment shows as a
-        # not-included conditional boundary there.
-        direct_source, direct_owner = self._configured_prompt_source("spawn.researcher_direct")
-        direct = role == RESEARCHER_ROLE and (direct or self.is_top(parent))
-        segments.append({
-            "kind": "researcher-direct", "role": role, "source": direct_source,
-            "condition": "researcher role started by the top dispatcher or by `sb new`",
-            "ownership": direct_owner, "included": direct,
-            "text": self._say("spawn.researcher_direct") if direct else "",
         })
         segments.extend(self._binding_segments(role, with_, report=_report_bindings))
         # The writing rules, LAST and unconditional. Last because nothing may read as an
@@ -5639,7 +5623,6 @@ class Broker:
             with_=with_, workspace=ws, path=where, task=task,
             untitled=not (is_top or (in_task["title"] if in_task else about)),
             owns_task=not is_top and not (in_task and tasks.of_agent(self.db, me)),
-            direct=request is not None,
             _report_bindings=True)
         prompts = labelled_segments(manifest["segments"])
 
@@ -5689,6 +5672,9 @@ class Broker:
             about=about,
             task_id=task_id,
             request_id=request and request[0], request_job=request and request[1],
+            mode=(store.DISCUSSION if role == RESEARCHER_ROLE
+                  and (request is not None or me == HUMAN or self.is_top(me))
+                  else store.HANDS_FREE),
         )
         claimed = store.claim_agent(self.db, **claim)
         if not claimed and self._spawn_husk(name):
@@ -6430,6 +6416,31 @@ class Broker:
                 store.log_event(self.db, kind="handoff", agent=me, to=t, message=mid,
                                 body=message, via="tell")
         return ids
+
+    def set_mode(self, name: str, mode: str, *, me: Optional[str] = None) -> str:
+        """Switch an agent between `store.MODES`, and tell one that is now hands-free."""
+        me = me or self.whoami()
+        a = store.get_agent(self.db, name)
+        if a is None:
+            raise KeyError(f"no such agent: {name}")
+        self.require_same_tree(me, name)
+        if a["ended_at"] and not a["pane_id"]:
+            raise ValueError(f"{name} is closed. Bring it back first: sb restore {name}")
+        if store.mode_of(a) == mode:
+            return f"{name} is already in {mode} mode"
+        self.db.execute("UPDATE agents SET mode=? WHERE name=?", (mode, name))
+        if mode == store.HANDS_FREE:
+            self.db.execute("UPDATE agents SET heard_human=0 WHERE name=?", (name,))
+        self.db.commit()
+        store.log_event(self.db, kind="mode", agent=name, mode=mode, by=me)
+        said = f"{name} is in {mode} mode now"
+        if mode == store.DISCUSSION:
+            return said
+        line = self._say("notify.hands_free")
+        if name == me:
+            return f"{said}. {line}"
+        self.tell([name], line, me=me)
+        return said
 
     def inbox(self, *, me: Optional[str] = None, peek: bool = False) -> list:
         """All unread at once — a per-message loop would cost a turn each (C0).
@@ -7944,6 +7955,10 @@ class Broker:
             gave_up = False        # per candidate; only ever asked of an unfinished row
             if not force:
                 gave_up = a["state"] not in FINISHED and given_up_on(a)
+                # Nobody ends a discussion but Andrew, and closing it by name is how.
+                talked = (bool(names) and me == HUMAN and store.mode_of(a) == store.DISCUSSION
+                          and a["state"] in RUNNING and not self._busy(a["name"])
+                          and not self._asking_human(a["name"]))
                 if a["name"] in unrestorable:
                     # Over the bar and refused anyway, which is the one refusal here that
                     # would otherwise read as the stall not having been noticed. Say what
@@ -7956,7 +7971,7 @@ class Broker:
                               "session id, so sb restore could not bring it back"
                               + (". --force closes it anyway" if names else ""))
                     continue
-                if a["state"] not in FINISHED and not gave_up:
+                if a["state"] not in FINISHED and not gave_up and not talked:
                     # only finished agents, or ones switchboard has given up on
                     #
                     # A row nothing has reported the end of used to sit here forever: the

@@ -492,6 +492,13 @@ def build_parser() -> argparse.ArgumentParser:
     ds = cmd("dismiss", hidden=True, help="stop showing an agent as waiting on your turn")
     ds.add_argument("agent")
 
+    md = cmd("mode", help="switch an agent between discussion and hands-free",
+             description="Andrew's switch. In discussion the agent answers him in chat and "
+                         "stops. Hands-free, it works on alone, asks only when it cannot go on "
+                         "and reports when done. An agent runs this only when he asks for it.")
+    md.add_argument("agent")
+    md.add_argument("mode", choices=store.MODES)
+
     es = cmd("escalate", help="re-ask the human a question nobody else answered",
              description="The question keeps its id, its asker and its text, and now "
                          "targets the human.")
@@ -1464,6 +1471,7 @@ def _context_data(b: Broker, db, me: str, *, full: bool = False) -> dict:
         "pending_messages": len(unread),
         "pending_questions": pending_questions,
         "status": store._value(row, "state") or "unknown",
+        "mode": store.mode_of(row),
     }
     if full:
         data.update(
@@ -1730,6 +1738,7 @@ def _context_text(data: dict) -> str:
         f"Pending questions: {data.get('pending_questions', 0)}",
         f"Pending messages: {data.get('pending_messages', 0)}",
         f"Status: {shown(data.get('status'))}",
+        f"Mode: {shown(data.get('mode'))}",
     ]
     if "children" in data:
         lines.extend([
@@ -2553,6 +2562,11 @@ def _dispatch(args, b: Broker, db, h: Herdr) -> int:
             raise ValueError(f"{args.agent} is not waiting on your turn")
         store.set_your_turn(db, args.agent, row["your_turn"], dismissed=True)
         _emit(args, f"{args.agent} no longer shows as your turn", {"agent": args.agent})
+        return 0
+
+    if cmd == "mode":
+        said = b.set_mode(args.agent, args.mode, me=me)
+        _emit(args, said, {"agent": args.agent, "mode": args.mode})
         return 0
 
     if cmd == "escalate":

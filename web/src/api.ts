@@ -233,6 +233,8 @@ export type GitHubRead = {
 
 export type TaskName = Pick<Task, "id" | "title" | "finished" | "stage" | "activity">;
 
+export type Mode = "discussion" | "hands-free";
+
 export type AgentFull = {
   name: string;
   created_at: number;
@@ -249,6 +251,7 @@ export type AgentFull = {
   herdr: string | null;
   derived: string | null;
   your_turn: string | null;
+  mode: Mode;
   finished: boolean;
   waiting: { id: number; text: string; at: number }[];
   can_return: boolean;
