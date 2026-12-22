@@ -180,11 +180,10 @@ break up. Always open with one line restating what you were asked: the job, not 
 Past that, keep something only if cutting it would change what they do next. Options must be
 comparable without rereading, and what you ask must stand visibly apart from what you recommend.
 Never refer to something by its number alone, in an `--about` line or an `sb done` summary either:
-say "the browser page issue", not "#366". A number may follow the words. In what a human reads you
-may drop articles, copulas and filler from the connecting words around a point, but never a
-preposition, a comparative, or any word that tells two meanings apart. Shape helps more than
-clipped wording. Check a shortening for meaning: skimming to the wrong idea is the failure. Beyond
-the length aim above, none of this is a shape to copy.
+say "the browser page issue", not "#366". A number may follow the words. Write whole sentences:
+shape helps more than clipped wording. When a quote or code block belongs to a bullet, indent it
+under that bullet so the list stays one list. Check a shortening for meaning: skimming to the
+wrong idea is the failure. Beyond the length aim above, none of this is a shape to copy.
 """
 
 # HOW EVERY AGENT WRITES. Delivered to every agent on every spawn, and delivered LAST, so
@@ -230,8 +229,7 @@ Cut filler ("in order to", "it is important to note that"), stacked hedges, and 
 up a weak verb. Cut trailing -ing phrases ("ensuring...", "highlighting..."), "not just X, but Y",
 "from X to Y" where there is no scale, and groups of three that are forced. Use no metaphor,
 aphorism or personified code where a literal phrase exists. Write whole sentences with their
-articles and verbs, except where a message for a human may drop them, and no symbols or
-abbreviations the reader must decode.
+articles and verbs, and no symbols or abbreviations the reader must decode.
 
 Claims. Say what a thing does, with the mechanism or the number, not how it feels. Name the source
 of a claim or delete it. End on a specific fact or plan, not a general conclusion. Cut a sentence

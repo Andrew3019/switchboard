@@ -12,14 +12,36 @@ in `defaults/models.toml` — `default`, `strong`, `opus-5-medium` and `prose` �
 them, and that one is a knowing override rather than a like-for-like upgrade: its 4.8 pin was
 about writing style, not capability, and Opus 5.5's prose and verbosity behaviour has not been
 independently verified. If the "Claudeslop" complaints below still apply to 5.5, `prose` is
-the tier to revisit. Everything after this paragraph describes the state on 2026-08-16.
+the tier to revisit.
+
+**Superseded again, 2026-12-22:** Anthropic shipped Opus 5.6 and Sonnet 5.6 on 2026-12-21 at
+the same prices as 5.5: $4 / $20 and $2 / $10. Andrew moved every Opus tier to
+`claude-opus-5-6` and every Sonnet tier (`cheap`, `careful`) to `claude-sonnet-5-6`, efforts
+unchanged, and moved `researcher` from `cheap` to `careful` (Sonnet 5.6 at high).
+
+- Opus 5.6 against 5.5, from Anthropic's launch post: Terminal-Bench 4.1 73.0% against 69.2%,
+  FrontierCode at medium 56% against 31%. One independent test (computingforgeeks) found it
+  about twice as fast and 44% cheaper per coding task at medium. Its one reported regression,
+  ProgramBench, Anthropic puts down to running out of context before submitting.
+- Sonnet 5.6 against 5.5: FrontierCode at medium 47% against 15%, Terminal-Bench 4.1 67.9%
+  against 68.8%. It costs 10 to 33 percent more per run at the same effort.
+- No role moved from Opus to Sonnet. At medium, Opus 5.6 cost $0.015 per task against
+  Sonnet 5.6's $0.010 in that test, which is a small gap for the roles doing the long work.
+- Prompt changes followed Anthropic's "Prompting Claude Opus 5.6" guide: the human-facing rule
+  that let agents drop articles and copulas was removed, and a line was added to keep code
+  blocks indented under their bullets. Its "reduce unnecessary check-ins" text was left out,
+  because Anthropic reports it lowers how well the model follows its system prompt.
+
+Everything after this point describes the state on 2026-08-16.
 
 ## The models, briefly
 
 | Model | id | $/MTok in/out | ~$ per agent task | What it is for |
 |---|---|---|---|---|
 | Fable 5 | `claude-fable-5` | $10 / $50 | $1.40–4.40 | Hardest reasoning, longest autonomous runs. Slow. Runs until stopped. |
-| Opus 5.5 | `claude-opus-5-5` | ~40% under Opus 5 | — | Current flagship since 2026-09-27. Beats Opus 5 on every published benchmark, and is reported ~30% faster. Superseded Opus 5 as the pin for `default`, `strong`, `opus-5-medium` and `prose`. Exact rates not checked against the console. |
+| Opus 5.6 | `claude-opus-5-6` | $4 / $20 | — | Current flagship since 2026-12-22. The pin for `default`, `strong`, `opus-5-medium` and `prose`. |
+| Sonnet 5.6 | `claude-sonnet-5-6` | $2 / $10 | — | The pin for `cheap` and `careful` since 2026-12-22. |
+| Opus 5.5 | `claude-opus-5-5` | ~40% under Opus 5 | — | Flagship from 2026-09-27 to 2026-12-22. Beats Opus 5 on every published benchmark, and is reported ~30% faster. Superseded Opus 5 as the pin for `default`, `strong`, `opus-5-medium` and `prose`. Exact rates not checked against the console. |
 | Opus 5 | `claude-opus-5` | $5 / $25 | $0.70–2.20 | Anthropic's default for agentic coding. Thinking on by default. Chattiest of the family. |
 | Opus 4.8 | `claude-opus-4-8` | $5 / $25 | $0.70–2.20 | Previous flagship, same price. Terser than 5. Under-reaches for subagents/search. |
 | Opus 4.7 / 4.6 | `claude-opus-4-7` / `-4-6` | $5 / $25 | $0.70–2.20 | Older. No reason to pick over 4.8 except pinning. |
@@ -109,7 +131,7 @@ Reported rather than fixed — neither was in scope at the time.
    Code CLI decided its default was — which could change under you without any switchboard
    change, and meant switchboard could not answer "what model is my fleet on".
    **Since closed**: every shipped Claude tier now names a concrete id
-   (`defaults/models.toml`), `default` among them at `claude-opus-5-5` since 2026-09-27 and
+   (`defaults/models.toml`), `default` among them at `claude-opus-5-6` since 2026-12-22, `claude-opus-5-5` from 2026-09-27, and
    at `claude-opus-5` before that. `standard` is the one
    tier left that still defers, and it defers on purpose — it is the name for that answer.
 
