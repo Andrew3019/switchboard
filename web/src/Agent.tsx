@@ -261,10 +261,10 @@ export function useAgentView({ get, hash }: Where) {
       fell.current = false;
       setOrTerminal(get("show") === "conversation");
     };
-    const again = () => window.location.hash === hash && arrive();
+    const again = (e: Event) => (e as CustomEvent<string>).detail === hash && arrive();
     arrive();
-    window.addEventListener("hashchange", again);
-    return () => window.removeEventListener("hashchange", again);
+    window.addEventListener("sb:need", again);
+    return () => window.removeEventListener("sb:need", again);
   }, [hash]);
   const pickView = (v: View) => {
     fell.current = false;

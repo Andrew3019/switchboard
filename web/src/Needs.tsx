@@ -94,7 +94,7 @@ export function NeedsCard({ state, rows, hash, children }: { state: State; rows:
         {rows.length === 0 && <div className="lab">Nothing waits on you.</div>}
         {rows.map((n) => (
           <a key={n.key} href={n.href} className={`it${n.href === hash ? " on" : ""}`} title={n.title}
-            onClick={() => n.href === window.location.hash && window.dispatchEvent(new HashChangeEvent("hashchange"))}>
+            onClick={() => window.dispatchEvent(new CustomEvent("sb:need", { detail: n.href }))}>
             <Glyph mark={MARKS[n.kind]} />
             <span className={`t el${n.kind === "question" || n.kind === "merge" ? "" : " m"}`}>{n.title}</span>
             <span className="r">{n.at ? span(state.now - n.at) : ""}</span>
