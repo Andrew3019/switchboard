@@ -1621,7 +1621,10 @@ def _bound_waits(agents: list, awaited_children: dict, awaiting_reply: dict) -> 
     declaration for its window — so a row carrying one is left to that mechanism whatever its
     children are doing. Two opinions about one declaration is how the fleet comes to say
     "waiting" on one readout and "stalled" on the next.
+
+    An agent in discussion never breaks: Andrew is talking with it, and it owes no `sb done`.
     """
+    from . import store
     was = {a.name: a.derived_state for a in agents}
     live = {a.name: a for a in agents}
 
@@ -1633,7 +1636,7 @@ def _bound_waits(agents: list, awaited_children: dict, awaiting_reply: dict) -> 
 
     for a in agents:
         if (a.stalled or a.idle_excuse is None or a.wait_excuse is not None
-                or a.idle < STALL_THRESHOLD):
+                or a.idle < STALL_THRESHOLD or a.mode == store.DISCUSSION):
             continue
         if a.derived_state == WAITING_ON_CHILD:
             # The table's own pair: a child that is `stalled` or is itself `waiting on

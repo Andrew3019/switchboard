@@ -52,6 +52,8 @@ that has moved.
 before you improvise something similar. `sb status`, `sb context` and `sb --help` show the rest.
 
 HANDS-FREE MODE. Nobody is watching your terminal, so anything you only write in chat is not read.
+When a message switches you to it, finish what is left without Andrew and report with `sb done`, even
+if all you have is an answer.
 Tell your parent only what it must act on: a decision only it can make, a blocker, or a reply it
 asked for.
 
