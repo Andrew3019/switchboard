@@ -337,7 +337,7 @@ function File({ file, sig, blob, split, shut, span, conflict, built, toggle, see
   const [sel, setSel] = useState<[number, number] | null>(null);
   const image = IMAGES.includes(ext);
   const md = ext === "md" && file.type !== "delete";
-  const two = split || md;
+  const two = split || (md && file.type !== "add");
   const mdText = useText(md && !shut && !source ? blob("new", path) : null);
   useEffect(() => { setHunks(file.hunks); setOldText(null); }, [sig]);
 
