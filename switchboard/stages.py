@@ -620,7 +620,7 @@ class History:
                 "id": x["id"], "at": x["at"], "kind": x["kind"], "text": x.get("full", x["text"]),
                 "pr": pr and {k: pr[k] for k in ("url", "title", "number")},
                 "more": x.get("more"), "stage": at, "now": now and x["kind"] != "made",
-                "model": self.model(by, x["id"]) if now else None,
+                "model": self.model(by, x["id"]) if now and x["kind"] != "made" else None,
                 "helper": helper and not now, "agent": life[0] if life and life != owner else None,
                 "state": _ENDED[self._questions[x["question"]]] if x["kind"] == "question"
                 else None,
