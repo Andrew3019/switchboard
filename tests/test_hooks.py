@@ -126,6 +126,21 @@ class YourTurnTest(unittest.TestCase):
         a = self.turn("and the other one?", background_tasks=[{"id": "b1"}])
         self.assertIsNone(a.your_turn)
 
+    def test_mail_mid_reply_wakes_resumes_and_task_titles_are_not_andrew(self):
+        store.create_agent(self.db, name="r1", role="researcher", session_id="s1")
+        hooks.run_activity(json.dumps({"session_id": "s1", "prompt": "which cache?"}),
+                           db_path=self.path)
+        a = self.turn("[sb: from w1] here is my report")
+        self.assertIsNotNone(a.your_turn)
+        a = self.turn('[sb: from w3 (task t9 "Board, human view")] done',
+                      session_crons=[{"id": "c1", "prompt": "check  the build"}])
+        self.assertTrue(a.stalled)
+        a = self.turn("check the build")
+        self.assertTrue(a.stalled)
+        from switchboard.collector import USAGE_RESUME_MESSAGE
+        a = self.turn(f"[sb: from human] {USAGE_RESUME_MESSAGE}")
+        self.assertTrue(a.stalled)
+
     def test_a_task_from_a_parent_agent_that_stops_still_reads_stalled(self):
         store.create_agent(self.db, name="lead", role="worker")
         store.create_agent(self.db, name="r1", role="worker", session_id="s1",

@@ -71,10 +71,12 @@ from . import config
 from . import guidance
 from . import output
 from . import store
+from .collector import USAGE_RESUME_MESSAGE
 
 HUMAN = config.setting("vocabulary.human")
 MAIN_ROLE = config.setting("vocabulary.main_role")
 SENDERS = re.compile(r"^\[sb: from ([^\]\n]*)\]", re.M)
+TASK_SUFFIX = re.compile(r"\s*\(task [^)]*\)")
 SAID_LINES = 3
 SAID_CLIP = 300
 
@@ -360,14 +362,16 @@ def mark_turn(payload: dict, db: sqlite3.Connection, turn: str) -> Optional[str]
 
 def from_human(row: sqlite3.Row, prompt: str) -> Optional[bool]:
     """Whether Andrew gave this prompt, or None for a background task reporting back."""
-    if prompt.lstrip().startswith("<task-notification>"):
+    if prompt.lstrip().startswith("<task-notification>") or USAGE_RESUME_MESSAGE in prompt:
+        return None
+    said = " ".join(prompt.split())
+    if "wakes" in row.keys() and said in json.loads(row["wakes"] or "[]"):
         return None
     tags = SENDERS.findall(prompt)
     if tags:
-        return any(n.strip().split(" ")[0] == HUMAN
-                   for t in tags for n in t.split(","))
+        return any(n.strip() == HUMAN for t in tags for n in TASK_SUFFIX.sub("", t).split(","))
     task = " ".join((row["task"] or "").split())
-    if task and task in " ".join(prompt.split()):
+    if task and task in said:
         return row["parent"] is None
     return True
 
@@ -376,7 +380,7 @@ def _hear(db: sqlite3.Connection, row: sqlite3.Row, payload: dict) -> None:
     """A turn starts: it is no longer Andrew's turn, and note who this prompt is from."""
     human = from_human(row, str(payload.get("prompt") or ""))
     try:
-        if human is None:
+        if human is None or (human is False and row["turn"] == store.TURN_WORKING):
             db.execute("UPDATE agents SET your_turn=NULL, your_turn_dismissed=0 WHERE name=?",
                        (row["name"],))
         else:
@@ -391,6 +395,15 @@ def _hear(db: sqlite3.Connection, row: sqlite3.Row, payload: dict) -> None:
 def _end_turn(db: sqlite3.Connection, row: sqlite3.Row, payload: dict) -> None:
     """A turn ends: it is Andrew's turn if it answered him and left nothing running."""
     keys = row.keys()
+    if "wakes" in keys:
+        wakes = [" ".join(str(c.get("prompt") or "").split())
+                 for c in payload.get("session_crons") or () if isinstance(c, dict)]
+        try:
+            db.execute("UPDATE agents SET wakes=? WHERE name=?",
+                       (json.dumps(wakes) if wakes else None, row["name"]))
+            db.commit()
+        except sqlite3.OperationalError:
+            pass
     if ("heard_human" not in keys or not row["heard_human"] or row["role"] == MAIN_ROLE
             or payload.get("background_tasks") or payload.get("session_crons")):
         return

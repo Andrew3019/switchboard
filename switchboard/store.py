@@ -381,6 +381,9 @@ CREATE TABLE agents (
                                       -- that turn answered Andrew and left nothing running.
                                       -- NULL = not waiting on him. Set by the Stop hook,
                                       -- cleared by its next prompt.
+    wakes         TEXT,               -- JSON list of the prompts this agent's scheduled
+                                      -- wakes will send, from its last Stop hook, so the
+                                      -- hook does not mistake one for Andrew typing.
     your_turn_dismissed INTEGER NOT NULL DEFAULT 0,  -- 1 = Andrew dismissed that item:
                                       -- still waiting on him, but not listed. Cleared by
                                       -- the next prompt.
