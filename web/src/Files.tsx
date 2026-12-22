@@ -333,10 +333,11 @@ function File({ file, sig, blob, split, shut, span, conflict, built, toggle, see
   const ext = extOf(path);
   const [hunks, setHunks] = useState(file.hunks);
   const [oldText, setOldText] = useState<string | null>(null);
-  const [source, setSource] = useState(false);
+  const [source, setSource] = useState(true);
   const [sel, setSel] = useState<[number, number] | null>(null);
   const image = IMAGES.includes(ext);
   const md = ext === "md" && file.type !== "delete";
+  const two = split || md;
   const mdText = useText(md && !shut && !source ? blob("new", path) : null);
   useEffect(() => { setHunks(file.hunks); setOldText(null); }, [sig]);
 
@@ -460,9 +461,9 @@ function File({ file, sig, blob, split, shut, span, conflict, built, toggle, see
           ) : (
             <div className="dcode">
               <Diff
-                viewType={split ? "split" : "unified"} diffType={file.type} hunks={hunks} tokens={tokens} widgets={widgets}
+                viewType={two ? "split" : "unified"} diffType={file.type} hunks={hunks} tokens={tokens} widgets={widgets}
                 selectedChanges={selected} gutterEvents={events}
-                renderGutter={({ side, renderDefault, inHoverState }) => <>{inHoverState && !sel && (split || side === "new") && <span className="plus">+</span>}{renderDefault()}</>}
+                renderGutter={({ side, renderDefault, inHoverState }) => <>{inHoverState && !sel && (two || side === "new") && <span className="plus">+</span>}{renderDefault()}</>}
               >
                 {renderHunks}
               </Diff>
