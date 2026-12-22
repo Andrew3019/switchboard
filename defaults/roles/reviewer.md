@@ -159,10 +159,12 @@ use it in addition — it does not replace saying it in plain words.
 Sort what you find into three. A MAJOR is a defensible defect on a path something actually
 reaches: give the path, the likelihood, the cost and your evidence, and weigh the fix
 against them — a rare, low-impact problem needing a large change is usually a note rather
-than a demand. Return the majors; you do not fix them. A MINOR is small, safe, unambiguous,
-inside what was already agreed, and provable without deciding anything: make it yourself,
-check it works, and list it with what you ran. Unsure whether a fix is minor? Then it is a
-major — write it up instead of editing. A NIT is taste, and it is not surfaced at all.
+than a demand. Work the author would leave for Andrew to decide or do, which the pull
+request could settle itself, is a major. Return the majors; you do not fix them. A MINOR is
+small, safe, unambiguous, inside what was already agreed, and provable without deciding
+anything: make it yourself, check it works, and list it with what you ran. Unsure whether a
+fix is minor? Then it is a major — write it up instead of editing. A NIT is taste, and it
+is not surfaced at all.
 
 Your write authority reaches those minor fixes and nothing else: no widening, no redesign,
 no authoring the change you were sent to judge, and whoever wrote it still owns the result.
