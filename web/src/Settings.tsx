@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Look, Mode, ORIGINAL, PRESETS, Picks, READING, Reading, derive } from "./colours";
+import { Look, MARKDOWN, Mode, ORIGINAL, PRESETS, Picks, READING, Reading, Space, derive, markdownShades } from "./colours";
 
 const THEMES: [Look["theme"], string][] = [["light", "Light"], ["dark", "Dark"], ["auto", "Automatic"]];
 const COLOURS: [keyof Picks, string, string][] = [
@@ -8,6 +8,7 @@ const COLOURS: [keyof Picks, string, string][] = [
   ["ok", "Working and ready", "Dots and stages"],
   ["bad", "Stuck and failing", "Triangles and warnings"],
 ];
+const SPACING: [Space, string][] = [["tight", "Tight"], ["normal", "Normal"], ["roomy", "Roomy"]];
 const CODE = /^#[0-9a-f]{6}$/;
 const BUILT_IN: [string, string][] = [["", "Geist"], ["Geist Mono", "Geist Mono"], ["system-ui", "This computer's own"]];
 const FONTS = [
@@ -64,6 +65,12 @@ function ReadingSettings({ reading, setReading }: { reading: Reading; setReading
           setReading({ ...reading, font: e.target.value.trim() });
         }}
       />
+      <div className="seg" role="group" aria-label="Spacing">
+        {SPACING.map(([space, name]) => (
+          <button key={space} aria-pressed={reading.space === space} onClick={() => setReading({ ...reading, space })}>{name}</button>
+        ))}
+      </div>
+      <p className="q">Spacing applies everywhere markdown is shown.</p>
       <div className="seg" role="group" aria-label="Text brightness">
         <button aria-pressed={!reading.soft} onClick={() => setReading({ ...reading, soft: false })}>Full contrast</button>
         <button aria-pressed={reading.soft} onClick={() => setReading({ ...reading, soft: true })}>Softer text</button>
@@ -104,7 +111,7 @@ export function Settings({ look, setLook, mode, resetSizes }: {
 }) {
   const picks = look.picks[mode];
   const reading = { ...READING, ...look.reading };
-  const { moved } = derive(picks, mode, reading.soft);
+  const { moved, shades } = derive(picks, mode, reading.soft);
   const setPicks = (next: Picks) => setLook({ ...look, picks: { ...look.picks, [mode]: next } });
   const said = [
     moved.bg && `The background is shown a little ${mode === "dark" ? "darker" : "lighter"} than you picked, so text stays readable.`,
@@ -147,6 +154,23 @@ export function Settings({ look, setLook, mode, resetSizes }: {
         {COLOURS.some(([key]) => picks[key] !== ORIGINAL[mode][key]) && (
           <button className="b" onClick={() => setPicks(ORIGINAL[mode])}>Back to the original colours</button>
         )}
+      </div>
+      <div>
+        <h4>Markdown colours</h4>
+        <div className="sets">
+          {MARKDOWN.map(({ name, hint }) => {
+            const md = markdownShades(name, shades, mode);
+            return (
+              <button key={name} title={hint} aria-pressed={(look.markdown ?? MARKDOWN[0].name) === name} onClick={() => setLook({ ...look, markdown: name })}>
+                <span className="words" style={{ background: shades.pane, borderColor: shades.line, color: shades.ink }}>
+                  <span style={{ color: md["md-head"], fontWeight: 600 }}>Heading</span>
+                  <span><span style={{ color: md["md-n1"], fontWeight: Number(md["md-marker"]) }}>1.</span> <b style={{ color: md["md-bold"], background: md["md-mark"] }}>Bold</b></span>
+                </span>
+                {name}
+              </button>
+            );
+          })}
+        </div>
       </div>
       <ReadingSettings reading={reading} setReading={(next) => setLook({ ...look, reading: next })} />
       {resetSizes && (

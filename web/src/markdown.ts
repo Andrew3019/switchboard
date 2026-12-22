@@ -1,6 +1,7 @@
 import DOMPurify from "dompurify";
 import { Marked } from "marked";
 import { safeUrl } from "./api";
+import { refractor } from "./syntax";
 
 const marked = new Marked({
   renderer: {
@@ -8,6 +9,11 @@ const marked = new Marked({
       return checked ? "\u2611" : "\u2610";
     },
   },
+});
+
+DOMPurify.addHook("beforeSanitizeAttributes", (node) => {
+  const lang = node.tagName === "CODE" && node.className.match(/^language-(\S+)$/);
+  if (lang) node.setAttribute("data-lang", lang[1].toLowerCase());
 });
 
 DOMPurify.addHook("afterSanitizeAttributes", (node) => {
@@ -72,14 +78,67 @@ function linkPaths(doc: Document) {
   }
 }
 
+type Run = { text: string; kind: string };
+
+function runs(nodes: ReturnType<typeof refractor.highlight>["children"], kind = ""): Run[] {
+  return nodes.flatMap((n) => {
+    if (n.type === "text") return [{ text: n.value, kind }];
+    return n.type === "element" ? runs(n.children as typeof nodes, (n.properties.className as string[]).join(" ")) : [];
+  });
+}
+
+/** Colour the blocks that name a language. The text and the links in it stay as they are. */
+function colourCode(doc: Document) {
+  doc.querySelectorAll<HTMLElement>("pre > code[data-lang]").forEach((code) => {
+    const lang = code.dataset.lang!;
+    if (!refractor.registered(lang)) return;
+    const left = runs(refractor.highlight(code.textContent!, lang).children);
+    const walk = doc.createTreeWalker(code, NodeFilter.SHOW_TEXT);
+    const texts: Text[] = [];
+    while (walk.nextNode()) texts.push(walk.currentNode as Text);
+    for (const node of texts) {
+      const out = doc.createDocumentFragment();
+      let rest = node.data;
+      while (rest) {
+        const run = left[0];
+        const text = run.text.slice(0, rest.length);
+        rest = rest.slice(text.length);
+        run.text = run.text.slice(text.length);
+        if (!run.text) left.shift();
+        if (!run.kind) {
+          out.append(text);
+          continue;
+        }
+        const span = doc.createElement("span");
+        span.className = run.kind;
+        span.textContent = text;
+        out.append(span);
+      }
+      node.replaceWith(out);
+    }
+  });
+}
+
 export function render(text: string): Document {
   const clean = DOMPurify.sanitize(marked.parse(text, { async: false }) as string, {
     FORBID_TAGS: ["style", "form", "input", "button", "textarea", "select"],
     FORBID_ATTR: ["style", "class", "id"],
   });
   const doc = new DOMParser().parseFromString(clean, "text/html");
-  doc.querySelectorAll("li").forEach((li) => /^\s*[\u2610\u2611]/.test(li.textContent || "") && li.classList.add("box"));
+  doc.querySelectorAll("li").forEach((li) => {
+    const text = doc.createTreeWalker(li, NodeFilter.SHOW_TEXT);
+    while (text.nextNode() && !text.currentNode.nodeValue!.trim());
+    const found = text.currentNode.nodeValue?.match(/^\s*([\u2610\u2611])/);
+    if (!found) return;
+    li.classList.add("box");
+    const box = doc.createElement("span");
+    box.className = found[1] === "\u2611" ? "on" : "off";
+    box.textContent = found[1];
+    const rest = (text.currentNode as Text).splitText(found[0].length);
+    rest.previousSibling!.replaceWith(box);
+  });
   linkPaths(doc);
+  colourCode(doc);
   return doc;
 }
 
