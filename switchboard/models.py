@@ -101,7 +101,6 @@ def _default_provider() -> str:
 
 # The fields a tier table may set. Anything else is a typo, and saying so beats resolving
 # to a spec that quietly ignores it.
-_BRANDS = {"gpt": "GPT", "deepseek": "DeepSeek"}
 TIER_KEYS = frozenset({"provider", "model", "effort", "extra_args", "codex_provider",
                        "forbidden_roles", "enabled_by",
                        "model_context_window", "model_auto_compact_token_limit"})
@@ -330,8 +329,9 @@ class Tiers:
 def official_name(provider: str, model: Optional[str], effort: Optional[str]) -> str:
     """A model and its effort as a person says them: `Opus 5.6 medium`, `GPT-6.3 Astra medium`."""
     plain = re.sub(r"^claude-(?=.)|-\d{8}$|\[.*\]$", "", model or provider)
+    spelling = _shipped().get("spelling", {})
     words = re.sub(r"(?<=\d)-(?=\d)", ".", plain).split("-")
-    said = " ".join(_BRANDS.get(w, w[:1].upper() + w[1:]) for w in words)
+    said = " ".join(spelling.get(w, w[:1].upper() + w[1:]) for w in words)
     return " ".join(x for x in (said.replace("GPT ", "GPT-"), effort) if x)
 
 
