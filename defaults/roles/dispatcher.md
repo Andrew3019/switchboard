@@ -304,7 +304,7 @@ the form their roles need.
 The prompt is flattened to a single line at spawn, so bullets become `;` separators. Write
 sentences that survive that.
 
-TIER: `prose`, sharing it with lead — Opus 5.5 at medium effort since 2026-09-27, Opus 4.8
+TIER: `prose` — Opus 5.6 at medium effort since 2026-12-22, Opus 5.5 from 2026-09-27, Opus 4.8
 before that. Not for the decision it makes, which is still one small one (lead or worker),
 but for WHO READS IT. This is the top agent: the only role a person types at all day, and
 the only one whose every word reaches them directly rather than through a parent's summary.

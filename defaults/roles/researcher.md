@@ -1,5 +1,5 @@
 +++
-model = "cheap"
+model = "careful"
 # NO `capabilities` LINE, since #326: roles are soft guidance and not permission classes,
 # so every role resolves to the whole vocabulary (`roles.ROLE_CAPABILITIES`). What this role
 # does and does not do is said in the prompt below, where an agent can read it and judge it,
@@ -18,11 +18,12 @@ model = "cheap"
 <!--
 2026-09-18, #325 — `sb block` is gone; the way to reach a person is `sb ask human "<question>"`, answered with `sb answer <id>` and by nothing else. Notes below that name the old verb are history, and the guidance they explain is unchanged.
 
-Reading and reporting is the cheapest thing an agent does and the easiest to fan out, so
-this is the `cheap` tier's first and main consumer — dispatcher joins it there for its own
-reasons, and every other shipped role now names something dearer
-(`notes/model-selection.md`). Findings go to a file because a finding pasted into a message
-is exactly the payload the protocol says not to send.
+TIER: `careful`, Sonnet 5.6 at high effort, since 2026-12-22 (Andrew). Before that it was
+`cheap`, the same model at medium. The paragraph after next gives the reasoning for `cheap`
+and for spawning a scout `--model careful`, which the move made the default.
+
+Findings go to a file because a finding pasted into a message is exactly the payload the
+protocol says not to send.
 
 The tier is unchanged by that pass, and the one qualification it added is a per-call
 decision rather than a file change: when a single researcher's report is what decides how a

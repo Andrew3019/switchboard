@@ -67,8 +67,8 @@ class ModelsTest(unittest.TestCase):
         set is asserted whole rather than tier by tier.
         """
         t = self.load()
-        self.assertEqual(t.resolve("cheap").model, "claude-sonnet-5-5")
-        self.assertEqual(t.resolve("strong").model, "claude-opus-5-5")
+        self.assertEqual(t.resolve("cheap").model, "claude-sonnet-5-6")
+        self.assertEqual(t.resolve("strong").model, "claude-opus-5-6")
         pinned = {n for n in t.names()
                   if (t.resolve(n).model or "").startswith("claude-")}
         self.assertEqual(pinned, {"cheap", "careful", "strong", "default", "prose",
@@ -80,9 +80,9 @@ class ModelsTest(unittest.TestCase):
     def test_cli_args_carry_model_and_effort(self):
         """--model and --effort are both real claude flags; see models.py for the citation."""
         self.assertEqual(
-            self.load().resolve("cheap").cli_args(), ["--model", "claude-sonnet-5-5", "--effort", "medium"])
+            self.load().resolve("cheap").cli_args(), ["--model", "claude-sonnet-5-6", "--effort", "medium"])
         self.assertEqual(
-            self.load().resolve("strong").cli_args(), ["--model", "claude-opus-5-5", "--effort", "medium"])
+            self.load().resolve("strong").cli_args(), ["--model", "claude-opus-5-6", "--effort", "medium"])
 
     def test_caller_never_branches_on_provider(self):
         """The spec answers 'what flags', not 'which provider' — that is the whole point."""
@@ -149,7 +149,7 @@ class ModelsTest(unittest.TestCase):
         self.write_repo('[tiers.strong]\neffort = "max"\n')
         spec = self.load().resolve("strong")
         self.assertEqual(spec.effort, "max")
-        self.assertEqual(spec.model, "claude-opus-5-5")
+        self.assertEqual(spec.model, "claude-opus-5-6")
 
     # -- provider ---------------------------------------------------------
 
@@ -396,9 +396,9 @@ class RoleModelTest(unittest.TestCase):
 
     def test_a_role_resolves_through_the_tier_table(self):
         (self.repo / ".switchboard" / "models.toml").write_text(
-            '[tiers.cheap]\nmodel = "sonnet"\neffort = "medium"\n')
+            '[tiers.careful]\nmodel = "sonnet"\neffort = "medium"\n')
         r = roles.load(self.repo)
-        spec = roles.get(r, "researcher").spec()      # researcher is the "cheap" tier
+        spec = roles.get(r, "researcher").spec()      # researcher is the "careful" tier
         self.assertEqual(spec.cli_args(), ["--model", "sonnet", "--effort", "medium"])
 
     def test_a_role_can_use_the_explicit_raw_model_selector(self):
@@ -468,16 +468,16 @@ class CliSurfaceTest(unittest.TestCase):
     def test_models_verb_reports_resolved_flags(self):
         d = self._models_json()
         self.assertEqual(d["tiers"]["cheap"]["cli_args"],
-                         ["--model", "claude-sonnet-5-5", "--effort", "medium"])
+                         ["--model", "claude-sonnet-5-6", "--effort", "medium"])
         self.assertEqual(d["tiers"]["default"]["cli_args"],
-                         ["--model", "claude-opus-5-5", "--effort", "medium"])
+                         ["--model", "claude-opus-5-6", "--effort", "medium"])
 
     def test_models_verb_sees_repo_overrides(self):
         (self.repo / ".switchboard" / "models.toml").write_text(
             '[tiers.strong]\neffort = "max"\n')
         d = self._models_json()
         self.assertEqual(d["tiers"]["strong"]["cli_args"],
-                         ["--model", "claude-opus-5-5", "--effort", "max"])
+                         ["--model", "claude-opus-5-6", "--effort", "max"])
 
     def test_models_verb_reports_an_unspawnable_tier_instead_of_dying(self):
         """A provider with no backend is legal config; the listing still has to render."""

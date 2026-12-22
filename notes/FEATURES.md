@@ -948,7 +948,7 @@ markdown body used as the spawned agent's prompt. Five ship:
 | `worker` | default | no | one task, carried to done, nothing beyond it; the default role and the fallback for any undefined one |
 | `reviewer` | default | no | reads the work and gives a verdict, led with in plain words |
 | `qa` | default | no | runs the work and finds out whether it actually behaves — evidence about behaviour, as against the reviewer's judgement about code |
-| `researcher` | cheap | no | investigates and writes findings to a file; the only role on the `cheap` tier |
+| `researcher` | careful | no | investigates and writes findings to a file; on `cheap` until 2026-12-22 |
 
 **`delegate` is a role FIELD, and only `orchestrator` has it.** Any other role's
 `sb delegate` is refused outright, in the broker, so every door into a spawn goes through
