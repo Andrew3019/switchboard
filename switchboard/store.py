@@ -732,6 +732,7 @@ LIVE_STATES = tuple(config.setting("states.live"))
 # state and never becomes one — see the schema note and `status.AgentStatus.display_state`.
 TURN_WORKING = config.setting("states.turn_working")
 TURN_IDLE = config.setting("states.turn_idle")
+USAGE_RESUME_MESSAGE = "Your 5-hour usage limit has reset — continue where you left off."
 
 
 class LiveAgentsError(RuntimeError):

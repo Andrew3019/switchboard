@@ -137,6 +137,9 @@ class YourTurnTest(unittest.TestCase):
         self.assertTrue(a.stalled)
         a = self.turn("check the build")
         self.assertTrue(a.stalled)
+        a = self.turn("[sb: from w1] ok", session_crons=[{"prompt": "check every log … [+12 chars]"}])
+        a = self.turn("check every log file twice")
+        self.assertTrue(a.stalled)
         from switchboard.collector import USAGE_RESUME_MESSAGE
         a = self.turn(f"[sb: from human] {USAGE_RESUME_MESSAGE}")
         self.assertTrue(a.stalled)

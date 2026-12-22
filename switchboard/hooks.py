@@ -71,12 +71,12 @@ from . import config
 from . import guidance
 from . import output
 from . import store
-from .collector import USAGE_RESUME_MESSAGE
 
 HUMAN = config.setting("vocabulary.human")
 MAIN_ROLE = config.setting("vocabulary.main_role")
 SENDERS = re.compile(r"^\[sb: from ([^\]\n]*)\]", re.M)
 TASK_SUFFIX = re.compile(r"\s*\(task [^)]*\)")
+CUT_SUFFIX = re.compile(r"\s*… \[\+\d+ chars\]$")
 SAID_LINES = 3
 SAID_CLIP = 300
 
@@ -362,10 +362,12 @@ def mark_turn(payload: dict, db: sqlite3.Connection, turn: str) -> Optional[str]
 
 def from_human(row: sqlite3.Row, prompt: str) -> Optional[bool]:
     """Whether Andrew gave this prompt, or None for a background task reporting back."""
-    if prompt.lstrip().startswith("<task-notification>") or USAGE_RESUME_MESSAGE in prompt:
+    if prompt.lstrip().startswith("<task-notification>") or store.USAGE_RESUME_MESSAGE in prompt:
         return None
     said = " ".join(prompt.split())
-    if "wakes" in row.keys() and said in json.loads(row["wakes"] or "[]"):
+    if "wakes" in row.keys() and any(
+            said.startswith(CUT_SUFFIX.sub("", w)) if CUT_SUFFIX.search(w) else said == w
+            for w in json.loads(row["wakes"] or "[]")):
         return None
     tags = SENDERS.findall(prompt)
     if tags:
