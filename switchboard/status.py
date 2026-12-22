@@ -3573,6 +3573,10 @@ def _attention(snap: Snapshot) -> list[str]:
                 why = a.blocked_why or "no question recorded"
                 out.append(f"  {a.name:<{w}}  asking you: {why[:70]}"
                            f"  →  answer it: sb answer <id> \"...\" (ids: sb questions)")
+            elif a.your_turn is not None:
+                said = a.your_turn.splitlines()[0][:70] if a.your_turn else "it replied to you"
+                out.append(f"  {a.name:<{w}}  your turn: {said}"
+                           f"  →  reply: sb tell {a.name} \"...\"")
             elif a.at_prompt:
                 out.append(f"  {a.name:<{w}}  waiting at a prompt in its own TUI"
                            f"  →  sb inspect {a.name}")
