@@ -393,6 +393,8 @@ WAITING_ON_AGENT = "waiting on agent"
 AWAITING_EXTERNAL = "awaiting external"
 COMPLETED = "completed"
 STALLED = "stalled"
+MAIN_ROLE = config.setting("vocabulary.main_role")
+
 DERIVED_STATES = (WORKING, WAITING_ON_CHILD, WAITING_ON_HUMAN, WAITING_ON_AGENT,
                   AWAITING_EXTERNAL, COMPLETED, STALLED)
 
@@ -1967,7 +1969,7 @@ def collect(
         # falls back to herdr for it.
         turn = row["turn"] if "turn" in row.keys() else None
         your_turn = (row["your_turn"] if "your_turn" in row.keys()
-                     and row["role"] != "dispatcher" else None)
+                     and row["role"] != MAIN_ROLE else None)
         dismissed = bool(your_turn is not None and row["your_turn_dismissed"])
         # Whether this agent's turn is OVER. The one question `stalled` actually asks,
         # answered by our own signal where we have one and by herdr where we do not. Before

@@ -73,6 +73,7 @@ from . import output
 from . import store
 
 HUMAN = config.setting("vocabulary.human")
+MAIN_ROLE = config.setting("vocabulary.main_role")
 SENDERS = re.compile(r"^\[sb: from ([^\]\n]*)\]", re.M)
 SAID_LINES = 3
 SAID_CLIP = 300
@@ -390,7 +391,7 @@ def _hear(db: sqlite3.Connection, row: sqlite3.Row, payload: dict) -> None:
 def _end_turn(db: sqlite3.Connection, row: sqlite3.Row, payload: dict) -> None:
     """A turn ends: it is Andrew's turn if it answered him and left nothing running."""
     keys = row.keys()
-    if ("heard_human" not in keys or not row["heard_human"] or row["role"] == "dispatcher"
+    if ("heard_human" not in keys or not row["heard_human"] or row["role"] == MAIN_ROLE
             or payload.get("background_tasks") or payload.get("session_crons")):
         return
     store.set_your_turn(db, row["name"], _last_said(payload))
