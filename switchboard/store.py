@@ -2166,8 +2166,8 @@ def live_tops(db: sqlite3.Connection) -> list[sqlite3.Row]:
     start` would have opened a third without the line telling the human how to get back to
     the one blocked and waiting on them. `is_top` is written by `_top` alone, backfilled
     once for the rows that predate the column, and it cannot go stale when a role is
-    renamed, because it is not a name. Of the two facts, the stamp decides anything, not
-    the prompt.
+    renamed, because it is not a name. Of the two facts, only the stamp decides anything,
+    never the prompt.
 
     `parent IS NULL` stays alongside it. Every stamped row has always had it, so it selects
     nothing extra; it costs a term and it means a row that somehow carried the stamp under

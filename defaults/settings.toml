@@ -776,8 +776,8 @@ pin_attempts = 2
 
 # Lines of terminal output `sb inspect` shows.
 #
-# 100 because Andrew asked for it: `sb inspect` is how he reads a blocked agent's full
-# message, and it should show about 100 lines of tail. It had drifted to 40, which is half
+# 100 because Andrew asked for it: `sb inspect` is for looking at an agent's pane from a
+# terminal, and it should show about 100 lines of tail. It had drifted to 40, which is half
 # a message. The same number is the default tail every
 # pane read takes (`herdr.READ_LINES`), and that is deliberate: the tail exists to be read
 # here, so one number is one decision rather than two that can disagree.
