@@ -209,7 +209,7 @@ export function markdownShades(name: string | undefined, shades: ReturnType<type
     return {
       "md-head": same, "md-sub": same, "md-bold": same, "md-mark": "none", "md-italic": same, "md-del": same,
       "md-n1": same, "md-n2": same, "md-n3": same, "md-b1": same, "md-b2": same, "md-b3": same, "md-marker": "400",
-      "md-on": same, "md-off": same, "md-link": youTx, "md-path": youTx, "md-code": same, "md-code-bg": side,
+      "md-on": same, "md-off": same, "md-link": youTx, "md-path": youTx, "md-bold-link": youTx, "md-bold-path": youTx, "md-bold-line": "none", "md-code": same, "md-code-bg": side,
       "md-key": same, "md-str": same, "md-gone": same, "md-num": same, "md-fn": same, "md-com": same,
       "md-quote": ink2, "md-bar": line2, "md-quote-bg": "none", "md-quote-pad": "0",
       "md-th": same, "md-th-bg": "none", "md-line-c": line2, "md-stripe": "none",
@@ -230,13 +230,16 @@ export function markdownShades(name: string | undefined, shades: ReturnType<type
   const anywhere = [pane, side, codeBg, quoteBg ?? pane, headerBg, stripe];
   const read = (colour: string, under = anywhere) => until(colour, far, under, 4.6);
   const own = (colour: string | undefined, under?: string[]) => (colour ? read(colour, under) : same);
+  const link = read(youTx);
+  const path = read(p.code ?? youTx);
   return {
     "md-head": own(p.head), "md-sub": own(p.sub), "md-bold": own(p.bold, mark ? [mark] : undefined), "md-mark": mark ?? "none",
     "md-italic": own(p.italic), "md-del": read(quiet),
     ...Object.fromEntries(p.numbers.map((c, i) => [`md-n${i + 1}`, read(c)])),
     ...Object.fromEntries(p.bullets.map((c, i) => [`md-b${i + 1}`, read(c)])),
     "md-marker": "650",
-    "md-on": read(ok), "md-off": read(off), "md-link": read(youTx), "md-path": read(p.code ?? youTx),
+    "md-on": read(ok), "md-off": read(off), "md-link": link, "md-path": path,
+    "md-bold-link": mark ? same : link, "md-bold-path": mark ? same : path, "md-bold-line": mark ? "underline" : "none",
     "md-code": own(p.code, [codeBg]), "md-code-bg": codeBg,
     "md-key": read(p.keyword), "md-str": read(ok), "md-gone": read(bad), "md-num": read(p.number), "md-fn": own(p.fn), "md-com": read(quiet),
     "md-quote": read(ink2, [quoteBg ?? pane]), "md-bar": p.bar, "md-quote-bg": quoteBg ?? "none", "md-quote-pad": "6px",

@@ -285,8 +285,10 @@ select option { background: var(--pane); color: var(--ink); }
 .md a { color: var(--md-link); }
 .md a[data-path] { color: var(--md-path); }
 .md a:hover { text-decoration: underline; }
-.md :is(a, strong) :is(a, a[data-path], strong, em, del) { color: inherit; }
-.md strong a { text-decoration: underline; }
+.md :is(a, strong) :is(strong, em, del) { color: inherit; }
+.md strong a { color: var(--md-bold-link); }
+.md strong a[data-path] { color: var(--md-bold-path); }
+.md strong a:not(:hover) { text-decoration: var(--md-bold-line); }
 .md a strong { background: none; }
 .md :is(h1, h2, h3, h4, h5, h6, th) strong { color: inherit; background: none; }
 .md code { font-family: var(--m); font-size: 0.9em; color: var(--md-code); background: var(--md-code-bg); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }

@@ -78,15 +78,15 @@ function linkPaths(doc: Document) {
   }
 }
 
-type Run = { text: string; kind: string };
+type Run = { text: string; kinds: string[] };
 
-/** Each piece of coloured code with the classes around it. Code inside a string or a tag starts afresh. */
-function runs(nodes: ReturnType<typeof refractor.highlight>["children"], kind = ""): Run[] {
+/** Each piece of coloured code with the classes around it, outermost first. Code inside a string or a tag starts afresh. */
+function runs(nodes: ReturnType<typeof refractor.highlight>["children"], kinds: string[] = []): Run[] {
   return nodes.flatMap((n) => {
-    if (n.type === "text") return [{ text: n.value, kind }];
+    if (n.type === "text") return [{ text: n.value, kinds }];
     if (n.type !== "element") return [];
     const own = (n.properties.className as string[]).join(" ");
-    return runs(n.children as typeof nodes, /\b(interpolation|script)\b/.test(own) ? own : `${kind} ${own}`.trim());
+    return runs(n.children as typeof nodes, /\b(interpolation|script)\b/.test(own) ? [own] : [...kinds, own]);
   });
 }
 
@@ -118,14 +118,17 @@ function colourCode(doc: Document) {
         rest = rest.slice(text.length);
         run.text = run.text.slice(text.length);
         if (!run.text) left.shift();
-        if (!run.kind) {
+        if (!run.kinds.length) {
           out.append(text);
           continue;
         }
-        const span = doc.createElement("span");
-        span.className = run.kind;
-        span.textContent = text;
-        out.append(span);
+        let into: Node = out;
+        for (const kind of run.kinds) {
+          const span = doc.createElement("span");
+          span.className = kind;
+          into = into.appendChild(span);
+        }
+        into.textContent = text;
       }
       node.replaceWith(out);
     }
