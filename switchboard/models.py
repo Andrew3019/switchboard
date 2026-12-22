@@ -326,6 +326,15 @@ class Tiers:
             return ModelSpec(tier=f"raw:{name}", provider=self.default_provider, model=name)
 
 
+def official_name(provider: str, model: Optional[str], effort: Optional[str]) -> str:
+    """A model and its effort as a person says them: `Opus 5.6 medium`, `GPT-6.3 Astra medium`."""
+    plain = re.sub(r"^claude-(?=.)|-\d{8}$|\[.*\]$", "", model or provider)
+    spelling = _shipped().get("spelling", {})
+    words = re.sub(r"(?<=\d)-(?=\d)", ".", plain).split("-")
+    said = " ".join(spelling.get(w, w[:1].upper() + w[1:]) for w in words)
+    return " ".join(x for x in (said.replace("GPT ", "GPT-"), effort) if x)
+
+
 def _lookup_key(name: str) -> str:
     """Safe spelling equivalence for user-facing vocabulary, not model identity."""
     return re.sub(r"[^a-z0-9]+", "", name.casefold())

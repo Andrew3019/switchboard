@@ -311,6 +311,14 @@ codex_provider = "deepseek"
 model          = "deepseek-v4-flash"
 effort         = "low"
 
+# -- names on the timeline ------------------------------------------------------
+#
+# The words of a model id that take more than a capital first letter when a person reads them.
+[spelling]
+gpt      = "GPT"
+deepseek = "DeepSeek"
+
+
 # -- what the code can actually do ---------------------------------------------
 #
 # These two are facts about the backends switchboard has, not preferences, so a repo does

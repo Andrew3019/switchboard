@@ -5780,7 +5780,8 @@ class Broker:
             store.log_event(self.db, kind=stages.YOU_ASKED, task_id=task_id, **request[2])
         store.log_event(self.db, kind="delegate", agent=name, parent=me, role=role,
                         task_id=task_id, about=about,
-                        workspace=ws, tier=model, branch=branch, cwd=str(where),
+                        workspace=ws, tier=model, provider=spec.provider, model=spec.model,
+                        effort=spec.effort, branch=branch, cwd=str(where),
                         isolation=isolation, with_=list(with_) or None,
                         custom_prompt=bool(as_prompt), task=task,
                         handoff=handoff or None,
@@ -9117,7 +9118,8 @@ class Broker:
         self._collect_landed(name)
         held = store.reannounce_for(self.db, name)
         tid = tasks.ensure(self.db, name)
-        store.log_event(self.db, kind="restore", agent=name, task_id=tid, held=held or None)
+        store.log_event(self.db, kind="restore", agent=name, task_id=tid, held=held or None,
+                        provider=spec.provider, model=spec.model, effort=spec.effort)
         if tid:
             tasks.reopen(self.db, tid)
         self._reseed_on_restore(a)

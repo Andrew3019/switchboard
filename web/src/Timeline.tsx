@@ -42,7 +42,8 @@ function said(x: Row, by: ReactNode): ReactNode {
   if (x.kind === "created") return <><b>Task created</b>{x.text && ` · ${x.text}`}</>;
   return (
     <>
-      {x.now && <b style={{ color: colour(x.stage) }}>Now {x.stage!.toLowerCase()}</b>}
+      {x.now && <b style={{ color: colour(x.stage) }}>{x.stage}</b>}
+      {x.now && x.model && ` (${x.model})`}
       {x.now && (x.text || by) && " · "}
       {by}
       {x.kind === "question" && <b>Asked you: </b>}
