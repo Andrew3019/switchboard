@@ -359,14 +359,12 @@ written in a different shape made him parse each one separately instead of compa
 them; options that differ in content but not in shape compare at a glance. This is a
 property the message has to have, not a layout to copy. — confirmed 2026-08-14
 
-**Telegraphic register is allowed on scaffolding, and it is the smaller lever.** Andrew
-reads faster in clipped, "caveman" phrasing and wants it partially applied. Drop
-articles, copulas, hedges and filler freely. Never drop a preposition, a comparative, or
-any word doing disambiguating work — `a`/`the` where it distinguishes, `will`/`may`,
-`and`/`or`. Real breakages: "raise gone_grace 287s" does not say to 287 or by 287; "waits
-5 min declaring a target gone" lost its `before`; "child forks parent branch" has three
-readings. Shape is a bigger lever than register — which is worth saying, because it stops
-agents reaching for register first. — confirmed 2026-08-14
+**Whole sentences, not telegraphic register.** Agents no longer drop articles and copulas
+on scaffolding. Anthropic's Opus 5.6 prompting guide says rules that drop grammar for
+brevity make the model's writing harder to follow, and Andrew allowed removing the
+allowance when every tier moved to the 5.6 models. Shape is still the bigger lever: a
+message gets shorter by cutting and breaking up, not by dropping words. — confirmed
+2026-12-22, superseding the 2026-08-14 entry that allowed clipped "caveman" register
 
 **Almost none of this may be turned into something to copy.** No template, no worked
 example, no "here is what a good one looks like". The two exceptions are the length aim
