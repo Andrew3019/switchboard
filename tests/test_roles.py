@@ -43,7 +43,7 @@ class RolesTest(unittest.TestCase):
     def test_repo_config_overrides_builtin_role_fields(self):
         self.write('[researcher]\nmodel = "strong"\n')
         r = roles.load(self.repo)
-        self.assertEqual(r["researcher"].model, "strong")   # builtin default is "cheap"
+        self.assertEqual(r["researcher"].model, "strong")   # builtin default is "careful"
 
     # -- what the shipped prompts teach about blocking -------------------
 
@@ -784,7 +784,7 @@ class RolesTest(unittest.TestCase):
     def test_an_override_replaces_the_roles_tier(self):
         """`sb delegate --model <tier>` picks another tier, not another mechanism."""
         r = roles.load(self.repo)
-        spec = roles.get(r, "researcher").spec("strong")     # the role's own tier is cheap
+        spec = roles.get(r, "researcher").spec("strong")     # the role's own tier is careful
         self.assertEqual(spec.cli_args(), ["--model", "claude-opus-5-6", "--effort", "medium"])
 
     def test_a_role_never_hands_out_a_bare_model_id(self):

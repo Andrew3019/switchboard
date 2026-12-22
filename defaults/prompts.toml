@@ -205,7 +205,9 @@ wrong idea is the failure. Beyond the length aim above, none of this is a shape 
 #
 # 2026-12-17: rewritten as a short set without the skill's numbers. It and `for_people` replaced
 # two longer texts that overlapped. DESIGN-TRUTH allows clipped wording on scaffolding in what a
-# person reads, so `for_people` says where that holds and these rules hold everywhere else.
+# person reads, and `for_people` said where that held until 2026-12-22. It no longer grants it:
+# Anthropic's Opus 5.6 prompting guide says rules that drop grammar for brevity make the model's
+# writing harder to follow, and Andrew approved removing it. Whole sentences hold everywhere.
 #
 # The rules ban em dashes in what an AGENT writes. That this file, `protocol.md` and
 # DESIGN-TRUTH.md are full of them is not a licence: they are Andrew's prose, not output

@@ -32,7 +32,7 @@ unchanged, and moved `researcher` from `cheap` to `careful` (Sonnet 5.6 at high)
   blocks indented under their bullets. Its "reduce unnecessary check-ins" text was left out,
   because Anthropic reports it lowers how well the model follows its system prompt.
 
-Everything after this point describes the state on 2026-08-16.
+The model table below is current. Everything after it describes the state on 2026-08-16.
 
 ## The models, briefly
 

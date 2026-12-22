@@ -19,8 +19,8 @@ model = "careful"
 2026-09-18, #325 — `sb block` is gone; the way to reach a person is `sb ask human "<question>"`, answered with `sb answer <id>` and by nothing else. Notes below that name the old verb are history, and the guidance they explain is unchanged.
 
 TIER: `careful`, Sonnet 5.6 at high effort, since 2026-12-22 (Andrew). Before that it was
-`cheap`, the same model family at medium. The two paragraphs below give the reasoning for
-`cheap` and for spawning a scout `--model careful`, which the move made the default.
+`cheap`, the same model at medium. The paragraph after next gives the reasoning for `cheap`
+and for spawning a scout `--model careful`, which the move made the default.
 
 Findings go to a file because a finding pasted into a message is exactly the payload the
 protocol says not to send.
