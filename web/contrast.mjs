@@ -13,8 +13,8 @@ const pairs = (shades) => [
 ].map(([a, b, least]) => ({ a, b, least, got: contrast(shades[a], shades[b]) }));
 
 const markdownPairs = [
-  ...["head", "sub", "italic", "del", "n1", "n2", "n3", "b1", "b2", "b3", "on", "off", "path", "key", "str", "num", "fn", "com"]
-    .flatMap((x) => [[x, "pane"], [x, "side"]]),
+  ...["head", "sub", "italic", "del", "n1", "n2", "n3", "b1", "b2", "b3", "on", "off", "link", "path", "key", "str", "gone", "num", "fn", "com"]
+    .flatMap((x) => ["pane", "side", "code-bg", "quote-bg", "th-bg", "stripe"].map((on) => [x, on])),
   ["bold", "mark"], ["code", "code-bg"], ["quote", "quote-bg"], ["th", "th-bg"],
 ];
 

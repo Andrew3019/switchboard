@@ -202,15 +202,15 @@ export function derive(pick: Picks, mode: Mode, soft = false) {
 
 /** Every colour of rendered markdown in the preset called `name`, moved where needed to stay readable on the page. */
 export function markdownShades(name: string | undefined, shades: ReturnType<typeof derive>["shades"], mode: Mode): Record<string, string> {
-  const { pane, side, ink, ink2, line2, youTx, ok } = shades;
+  const { pane, side, ink, ink2, line2, youTx, ok, bad } = shades;
   const colours = (MARKDOWN.find((p) => p.name === name) ?? MARKDOWN[0]).colours;
   const same = "inherit";
   if (!colours) {
     return {
       "md-head": same, "md-sub": same, "md-bold": same, "md-mark": "none", "md-italic": same, "md-del": same,
       "md-n1": same, "md-n2": same, "md-n3": same, "md-b1": same, "md-b2": same, "md-b3": same, "md-marker": "400",
-      "md-on": same, "md-off": same, "md-path": youTx, "md-code": same, "md-code-bg": side,
-      "md-key": same, "md-str": same, "md-num": same, "md-fn": same, "md-com": same,
+      "md-on": same, "md-off": same, "md-link": youTx, "md-path": youTx, "md-code": same, "md-code-bg": side,
+      "md-key": same, "md-str": same, "md-gone": same, "md-num": same, "md-fn": same, "md-com": same,
       "md-quote": ink2, "md-bar": line2, "md-quote-bg": "none", "md-quote-pad": "0",
       "md-th": same, "md-th-bg": "none", "md-line-c": line2, "md-stripe": "none",
     };
@@ -221,24 +221,26 @@ export function markdownShades(name: string | undefined, shades: ReturnType<type
   const on = parts(pane);
   const behind = (hex: string) =>
     `#${parts(hex).map((v, i) => Math.min(255, Math.max(0, v - from[i] + on[i])).toString(16).padStart(2, "0")).join("")}`;
-  const read = (colour: string, under = [pane, side]) => until(colour, far, under, 4.6);
-  const own = (colour: string | undefined, under?: string[]) => (colour ? read(colour, under) : same);
   const mark = p.mark && behind(p.mark);
   const codeBg = p.codeBg ? behind(p.codeBg) : side;
   const quoteBg = p.quoteBg && behind(p.quoteBg);
   const headerBg = behind(p.headerBg);
-  const { off, quiet, line, stripe } = MARKS[mode];
+  const { off, quiet, line } = MARKS[mode];
+  const stripe = behind(MARKS[mode].stripe);
+  const anywhere = [pane, side, codeBg, quoteBg ?? pane, headerBg, stripe];
+  const read = (colour: string, under = anywhere) => until(colour, far, under, 4.6);
+  const own = (colour: string | undefined, under?: string[]) => (colour ? read(colour, under) : same);
   return {
     "md-head": own(p.head), "md-sub": own(p.sub), "md-bold": own(p.bold, mark ? [mark] : undefined), "md-mark": mark ?? "none",
     "md-italic": own(p.italic), "md-del": read(quiet),
     ...Object.fromEntries(p.numbers.map((c, i) => [`md-n${i + 1}`, read(c)])),
     ...Object.fromEntries(p.bullets.map((c, i) => [`md-b${i + 1}`, read(c)])),
     "md-marker": "650",
-    "md-on": ok, "md-off": read(off), "md-path": p.code ? read(p.code) : youTx,
+    "md-on": read(ok), "md-off": read(off), "md-link": read(youTx), "md-path": read(p.code ?? youTx),
     "md-code": own(p.code, [codeBg]), "md-code-bg": codeBg,
-    "md-key": read(p.keyword), "md-str": ok, "md-num": read(p.number), "md-fn": own(p.fn), "md-com": read(quiet),
+    "md-key": read(p.keyword), "md-str": read(ok), "md-gone": read(bad), "md-num": read(p.number), "md-fn": own(p.fn), "md-com": read(quiet),
     "md-quote": read(ink2, [quoteBg ?? pane]), "md-bar": p.bar, "md-quote-bg": quoteBg ?? "none", "md-quote-pad": "6px",
     "md-th": p.head ? read(p.head, [headerBg]) : read(ink, [headerBg]), "md-th-bg": headerBg,
-    "md-line-c": behind(line), "md-stripe": behind(stripe),
+    "md-line-c": behind(line), "md-stripe": stripe,
   };
 }

@@ -80,11 +80,23 @@ function linkPaths(doc: Document) {
 
 type Run = { text: string; kind: string };
 
+/** Each piece of coloured code with the classes around it. Code inside a string or a tag starts afresh. */
 function runs(nodes: ReturnType<typeof refractor.highlight>["children"], kind = ""): Run[] {
   return nodes.flatMap((n) => {
     if (n.type === "text") return [{ text: n.value, kind }];
-    return n.type === "element" ? runs(n.children as typeof nodes, (n.properties.className as string[]).join(" ")) : [];
+    if (n.type !== "element") return [];
+    const own = (n.properties.className as string[]).join(" ");
+    return runs(n.children as typeof nodes, /\b(interpolation|script)\b/.test(own) ? own : `${kind} ${own}`.trim());
   });
+}
+
+/** Null when the highlighter throws, as it does on markdown that holds a block named `extend`. */
+function highlight(code: string, lang: string): Run[] | null {
+  try {
+    return runs(refractor.highlight(code, lang).children);
+  } catch {
+    return null;
+  }
 }
 
 /** Colour the blocks that name a language. The text and the links in it stay as they are. */
@@ -92,7 +104,8 @@ function colourCode(doc: Document) {
   doc.querySelectorAll<HTMLElement>("pre > code[data-lang]").forEach((code) => {
     const lang = code.dataset.lang!;
     if (!refractor.registered(lang)) return;
-    const left = runs(refractor.highlight(code.textContent!, lang).children);
+    const left = highlight(code.textContent!, lang);
+    if (!left) return;
     const walk = doc.createTreeWalker(code, NodeFilter.SHOW_TEXT);
     const texts: Text[] = [];
     while (walk.nextNode()) texts.push(walk.currentNode as Text);
