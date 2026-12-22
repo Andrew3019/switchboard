@@ -158,7 +158,7 @@ class YourTurnTest(unittest.TestCase):
         from tests import test_status
         now = store.now()
         for started, mode, end in ((now - 900, "discussion", "done"),
-                                   (now + 1, "discussion", "working"),
+                                   (now - 30, "discussion", "working"),
                                    (now - 900, "hands-free", "working")):
             with self.subTest(started=started - now, mode=mode):
                 name = f"r{started}{mode[0]}"
@@ -166,11 +166,17 @@ class YourTurnTest(unittest.TestCase):
                                    cwd=self.tmp.name)
                 self.db.execute("UPDATE agents SET mode=? WHERE name=?", (mode, name))
                 store.set_turn(self.db, name, store.TURN_IDLE)
+                self.db.execute("UPDATE agents SET pane_id='p1' WHERE name=?", (name,))
+                store.log_event(self.db, kind="delegate", agent=name)
+                self.db.execute("UPDATE events SET created_at=? WHERE agent=?", (now - 60, name))
+                store.log_event(self.db, kind="question_answered", agent=name)
                 h = test_status.FakeHerdr()
                 h.started_at = lambda: started
                 for at in (now, now + status.GONE_CONFIRM_GRACE + 1):
                     status.collect(self.db, h, now=int(at))
-                self.assertEqual(store.get_agent(self.db, name)["state"], end)
+                row = store.get_agent(self.db, name)
+                self.assertEqual((row["state"], row["pane_id"]),
+                                 (end, None if end == "done" else "p1"))
 
     def test_the_switch_to_hands_free_is_not_andrew_talking(self):
         store.create_agent(self.db, name="r1", role="researcher", session_id="s1")

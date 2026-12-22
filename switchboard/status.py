@@ -2208,12 +2208,15 @@ def collect(
         # what `Broker._crash_time` needs to place an old absence on the clock at all.
         #
         # An idle discussion whose pane went while this herdr was running was closed by
-        # Andrew, so it is recorded too. An absence from before herdr started is a restart.
+        # Andrew, so it is recorded too. One spawned before this herdr started and not
+        # restored since may only have lost its pane to the restart.
         restorable = {a.name for a in agents if a.restorable}
         talks = [a for a in agents if a.gone and a.restorable and a.turn == TURN_IDLE
                  and a.mode == store.DISCUSSION]
         if talks and (up_since := h.started_at()) is not None:
-            restorable -= {a.name for a in talks if a.last_activity > up_since}
+            restorable -= {a.name for a in talks} & {r["agent"] for r in db.execute(
+                "SELECT DISTINCT agent FROM events WHERE kind IN "
+                "('delegate','restore','start','fork') AND created_at>?", (int(up_since),))}
         if tracks_absence:
             absent = _confirmed_gone(db, absent, absent_since, now, keep=restorable)
         _record_gone(db, [n for n in absent if n not in restorable])
@@ -2621,6 +2624,8 @@ def _record_gone(db: sqlite3.Connection, names: list[str]) -> None:
         if not changed:
             db.commit()                  # nothing of ours to keep; do not hold the lock
             continue
+        if closed:
+            db.execute("UPDATE agents SET pane_id=NULL WHERE name=?", (name,))
         parent = row["parent"] if row and not closed else None
         if parent:
             # Same connection, so this call's own commit is what makes the state change

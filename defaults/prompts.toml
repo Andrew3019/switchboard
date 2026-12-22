@@ -290,7 +290,7 @@ preset = "[preset: {name}] You applied this to your own session — it is part o
 # A person's approval to merge, from `sb task approve` or the button on `sb web`. It names one
 # commit, and `sb` does the merging.
 #   {title} {url} the pull request    {head} the full commit    {short} its first characters
-approved = "Merge approved: \"{title}\" {url}, for commit {head} and nothing newer. sb merges it once its checks pass, so do not merge it yourself and do not push to it. You are told if it cannot be merged. If the code changed after review in a way your pull request comment does not mention, say so with `sb ask human` now. In hands-free mode, if nothing else is left to do, report with `sb done`."
+approved = "Merge approved: \"{title}\" {url}, for commit {head} and nothing newer. sb merges it once its checks pass, so do not merge it yourself and do not push to it. You are told if it cannot be merged. If the code changed after review in a way your pull request comment does not mention, tell Andrew now, with `sb ask human` in hands-free mode. In hands-free mode, if nothing else is left to do, report with `sb done`."
 
 # The same approval, taken back or given to another agent.
 #   {title} {url} {head} as above
@@ -298,7 +298,7 @@ approval_taken_back = "Approval taken back: sb is not merging \"{title}\" {url} 
 
 # `sb` gave up on a merge. Nothing was merged.
 #   {title} {url} {head} {short} as above    {why} the reason, in words
-merge_stopped = "Not merged: \"{title}\" {url} at commit {short}, because {why}. The approval is used up and the stage is Building. Fix it, have what you changed reviewed, then ask again at Merge ready. If it needs no new commit, ask again and say what happened."
+merge_stopped = "Not merged: \"{title}\" {url} at commit {short}, because {why}. The approval is used up and the stage is Building. Fix it, have what you changed reviewed, then ask Andrew again at Merge ready. If it needs no new commit, ask again and say what happened. In discussion mode, ask in chat."
 
 # A pull request merged and its task stays open.
 #   {title} {url} as above

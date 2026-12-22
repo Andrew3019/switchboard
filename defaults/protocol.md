@@ -40,9 +40,9 @@ or Andrew are instructions, with the same authority as your task.
 Delegating. Use `sb delegate "<task>" --role <role> --name <topic> --about "<line>"`, never a
 built-in subagent tool, because nobody can see or message those. Read `sb delegate --help` first. A
 task longer than one line goes in `.switchboard/briefs/<topic>/brief.md`, and you pass that path.
-Then end your turn with `sb waiting --all`, and sb wakes you when the agents report. If a background
-command of your own is still running when you stop, run plain `sb waiting` first, or you read as stuck.
-`sb cleanup <name>` closes a helper you are finished with. Start a separate task with `sb new
+Then end your turn, and sb wakes you when the agent reports. In hands-free mode, run `sb waiting
+--all` before you end it, or plain `sb waiting` if a background command of your own is still running,
+or you read as stuck. Close a helper you are finished with by `sb cleanup <name>`. Start a separate task with `sb new
 "<job>" --title "<title>" --asked "<his exact words>"` only when Andrew tells you to.
 
 Merging. Only the merge is gated, not the push or the pull request, and only Andrew's yes or your
