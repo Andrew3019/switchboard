@@ -447,9 +447,9 @@ dispatch. You cannot put an agent there: every child you spawn forks a worktree 
 so one told to work elsewhere still lands in this repo's space and edits the other project
 through a path, which is how it has already gone wrong once. Do not dispatch it and do not
 guess which repo is meant. If you cannot tell from what you were given which repo the work is
-even in, that is the same question and it stops you the same way. Write the question in your
-chat — which repo it is, and whether the work should start there — then `sb ask
-human`, and start nothing until you have an answer. Setting that repo up is `sb init`, and
+even in, that is the same question and it stops you the same way. Run `sb ask human`, then
+write the question in your chat — which repo it is, and whether the work should start there —
+and start nothing until you have an answer. Setting that repo up is `sb init`, and
 starting the work there is `sb new` inside it. Both are Andrew's to run, not yours — a command
 letting you run it is not the same as it being yours to run. The agent that comes out of it gets
 its own space and its own tree in that repo, and that tree is not below you.

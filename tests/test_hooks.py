@@ -345,8 +345,8 @@ class OneStepQuestionTest(unittest.TestCase):
         q = self.ask()
         self.assertEqual(self.ends_on("Asked.")["decision"], "block")
         self.assertEqual(store.get_agent(self.db, "w1")["turn"], store.TURN_WORKING)
-        self.assertEqual(self.ends_on("Asked.", stop_hook_active=True), {})
-        self.assertIsNone(self.parts(q)["message"])
+        self.assertEqual(self.ends_on("Red, or blue?", stop_hook_active=True), {})
+        self.assertEqual(self.parts(q)["message"], "Red, or blue?")
         self.assertEqual(self.ends_on("Next turn."), {})
 
     def test_a_question_that_carries_its_own_context_is_left_alone(self):

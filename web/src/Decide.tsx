@@ -99,7 +99,7 @@ export function QuestionView({ q, repo, now, back, others, closed, onSent }: {
       )}
       {p.catch_up && <p className="q since">{q.last_reply_at ? `Since your last reply, ${ago(now, q.last_reply_at)}` : "So far"}: <Paths text={p.catch_up} agent={who} /></p>}
       {!p.context && !p.message && !q.request && (
-        <p className="q">{q.parts && !("message" in p) ? "The agent is still writing its message, and it will show here." : "The agent's own chat has the full message."} <a className="lk" href={agentHref(repo, q.asker, q.created_at, undefined, q.task_id ?? undefined)}>Open its chat</a></p>
+        <p className="q">{q.parts && !("message" in p) && !q.escalated_at ? "The agent is still writing its message, and it will show here." : "The agent's own chat has the full message."} <a className="lk" href={agentHref(repo, q.asker, q.created_at, undefined, q.task_id ?? undefined)}>Open its chat</a></p>
       )}
       {q.merge && (
         <>

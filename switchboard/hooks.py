@@ -445,9 +445,10 @@ def _last_said(payload: dict) -> str:
 
 
 def _message(payload: dict) -> Optional[str]:
-    """The reply this turn ended on, or None if it is too short to be a message."""
+    """The reply this turn ended on, or None if it is too short to be a message. One that sb asked
+    for counts at any length."""
     said = validate._CONTROL.sub("", payload.get("last_assistant_message") or "").strip()
-    return said if len(said) >= MESSAGE_MIN else None
+    return said if len(said) >= MESSAGE_MIN or (said and payload.get("stop_hook_active")) else None
 
 
 def _attach_message(db: sqlite3.Connection, row: sqlite3.Row, payload: dict) -> Optional[str]:
