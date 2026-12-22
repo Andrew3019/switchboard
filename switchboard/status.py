@@ -2206,7 +2206,14 @@ def collect(
         # debounce for those rows and becomes the durable record of when the session went
         # away — which is the one §9 field that was genuinely not persisted before, and is
         # what `Broker._crash_time` needs to place an old absence on the clock at all.
+        #
+        # An idle discussion whose pane went while this herdr was running was closed by
+        # Andrew, so it is recorded too. An absence from before herdr started is a restart.
         restorable = {a.name for a in agents if a.restorable}
+        talks = [a for a in agents if a.gone and a.restorable and a.turn == TURN_IDLE
+                 and a.mode == store.DISCUSSION]
+        if talks and (up_since := h.started_at()) is not None:
+            restorable -= {a.name for a in talks if a.last_activity > up_since}
         if tracks_absence:
             absent = _confirmed_gone(db, absent, absent_since, now, keep=restorable)
         _record_gone(db, [n for n in absent if n not in restorable])

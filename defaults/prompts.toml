@@ -248,7 +248,7 @@ child_done = "A child finished and its report could not be delivered inline. Run
 # prevent. It ends by naming the recovery, so an agent that genuinely was mid-something
 # irreversible has somewhere to go other than guessing.
 #   {text} what the sender typed
-interrupt = "[INTERRUPT — stop now] The instruction you were following is cancelled; do not resume it. Do this instead: {text} — if stopping has left something half-done, say so with `sb ask human` before you go on."
+interrupt = "[INTERRUPT — stop now] The instruction you were following is cancelled; do not resume it. Do this instead: {text} — if stopping has left something half-done, tell Andrew before you go on, with `sb ask human` in hands-free mode."
 
 # `sb tell --needs-reply`. Appended to the direct payload or, on fallback, to that
 # message in the recipient's `sb inbox` output.
@@ -294,7 +294,7 @@ approved = "Merge approved: \"{title}\" {url}, for commit {head} and nothing new
 
 # The same approval, taken back or given to another agent.
 #   {title} {url} {head} as above
-approval_taken_back = "Approval taken back: sb is not merging \"{title}\" {url} at commit {head}. The approval for that commit no longer holds. If it is already merged, leave it and say so with `sb ask human`."
+approval_taken_back = "Approval taken back: sb is not merging \"{title}\" {url} at commit {head}. The approval for that commit no longer holds. If it is already merged, leave it and tell Andrew, with `sb ask human` in hands-free mode."
 
 # `sb` gave up on a merge. Nothing was merged.
 #   {title} {url} {head} {short} as above    {why} the reason, in words

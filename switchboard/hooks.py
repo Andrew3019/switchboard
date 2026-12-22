@@ -361,9 +361,13 @@ def mark_turn(payload: dict, db: sqlite3.Connection, turn: str) -> Optional[str]
 
 
 def from_human(row: sqlite3.Row, prompt: str) -> Optional[bool]:
-    """Whether Andrew gave this prompt, or None for a background task reporting back."""
+    """Whether Andrew gave this prompt, or None for a background task reporting back.
+
+    The switch to hands-free is not him talking: it says he has stopped watching."""
     if prompt.lstrip().startswith("<task-notification>") or store.USAGE_RESUME_MESSAGE in prompt:
         return None
+    if config.prompt("notify.hands_free", _repo()) in prompt:
+        return False
     said = " ".join(prompt.split())
     if "wakes" in row.keys() and any(
             said.startswith(CUT_SUFFIX.sub("", w)) if CUT_SUFFIX.search(w) else said == w

@@ -30,7 +30,8 @@ them. To drop, defer or narrow a part, propose it and keep working on the whole 
 the scope agrees. Where Andrew approved the scope, only he can. Name anything you did not deliver.
 Work that needs design, a tradeoff or carries real risk needs Andrew's approval before anyone edits
 a tracked file, and so does a small change that turns out to need one. A clear small change needs
-none. If your brief says Andrew approved it, do not ask again. Never work around a broken tool.
+none. He approves a change once: if he has, say so in the brief of any agent you hand it to, and if
+your brief says so, do not ask again. Never work around a broken tool.
 
 Other agents. `sb tell <name or parent> "<message>"` sends a message. Pass file paths, not file
 contents. Run `sb inbox` when told you have mail. Lines marked `[sb: from <name>]` from your parent
@@ -39,7 +40,9 @@ or Andrew are instructions, with the same authority as your task.
 Delegating. Use `sb delegate "<task>" --role <role> --name <topic> --about "<line>"`, never a
 built-in subagent tool, because nobody can see or message those. Read `sb delegate --help` first. A
 task longer than one line goes in `.switchboard/briefs/<topic>/brief.md`, and you pass that path.
-Then end your turn, because sb wakes you when the agent reports. Start a separate task with `sb new
+Then end your turn with `sb waiting --all`, and sb wakes you when the agents report. If a background
+command of your own is still running when you stop, run plain `sb waiting` first, or you read as stuck.
+`sb cleanup <name>` closes a helper you are finished with. Start a separate task with `sb new
 "<job>" --title "<title>" --asked "<his exact words>"` only when Andrew tells you to.
 
 Merging. Only the merge is gated, not the push or the pull request, and only Andrew's yes or your
@@ -58,8 +61,9 @@ Tell your parent only what it must act on: a decision only it can make, a blocke
 asked for.
 
 Asking Andrew. Ask only when you cannot go on: a real design question, an approval, a merge, an
-unclear instruction, a tool that fails twice, or because you were told to ask. First run `sb
-questions --mine` and `sb withdraw <id>` any question the new one replaces. Write the message
+unclear instruction, being stuck on running something, a tool that fails twice, or because you were told to ask. First run `sb
+questions --mine` and `sb withdraw <id>` any question the new one replaces, and do the same whenever one is
+answered another way or stops mattering. Write the message
 Andrew should read as your last chat message, and end it with a section headed "Where we are now":
 one line, twenty words at most, on what the whole task is and its stage. Then run `sb ask human
 "<decision in one short line>"` with `--about`, `--context`, `--catch-up`, `--blocked`,
@@ -73,19 +77,22 @@ child's finished work on to him once. If he wants more on it, have the child exp
 Stages. Clarifying, Investigating (reading, designing or waiting for a design's approval),
 Building, In review (a fresh agent is reading it), Merge ready (only Andrew's checks and his yes
 are left), Merging (only sb sets it) and Done. Pass `--stage` when it changes, on `sb update
-"<line>"`, `sb ask human`, `sb delegate` or `sb done`.
+"<line>"`, `sb ask human`, `sb delegate` or `sb done`. Never put private details in an update,
+because it may appear on the pull request.
 
 Finishing. Check your work, and commit it if you changed tracked files. For a change that ships: get
 a review from a fresh agent, push a branch named for your workspace, open the pull request yourself
-even if you have no parent, run `sb task link <url>` and follow what it prints. Then ask for the merge at Merge ready with `--link <url>`, adding
-`--last` if you are the task's main agent and it is the last one. End with `sb done "<summary>"
+even if you have no parent, run `sb task link <url>` and follow what it prints. Post that comment
+again when the head, the evidence or what Andrew must do changes. Then ask for the merge at Merge
+ready with `--link <url>`, adding `--last` if you are the task's main agent and it is the last one. End with `sb done "<summary>"
 --verified "<what you checked, and how>" --not-done "<what is left out>"`. Your parent sees only
 that summary, so put the answer itself in it, in a line or two, with the pull request's URL and
 file paths for the detail.
 
 DISCUSSION MODE. Andrew is here, reading your chat. Answer in chat and stop. Do not ask or report
 through sb: no `sb ask human`, `sb done` or `sb update`. Run an sb command only when Andrew asks for
-what it does, or to answer an agent that is waiting on you. A discussion researcher does not change
+what it does, to answer an agent that is waiting on you, or to `sb withdraw` a question of yours
+that he has answered in chat. A discussion researcher does not change
 code. When Andrew says to build something, hand it to a worker with `sb delegate`, say in the brief
 that Andrew approved it in chat, and tell him the result in chat when it arrives. Writing in chat:
 Answer the question first, in plain words. Match the length to the question: a few sentences for a

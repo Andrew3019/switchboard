@@ -22,7 +22,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from switchboard import hooks, status, store  # noqa: E402
+from switchboard import config, hooks, status, store  # noqa: E402
 from switchboard.herdr import Herdr  # noqa: E402
 from tests.test_herdr import AGENT_JSON, FakeHerdr, ok  # noqa: E402
 
@@ -154,15 +154,30 @@ class YourTurnTest(unittest.TestCase):
         self.db.commit()
         self.assertEqual(heard(), "")
 
-    def test_a_closed_discussion_is_finished_and_a_crashed_one_failed(self):
-        for turn, end in ((store.TURN_IDLE, "done"), (store.TURN_WORKING, "failed")):
-            with self.subTest(turn=turn):
-                name = f"r-{turn}"
-                store.create_agent(self.db, name=name, role="researcher")
-                self.db.execute("UPDATE agents SET mode='discussion' WHERE name=?", (name,))
-                store.set_turn(self.db, name, turn)
-                status._record_gone(self.db, [name])
+    def test_a_discussion_closed_in_herdr_is_finished_and_a_herdr_restart_is_not(self):
+        from tests import test_status
+        now = store.now()
+        for started, mode, end in ((now - 900, "discussion", "done"),
+                                   (now + 1, "discussion", "working"),
+                                   (now - 900, "hands-free", "working")):
+            with self.subTest(started=started - now, mode=mode):
+                name = f"r{started}{mode[0]}"
+                store.create_agent(self.db, name=name, role="researcher", session_id=name,
+                                   cwd=self.tmp.name)
+                self.db.execute("UPDATE agents SET mode=? WHERE name=?", (mode, name))
+                store.set_turn(self.db, name, store.TURN_IDLE)
+                h = test_status.FakeHerdr()
+                h.started_at = lambda: started
+                for at in (now, now + status.GONE_CONFIRM_GRACE + 1):
+                    status.collect(self.db, h, now=int(at))
                 self.assertEqual(store.get_agent(self.db, name)["state"], end)
+
+    def test_the_switch_to_hands_free_is_not_andrew_talking(self):
+        store.create_agent(self.db, name="r1", role="researcher", session_id="s1")
+        self.assertIsNotNone(self.turn("which cache?").your_turn)
+        a = self.turn("[sb: from human] " + config.prompt("notify.hands_free"))
+        self.assertIsNone(a.your_turn)
+        self.assertTrue(a.stalled)
 
     def test_mail_mid_reply_wakes_resumes_and_task_titles_are_not_andrew(self):
         store.create_agent(self.db, name="r1", role="researcher", session_id="s1")

@@ -6429,6 +6429,8 @@ class Broker:
         if store.mode_of(a) == mode:
             return f"{name} is already in {mode} mode"
         self.db.execute("UPDATE agents SET mode=? WHERE name=?", (mode, name))
+        if mode == store.HANDS_FREE:
+            self.db.execute("UPDATE agents SET heard_human=0 WHERE name=?", (name,))
         self.db.commit()
         store.log_event(self.db, kind="mode", agent=name, mode=mode, by=me)
         said = f"{name} is in {mode} mode now"
@@ -7954,7 +7956,7 @@ class Broker:
             if not force:
                 gave_up = a["state"] not in FINISHED and given_up_on(a)
                 # Nobody ends a discussion but Andrew, and closing it by name is how.
-                talked = (bool(names) and store.mode_of(a) == store.DISCUSSION
+                talked = (bool(names) and me == HUMAN and store.mode_of(a) == store.DISCUSSION
                           and a["state"] in RUNNING and not self._busy(a["name"])
                           and not self._asking_human(a["name"]))
                 if a["name"] in unrestorable:

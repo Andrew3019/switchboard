@@ -93,7 +93,7 @@ class RolesTest(unittest.TestCase):
         p = config.protocol(self.repo)
         for reason, phrase in {
             "a big design question": "a real design question",
-            "blocked on running something": "a tool that fails twice",
+            "blocked on running something": "being stuck on running something",
             "told to block": "told to ask",
             "finished work needing approval": "an approval, a merge",
             "an ambiguous instruction": "an unclear instruction",
@@ -634,7 +634,7 @@ class RolesTest(unittest.TestCase):
         naming the CHAT, which the test above requires and which is not a procedure."""
         p = config.protocol(self.repo)
         r = roles.load(self.repo)
-        for canonical in ("--name", "one short line"):
+        for canonical in ("--name", "sb waiting --all", "plain `sb waiting`", "one short line"):
             with self.subTest(protocol=canonical):
                 self.assertIn(canonical, p)
         for name in ("worker", "dispatcher", "researcher"):
