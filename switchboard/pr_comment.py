@@ -67,8 +67,9 @@ def _entry(x: dict, inside: bool = False) -> str:
             text = f"Asked Andrew: {asked}{ended}"
         if x["agent"]:
             text = ": ".join(s for s in (x["agent"], text) if s)
-        said = " · ".join(s for s in (f"**Now {x['stage'].lower()}**" if x["now"] else "", text)
-                          if s)
+        stage = f"**{x['stage']}**" + (f" ({_safe(x['model'])})" if x["model"] else "") \
+            if x["now"] else ""
+        said = " · ".join(s for s in (stage, text) if s)
     more = "".join(f"\n  {line}" if line.strip() else "\n"
                    for line in ["", *_safe(x["more"]).splitlines()]) \
         if x["kind"] == stages.UPDATE and x["more"] else ""
@@ -78,18 +79,10 @@ def _entry(x: dict, inside: bool = False) -> str:
 
 
 def _bullets(entries: list[dict]) -> list[str]:
-    """One bullet an entry, with a helper's under the one that started it, or else under the
-    one before it."""
-    top, inside = [], {}
-    for n, x in enumerate(entries):
-        older = [y for y in entries[n + 1:] if not y["helper"] and y["kind"] != "created"]
-        if x["helper"] and older:
-            under = next((y for y in older if y["spawned"] == x["agent"]), older[0])
-            inside.setdefault(id(under), []).append(x)
-        else:
-            top.append(x)
-    return [line for x in top for line in (
-        _entry(x), *(_entry(y, inside=True) for y in inside.get(id(x), ())))]
+    """One bullet an entry, newest first, with a helper's under the bullet above it. A blank
+    bullet stands above helpers that are the newest of all."""
+    ghost = ["- &nbsp;"] if entries[0]["helper"] else []
+    return ghost + [_entry(x, inside=x["helper"]) for x in entries]
 
 
 def timeline(entries: list[dict], room: int = MAX_COMMENT) -> str:

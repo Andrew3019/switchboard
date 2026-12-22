@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import NamedTuple, Optional, Sequence
 
-from . import store, tasks
+from . import models, store, tasks
 
 STAGES = {
     "Clarifying": "Working out what is being asked.",
@@ -150,7 +150,21 @@ class History:
         self._trees: dict[str, list[dict]] = {}
         self._request: dict[str, dict] = {}         # what a person typed that started the task
         self._typed: list[str] = []                 # everything a person typed, on one line each
+        # What each agent ran on from each spawn or restore, oldest first. None is not recorded.
+        self._ran: dict[str, list[tuple]] = {}
+        for name, at, provider, model, effort in db.execute(
+                "SELECT agent, id, json_extract(payload, '$.provider'), "
+                "json_extract(payload, '$.model'), json_extract(payload, '$.effort') "
+                "FROM events WHERE kind IN ('delegate', 'restore') ORDER BY id"):
+            self._ran.setdefault(name, []).append(
+                (at, provider and models.official_name(provider, model, effort)))
         self._read(db)
+
+    def model(self, name: Optional[str], at: int) -> Optional[str]:
+        """The model and effort `name` had at the event with this id."""
+        ran = self._ran.get(name, [])
+        n = bisect.bisect_right(ran, at, key=lambda x: x[0])
+        return ran[n - 1][1] if n else None
 
     def life(self, name: str, at: int) -> tuple:
         """The spawn of `name` that an event with this id belongs to."""
@@ -453,7 +467,8 @@ class History:
         if kind in ("pr_claimed", "pr_renamed"):
             if p.get("stage") and stage_of.get(url) != p["stage"]:
                 stage_of[url] = p["stage"]
-                line = {**row, "kind": "stage", "stage": p["stage"], "text": None}
+                line = {**row, "kind": "stage", "stage": p["stage"], "text": None,
+                        "by": e["agent"]}
                 self._pr.setdefault(url, []).append(line)
                 if url in self.prs:
                     self._add(self.prs[url]["task_id"], url, line)
@@ -472,7 +487,8 @@ class History:
                          else "Pull request reopened", p.get("ended_at"), None))
         for text, at, stage in said:
             line = {**row, "text": text, "at": at or row["at"], "stage": stage,
-                    "opens": p.get("stage") if text == "Pull request opened" else None}
+                    **({"opens": p.get("stage"), "by": e["agent"]}
+                       if text == "Pull request opened" else {})}
             if url in self.prs:
                 n = self.prs[url]["number"]
                 line["full"] = f"Pull request {n} closed without merging" \
@@ -575,8 +591,9 @@ class History:
     def _walk(self, key: Optional[tuple], lines: list[dict]) -> tuple[list[dict], Optional[str]]:
         """Entries oldest first, each with the stage its branch had then. -> also the last one.
 
-        `now` is true where the stage changed, and `helper` where the agent worked on a branch
-        that another agent owns. A helper that finishes changes no stage here.
+        `now` is true where the stage changed, with the `model` of the agent that works at it,
+        and `helper` where the agent worked on a branch that another agent owns. A helper that
+        finishes changes no stage here.
         """
         owner, former = self._owner.get(key), self._former.get(key, ())
         at, out = None, []
@@ -598,14 +615,16 @@ class History:
             if x["kind"] == "stage" and not now:
                 continue
             pr = None if key else self.prs.get(x.get("pr"))
+            by = x.get("spawned") or (life[0] if life else x.get("by"))
             out.append({
                 "id": x["id"], "at": x["at"], "kind": x["kind"], "text": x.get("full", x["text"]),
                 "pr": pr and {k: pr[k] for k in ("url", "title", "number")},
                 "more": x.get("more"), "stage": at, "now": now and x["kind"] != "made",
+                "model": self.model(by, x["id"]) if now else None,
                 "helper": helper and not now, "agent": life[0] if life and life != owner else None,
                 "state": _ENDED[self._questions[x["question"]]] if x["kind"] == "question"
                 else None,
-                "spawned": x.get("spawned"), "private": bool(x.get("private")),
+                "private": bool(x.get("private")),
                 "touched": x.get("touched", x["id"]),
                 "urls": [x["pr"]] if x.get("pr") else x.get("urls") or []})
         return out, at

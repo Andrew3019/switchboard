@@ -53,11 +53,11 @@ class StageTest(unittest.TestCase):
             self.comments[n] = send["body"]
         return {"id": n, "body": self.comments[n]}, None
 
-    def agent(self, name, task=None, parent=None, branch=None):
+    def agent(self, name, task=None, parent=None, branch=None, **ran):
         task = task or tasks.create(self.db, title=name, by="human")
         store.create_agent(self.db, name=name, role="worker", task_id=task, pane_id="p1",
                            parent=parent, cwd=str(self.repo), branch=branch)
-        store.log_event(self.db, kind="delegate", agent=name, task_id=task, stages=True)
+        store.log_event(self.db, kind="delegate", agent=name, task_id=task, stages=True, **ran)
         tasks.joined(self.db, name)
         return task
 
@@ -232,13 +232,13 @@ class StageTest(unittest.TestCase):
         store.log_event(self.db, kind=stages.APPROVED, task_id=tid, url=url, head="a" * 40,
                         to="lead", spawn=None, message=1)
         pr_comment.write(self.db, url, BODY, me="lead", cwd=self.repo)
-        self.assertIn("**Now in review** · Asked Andrew: Which day?\n", self.comments[1])
+        self.assertIn("**In review** · Asked Andrew: Which day?\n", self.comments[1])
         store.end_question(self.db, qid, state=store.Q_RESOLVED, by="human", answer="SECRET day")
         store.log_event(self.db, kind="question_answered", agent="lead", task_id=tid,
                         question=qid, text="SECRET day")
         self.assertEqual(pr_comment.catch_up(self.db, self.repo), [])
         self.assertIn("Asked Andrew: Which day? Answered\n", self.comments[1])
-        self.assertIn("**Now building** · written before it opened", self.comments[1])
+        self.assertIn("**Building** · written before it opened", self.comments[1])
         self.assertRegex(self.comments[1], r"(?s)Branch created\*\* `lead`\n[^\n]*Task created\*\* "
                                            r"· Export\n<!--")
         for private in ("SECRET", "approved"):
@@ -251,8 +251,10 @@ class StageTest(unittest.TestCase):
         self.assertIn("SECRET day", [x["answer"] for x in stages.History(self.db).timeline(tid)])
 
     def test_a_helper_that_finishes_does_not_change_the_status_of_the_branch(self):
-        tid = self.agent("lead", branch="lead")
-        self.agent("reviewer", task=tid, parent="lead", branch="lead")
+        tid = self.agent("lead", branch="lead", provider="claude", model="claude-opus-5-6",
+                         effort="medium")
+        self.agent("reviewer", task=tid, parent="lead", branch="lead", provider="codex",
+                   model="gpt-6.3-astra", effort="high")
         self.branch = "lead"
         self.update("built", "Building")
         url = self.link(1, "lead", createdAt="2020-01-01T00:00:00Z")
@@ -266,8 +268,19 @@ class StageTest(unittest.TestCase):
                          [("Good to go.", "In review", False, True),
                           ("writing the summary", "In review", False, False),
                           ("Started reviewer", "In review", True, False)])
-        self.assertRegex(pr_comment.timeline(pr_comment._entries(stages.History(self.db), url)),
-                         r"Started reviewer\n  - \*\*.*\*\* reviewer: Good to go\.\n")
+
+        def comment():
+            return pr_comment.timeline(pr_comment._entries(stages.History(self.db), url))
+
+        self.assertRegex(comment(), r"\n- &nbsp;\n  - \*\*.*\*\* reviewer: Good to go\.\n"
+                                    r"- .* writing the summary\n"
+                                    r"- .*\*\*In review\*\* \(GPT-6\.3 Astra high\) · Started reviewer\n"
+                                    r"- .*\*\*Building\*\* \(Opus 5\.6 medium\) · built\n")
+        store.log_event(self.db, kind="restore", agent="lead", task_id=tid, provider="claude",
+                        model="claude-sonnet-5-6", effort="high")
+        self.update("fixing it", "Building")
+        self.assertRegex(comment(), r"\n- .*\*\*Building\*\* \(Sonnet 5\.6 high\) · fixing it\n"
+                                    r"  - .* reviewer: Good to go\.\n- .* writing the summary\n")
 
     def test_handing_a_branch_on_does_not_make_its_first_agent_a_helper(self):
         tid = self.agent("lead", branch="lead")

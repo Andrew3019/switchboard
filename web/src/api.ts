@@ -106,7 +106,7 @@ export type Entry = {
   named: boolean;
 };
 
-/** One entry of the timeline by branch. `stage` is the one its branch had then, and `now` says it began there. */
+/** One entry of the timeline by branch. `stage` is the one its branch had then, and `now` says it began there, with the `model` that works at it. */
 export type Row = {
   id: number;
   at: number;
@@ -116,6 +116,7 @@ export type Row = {
   agent: string | null;
   stage?: Stage | null;
   now?: boolean;
+  model?: string | null;
   helper: boolean;
   state?: "waiting" | "answered" | "withdrawn" | null;
   pr?: PRName | null;
