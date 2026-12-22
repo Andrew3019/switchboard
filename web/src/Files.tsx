@@ -4,17 +4,13 @@ import {
   ChangeData, Decoration, Diff, EventMap, FileData, Hunk, HunkData, HunkTokens,
   expandFromRawCode, getChangeKey, getCollapsedLinesCountBetween, markEdits, parseDiff, tokenize,
 } from "react-diff-view";
-import { refractor } from "refractor";
-import jsx from "refractor/jsx";
-import toml from "refractor/toml";
-import tsx from "refractor/tsx";
 import { FullTask, enc, getJSON, plural, post } from "./api";
 import { usePoll, useStored } from "./hooks";
 import { render } from "./markdown";
 import { LinkItem } from "./parts";
+import { refractor } from "./syntax";
 import { Popup } from "./Window";
 
-[jsx, tsx, toml].forEach((l) => refractor.register(l));
 const highlighter = { highlight: (code: string, lang: string) => refractor.highlight(code, lang).children };
 
 const LANG: Record<string, string> = {

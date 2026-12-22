@@ -1,6 +1,6 @@
 import { RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { HttpError, RepoState, getJSON } from "./api";
-import { Look, Mode, ORIGINAL, READING, TERMINAL, derive } from "./colours";
+import { Look, Mode, ORIGINAL, READING, SPACES, TERMINAL, derive, markdownShades } from "./colours";
 
 export function useTitle(title: string) {
   useEffect(() => {
@@ -130,7 +130,8 @@ export function useLook() {
     const { style } = document.documentElement;
     const reading = { ...READING, ...look.reading };
     const shades = { ...derive(look.picks[mode], mode, reading.soft).shades, ...TERMINAL[mode] };
-    for (const [name, colour] of Object.entries(shades)) style.setProperty(`--${name}`, colour);
+    const markdown = { ...markdownShades(look.markdown, shades, mode), ...SPACES[reading.space] };
+    for (const [name, colour] of Object.entries({ ...shades, ...markdown })) style.setProperty(`--${name}`, colour);
     style.setProperty("--rs", `${reading.size}px`);
     const family = GENERIC.includes(reading.font) ? reading.font : `"${reading.font.replace(/["\\;]/g, "")}"`;
     style.setProperty("--rf", reading.font ? `${family}, var(--f)` : "var(--f)");
