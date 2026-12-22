@@ -33,7 +33,7 @@ export function needs(state: State): Need[] {
   const inTask = (task: { id: string; title: string | null } | null, r: RepoState) => (task ? taskName(task) : `${r.name}, no task`);
   const waiting = all((r) => r.menus).map(({ x, r }): Need => ({
     key: `terminal ${r.id} ${x.name}`, kind: "terminal", title: x.name, at: x.last_activity, task: x.task && `${r.id} ${x.task.id}`,
-    where: `Waiting in its terminal, ${inTask(x.task, r)}`, href: agentHref(r.id, x.name, x.created_at, "terminal", x.task?.id),
+    where: `Waiting in its terminal, ${inTask(x.task, r)}`, href: agentHref(r.id, x.name, x.created_at, "conversation", x.task?.id),
   }));
   const asked = all((r) => {
     const prs = r.tasks.flatMap((t) => t.prs);
@@ -52,7 +52,7 @@ export function needs(state: State): Need[] {
   const stuck = all((r) => r.stuck).map(({ x, r }): Need => ({
     key: `stuck ${r.id} ${x.name}`, kind: "stuck", title: x.name, at: x.last_activity, task: x.task && `${r.id} ${x.task.id}`,
     where: `${x.gone ? "Its pane is gone" : "Stuck"}, in ${inTask(x.task, r)}${x.unread ? `, ${x.unread} unread` : ""}`,
-    href: agentHref(r.id, x.name, x.created_at, x.gone ? undefined : "terminal", x.task?.id),
+    href: agentHref(r.id, x.name, x.created_at, "conversation", x.task?.id),
   }));
   return [...waiting, ...asked, ...merges, ...stuck];
 }

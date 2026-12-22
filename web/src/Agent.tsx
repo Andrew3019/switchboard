@@ -3,10 +3,11 @@ import { RefObject, Suspense, lazy, useEffect, useRef, useState } from "react";
 import { AgentFull, FullTask, Node, RepoState, TaskName, Term, ago, enc, plural, post } from "./api";
 import { Conversation } from "./Conversation";
 import { PickAgent } from "./Decide";
-import { isCommand, useDraft, usePoll } from "./hooks";
+import { isCommand, useDraft, usePoll, useStored } from "./hooks";
 import { Glyph, Icon, Mark } from "./marks";
 import { questionHref } from "./Needs";
 import { GrowWithPictures } from "./parts";
+import { Where } from "./route";
 import { Edge } from "./sizes";
 import { Rename } from "./TaskWindows";
 import { Dialog, Popup } from "./Window";
@@ -246,11 +247,29 @@ function MessageBox({ url, repo, agent, box, toTerminal, sent, changes, endChang
   );
 }
 
+/** Which view of an agent is shown. `broken` is set while the address asks for a conversation that may not open. */
+export function useAgentView({ get, hash }: Where) {
+  const [stored, setStored] = useStored<View>("sb:agent-view", "conversation");
+  const asked = (["conversation", "terminal"] as View[]).find((v) => v === get("show")) ?? (get("say") ? "conversation" : undefined);
+  const [view, setView] = useState<View>(asked ?? stored);
+  const [orTerminal, setOrTerminal] = useState(false);
+  useEffect(() => {
+    if (asked) setView(asked);
+    setOrTerminal(get("show") === "conversation");
+  }, [hash]);
+  const pickView = (v: View) => {
+    setOrTerminal(false);
+    setView(v);
+    setStored(v);
+  };
+  return { view, setView, pickView, broken: orTerminal ? () => setView("terminal") : undefined };
+}
+
 const Loading = () => <div className="cv q">Loading</div>;
 
 /** One agent: its conversation or its terminal, and what you can do with it. */
-export function AgentBody({ repo, name, at, say, view, setView, full, asksHere, changes, endChanges, sendChanges, pickTo }: {
-  repo: string; name: string; at: number | null; say?: string; view: View; setView: (view: View) => void;
+export function AgentBody({ repo, name, at, say, view, setView, broken, full, asksHere, changes, endChanges, sendChanges, pickTo }: {
+  repo: string; name: string; at: number | null; say?: string; view: View; setView: (view: View) => void; broken?: () => void;
   full: boolean; asksHere: boolean;
   changes: Changes | null; endChanges: () => void; sendChanges: (text: string, to: string) => Promise<string | null>; pickTo: (name: string) => void;
 }) {
@@ -277,7 +296,7 @@ export function AgentBody({ repo, name, at, say, view, setView, full, asksHere, 
           />
         </Suspense>
       ) : (
-        <Conversation key={`${a.created_at} ${say}`} say={say} repo={repo} agent={a} task={data.task?.id} terminal={live ? () => setView("terminal") : null} />
+        <Conversation key={`${a.created_at} ${say}`} say={say} repo={repo} agent={a} task={data.task?.id} terminal={live ? () => setView("terminal") : null} broken={live ? broken : undefined} />
       )}
       <div className="cmp">
         {asksHere && asked && (

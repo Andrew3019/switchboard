@@ -14,7 +14,7 @@ export const clip = (text: string, max: number) => (text.length > max ? `${text.
 export const pullName = (p: PRName) => p.title || `Pull request ${p.number}`;
 
 /** `at` is any time the agent was alive: names are used again. `task` saves the page from looking it up. */
-export const agentHref = (repo: string, name: string, at?: number | null, show?: "terminal", task?: string, pr?: string | null, say?: string) =>
+export const agentHref = (repo: string, name: string, at?: number | null, show?: "conversation", task?: string, pr?: string | null, say?: string) =>
   `#/agent?repo=${enc(repo)}&name=${enc(name)}${at ? `&at=${at}` : ""}${show ? `&show=${show}` : ""}${task ? `&task=${enc(task)}` : ""}${pr ? `&pr=${enc(pr)}` : ""}${say ? `&say=${enc(say)}` : ""}`;
 
 export const terminalHref = (t: { id: string; repo: string | null }, task?: string, pr?: string | null) =>

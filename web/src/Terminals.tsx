@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { State, Term, enc, plural, post, taskHref, taskName } from "./api";
-import { AgentBody, ClosedTalk, StartHerdr, TerminalBody, View, ViewSwitch, nodeMark, runs, useTerminals } from "./Agent";
-import { useEscape, usePoll, useStored } from "./hooks";
+import { AgentBody, ClosedTalk, StartHerdr, TerminalBody, ViewSwitch, nodeMark, runs, useAgentView, useTerminals } from "./Agent";
+import { useEscape, usePoll } from "./hooks";
 import { Glyph, Icon } from "./marks";
 import { NotThere, agentHref, terminalHref } from "./parts";
 import { Where, go } from "./route";
@@ -143,8 +143,7 @@ export function FreeAgent({ where, state }: { where: Where; state: State }) {
   const repo = where.get("repo");
   const name = where.get("name");
   const at = Number(where.get("at")) || null;
-  const [stored, setStored] = useStored<View>("sb:agent-view", "conversation");
-  const [view, setView] = useState<View>(where.get("show") === "terminal" ? "terminal" : stored);
+  const { view, setView, pickView, broken } = useAgentView(where);
   const [focused, setFocused] = useState<string | null>(null);
   useEscape(() => go("#/terminals"));
   const waiting = state.repos.find((r) => r.id === repo)?.questions.filter((q) => q.asker === name).length;
@@ -153,7 +152,7 @@ export function FreeAgent({ where, state }: { where: Where; state: State }) {
       <header className="hdr"><Crumb name={name} mono about={waiting ? plural(waiting, "open question") : "In no task"} /></header>
       <section className="card opened">
         <div className="ch">
-          <ViewSwitch view={view} setView={(v) => { setView(v); setStored(v); }} />
+          <ViewSwitch view={view} setView={pickView} />
           <span className="sp" />
           {focused && <span className="q" role="status">{focused}</span>}
           <button
@@ -169,7 +168,7 @@ export function FreeAgent({ where, state }: { where: Where; state: State }) {
           </button>
         </div>
         {!state.herdr.running ? <><ClosedTalk repo={repo} sel={{ agent: name, at }} /><StartHerdr /></> : <AgentBody
-          repo={repo} name={name} at={at} view={view} setView={setView} full asksHere
+          repo={repo} name={name} at={at} view={view} setView={setView} broken={broken} full asksHere
           changes={null} endChanges={() => {}} sendChanges={async () => null} pickTo={() => {}}
         />}
       </section>

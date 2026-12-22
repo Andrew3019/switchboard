@@ -152,7 +152,7 @@ const Line = memo(function Line({
 
 /** What the agent has saved, newest at the bottom, and what you sent that it has not read. */
 export function Conversation({
-  repo, agent, terminal, task, say = "",
+  repo, agent, terminal, broken, task, say = "",
 }: {
   repo: string;
   agent: AgentFull;
@@ -160,6 +160,8 @@ export function Conversation({
   say?: string;
   task?: string;
   terminal: (() => void) | null;
+  /** Called when there is no conversation to show. */
+  broken?: () => void;
 }) {
   const base = `/api/agent/${enc(repo)}/${enc(agent.name)}/conversation?at=${agent.created_at}`;
   const [page, setPage] = useState<Page | null>(null);
@@ -206,6 +208,11 @@ export function Conversation({
       document.removeEventListener("visibilitychange", load);
     };
   }, [base]);
+
+  const cannot = page ? !page.file : Boolean(error);
+  useEffect(() => {
+    if (cannot) broken?.();
+  }, [cannot, !broken]);
 
   const entries = page?.entries ?? [];
   const results = useMemo(() => new Map(entries.filter((x) => x.kind === "result").map((x) => [x.step, x])), [entries]);
