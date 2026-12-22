@@ -430,20 +430,19 @@ def build_parser() -> argparse.ArgumentParser:
     # comes here. Enforced in validate.reason for a human target — this only stops the
     # enforcement being a surprise.
     ak.add_argument("question",
-                    help="ONE short line for a human target: the decision you need. The "
-                         "flags below carry the rest, and your chat still holds the whole "
-                         "message")
+                    help="ONE short line for a human target: the decision you need. After "
+                         "this command, write the message they read as your final reply and "
+                         "end your turn. sb copies it onto their page")
     ak.add_argument("--about", metavar="TEXT",
-                    help="what the work is about, in plain words. Required for the human")
+                    help="what the work is about, if your reply does not say")
     ak.add_argument("--context", metavar="TEXT",
-                    help="everything the human needs to answer: the explanation from your "
-                         "chat message, findings and trade-offs included. They may read "
-                         "only the page. May be several lines. Required for the human")
+                    help="text to show the human in place of your final reply. May be several "
+                         "lines")
     ak.add_argument("--catch-up", metavar="TEXT",
-                    help="what happened since the human last replied to you. Required for "
-                         "the human")
+                    help="what happened since the human last replied to you, if your "
+                         "reply does not say")
     ak.add_argument("--blocked", metavar="TEXT",
-                    help="what is blocked until the answer comes. Required for the human")
+                    help="what is blocked until the answer comes, shown beside the answer box")
     ak.add_argument("--recommend", metavar="'LABEL | detail'",
                     help="the option you recommend; ' | detail' is optional. Required for "
                          "the human")
@@ -2527,8 +2526,9 @@ def _dispatch(args, b: Broker, db, h: Herdr) -> int:
             # agent's vocabulary (see the human-only refusal in `board` above, and the
             # shipped prompts, which say "a board row" and never name the command).
             note = (f"asked the human — question {r['id']}. It marks your row on their "
-                    f"board and their page until somebody answers it; they read the parts "
-                    f"you passed and your own chat, so the full message belongs there")
+                    f"board and their page until somebody answers it; sb "
+                    f"copies your final reply there. Write the whole message they should read "
+                    f"as that reply now, and end your turn")
         else:
             note = (f"asked {r['target']} — question {r['id']}. Nothing waits: they are "
                     f"told, and you are woken when they answer")

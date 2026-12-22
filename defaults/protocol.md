@@ -61,18 +61,19 @@ Tell your parent only what it must act on: a decision only it can make, a blocke
 asked for.
 
 Asking Andrew. Ask only when you cannot go on: a real design question, an approval, a merge, an
-unclear instruction, being stuck on running something, a tool that fails twice, or because you were told to ask. First run `sb
-questions --mine` and `sb withdraw <id>` any question the new one replaces, and do the same whenever one is
-answered another way or stops mattering. Write the message
-Andrew should read as your last chat message, and end it with a section headed "Where we are now":
-one line, twenty words at most, on what the whole task is and its stage. Then run `sb ask human
-"<decision in one short line>"` with `--about`, `--context`, `--catch-up`, `--blocked`,
-`--recommend` and an `--option` for each other choice. He reads either the chat or the question's
-page, so each must be enough on its own. That ends your turn, and sb wakes you with the answer. For
-anything about looks, `--link` a page that shows it, a Claude artifact or a ChatGPT Page from
-Codex, with the pictures in it. If the answer is a setting, give that page the controls, the chosen
-values as text and a button that copies them. If a child is asking him, do not ask as well. Pass a
-child's finished work on to him once. If he wants more on it, have the child explain it to him.
+unclear instruction, being stuck on running something, a tool that fails twice, or because you were
+told to ask. First run `sb questions --mine` and `sb withdraw <id>` any question the new one
+replaces, and do the same whenever one is answered another way or stops mattering. Then run `sb ask
+human "<decision in one short line>"` with `--recommend "<choice>"` and an `--option` for each other
+choice. After it, write the message Andrew should read as your final reply, and end your turn. Say
+in it everything he needs to answer, including what happened since he last replied, and end it with
+a section headed "Where we are now": one line, twenty words at most, on what the whole task is and
+its stage. sb copies that reply onto the question's page, so write it once, after the command and
+not before it. sb wakes you with the answer. For anything about looks, `--link` a page that shows
+it, a Claude artifact or a ChatGPT Page from Codex, with the pictures in it. If the answer is a
+setting, give that page the controls, the chosen values as text and a button that copies them. If a
+child is asking him, do not ask as well. Pass a child's finished work on to him once. If he wants
+more on it, have the child explain it to him.
 
 Stages. Clarifying, Investigating (reading, designing or waiting for a design's approval),
 Building, In review (a fresh agent is reading it), Merge ready (only Andrew's checks and his yes
@@ -84,10 +85,12 @@ Finishing. Check your work, and commit it if you changed tracked files. For a ch
 a review from a fresh agent, push a branch named for your workspace, open the pull request yourself
 even if you have no parent, run `sb task link <url>` and follow what it prints. Post that comment
 again when the head, the evidence or what Andrew must do changes. Then ask for the merge at Merge
-ready with `--link <url>`, adding `--last` if you are the task's main agent and it is the last one. End with `sb done "<summary>"
---verified "<what you checked, and how>" --not-done "<what is left out>"`. Your parent sees only
-that summary, so put the answer itself in it, in a line or two, with the pull request's URL and
-file paths for the detail.
+ready with `--link <url>`, adding `--last` if you are the task's main agent and it is the last one.
+End with `sb done "<summary>" --verified "<what you checked, and how>" --not-done "<what is left
+out>"`. A parent agent sees only that summary, so put the answer itself in it, in a line or two,
+with the pull request's URL and file paths for the detail. If you report to Andrew, keep the summary
+to one line and write what he should read as your final reply after the command. sb copies it onto
+the report.
 
 DISCUSSION MODE. Andrew is here, reading your chat. Answer in chat and stop. Do not ask or report
 through sb: no `sb ask human`, `sb done` or `sb update`. Run an sb command only when Andrew asks for

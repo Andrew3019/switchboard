@@ -1,7 +1,7 @@
 import { ReactNode, useState } from "react";
 import { GitHub, GitHubRead, Pull, Question, ago, enc, plural, post, pullHref } from "./api";
 import { answerKey, pickKey, useDraft } from "./hooks";
-import { hasBoxes, openBoxes, renderFromGitHub, section } from "./markdown";
+import { hasBoxes, openBoxes, render, renderFromGitHub, section } from "./markdown";
 import { questionHref } from "./Needs";
 import { AgentLink, GrowWithPictures, LinkItem, Outside, Paths, agentHref, pullName } from "./parts";
 import { Dialog } from "./Window";
@@ -12,6 +12,11 @@ export const Opened = ({ children, foot, wide }: { children: ReactNode; foot?: R
     <div className="scr"><div className={`ce${wide ? " wide" : ""}`}>{children}</div></div>
     {foot && <div className="ftb"><div className="ce">{foot}</div></div>}
   </section>
+);
+
+/** The reply an agent ended its turn on after it asked. */
+const Message = ({ text, agent }: { text: string; agent?: string }) => (
+  <div className="md asked" data-agent={agent} dangerouslySetInnerHTML={{ __html: render(text).body.innerHTML }} />
 );
 
 export type Others = { n: number; of: { id: number; href: string }[] };
@@ -85,6 +90,7 @@ export function QuestionView({ q, repo, now, back, others, closed, onSent }: {
       <h3 className="dq"><Paths text={q.body} agent={who} /></h3>
       {p.about && <p className="ctx first"><Paths text={p.about} agent={who} /></p>}
       {p.context && <p className="ctx"><Paths text={p.context} agent={who} /></p>}
+      {p.message && <Message text={p.message} agent={who} />}
       {((!q.merge && q.prs.length > 0) || (p.links?.length ?? 0) > 0) && (
         <div className="bs links">
           {p.links?.map((l, i) => <LinkItem key={i} link={l} repo={repo} back={back} className="b" />)}
@@ -92,8 +98,8 @@ export function QuestionView({ q, repo, now, back, others, closed, onSent }: {
         </div>
       )}
       {p.catch_up && <p className="q since">{q.last_reply_at ? `Since your last reply, ${ago(now, q.last_reply_at)}` : "So far"}: <Paths text={p.catch_up} agent={who} /></p>}
-      {!q.parts && !q.request && (
-        <p className="q">The agent's own chat has the full message. <a className="lk" href={agentHref(repo, q.asker, q.created_at, undefined, q.task_id ?? undefined)}>Open it</a></p>
+      {!p.context && !p.message && !q.request && (
+        <p className="q">{q.parts && !("message" in p) ? "The agent is still writing its message, and it will show here." : "The agent's own chat has the full message."} <a className="lk" href={agentHref(repo, q.asker, q.created_at, undefined, q.task_id ?? undefined)}>Open its chat</a></p>
       )}
       {q.merge && (
         <>
@@ -325,6 +331,7 @@ export function MergeView({ repo, pull, read, now, act, changes, onDone, title }
           <span>
             <b>{q.body}</b>
             {q.parts?.context && <span className="q more">{q.parts.context}</span>}
+            {q.parts?.message && <Message text={q.parts.message} agent={q.asker} />}
             <Options q={q} />
             <span className="more">
               {q.prs.length > 1 ? `It asks about ${q.prs.length} pull requests, and closes when you have approved them all. ` : "Approving the merge answers it. "}
@@ -343,6 +350,7 @@ export function MergeView({ repo, pull, read, now, act, changes, onDone, title }
           <span>
             This also answers its open question:<br /><b>{q.body}</b>
             {q.parts?.context && <span className="q more">{q.parts.context}</span>}
+            {q.parts?.message && <Message text={q.parts.message} agent={q.asker} />}
             <Options q={q} />
           </span>
         </label>

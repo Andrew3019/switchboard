@@ -271,6 +271,9 @@ needs_reply = "[reply needed] The sender, {who}, is waiting for a reply to this 
 # finds a real problem or blocker should still reply normally.
 no_reply = "[no reply expected] Do not reply unless something is actually wrong or blocking."
 
+# The answer to `sb ask human` when the turn ends with no message to go with it.
+question_without_message = "Your question to Andrew has no message yet. His page shows the reply you end your turn on, so write the whole message he should read as your reply now, and end your turn. Do not run `sb ask human` again."
+
 # Sent once by `sb mode <agent> hands-free`, so that the agent carries on. Switching to discussion
 # sends nothing: `discussion-mode` in `guidance.toml` starts with the next message.
 hands_free = "Hands-free mode from now. Andrew has stopped watching."

@@ -301,6 +301,68 @@ class ActivitySignalTest(unittest.TestCase):
         self.assertIn("w1", rows[0]["payload"])
 
 
+class OneStepQuestionTest(unittest.TestCase):
+    """The reply a turn ends on is copied onto the question or report filed before it."""
+
+    MESSAGE = "The export is slow.\n\n- One query runs per row.\n- I can batch them, or cache the result."
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path = Path(self.tmp.name) / "state.db"
+        self.db = store.connect(path=self.path)
+        self.addCleanup(self.db.close)
+        store.create_agent(self.db, name="w1", role="worker", session_id="sess-1")
+        self.prompt("go")
+
+    def prompt(self, text):
+        hooks.run_activity(json.dumps({"session_id": "sess-1", "prompt": text}), db_path=self.path)
+
+    def ends_on(self, reply, **more):
+        return hooks.run(json.dumps({"session_id": "sess-1", "last_assistant_message": reply,
+                                     **more}), db_path=self.path)
+
+    def ask(self, **parts):
+        return store.create_question(
+            self.db, asker="w1", target="human", body="Batch?",
+            parts={"context": None, "options": [{"label": "Batch"}], **parts})
+
+    def parts(self, q):
+        return json.loads(store.get_question(self.db, q)["parts"])
+
+    def test_a_question_gets_the_reply_even_when_mail_arrives_before_it(self):
+        q = self.ask()
+        self.prompt("[sb: from w2] done")
+        self.assertEqual(self.ends_on(self.MESSAGE), {})
+        self.assertEqual(self.parts(q), {"context": None, "options": [{"label": "Batch"}],
+                                         "message": self.MESSAGE})
+        self.assertEqual(store.get_agent(self.db, "w1")["turn"], store.TURN_IDLE)
+
+        self.ends_on("A later reply, about something else, that is also long enough to be a message.")
+        self.assertEqual(self.parts(q)["message"], self.MESSAGE)
+
+    def test_a_question_with_no_message_asks_for_one_only_once(self):
+        q = self.ask()
+        self.assertEqual(self.ends_on("Asked.")["decision"], "block")
+        self.assertEqual(store.get_agent(self.db, "w1")["turn"], store.TURN_WORKING)
+        self.assertEqual(self.ends_on("Asked.", stop_hook_active=True), {})
+        self.assertIsNone(self.parts(q)["message"])
+        self.assertEqual(self.ends_on("Next turn."), {})
+
+    def test_a_question_that_carries_its_own_context_is_left_alone(self):
+        q = self.ask(context="All of it.")
+        self.assertEqual(self.ends_on("Asked."), {})
+        self.assertNotIn("message", self.parts(q))
+
+    def test_a_report_keeps_only_the_reply_of_its_own_turn(self):
+        store.log_event(self.db, kind="done", agent="w1", summary="Batched it", text="Batched it")
+        self.ends_on(self.MESSAGE)
+        self.prompt("thanks")
+        self.ends_on("A later reply, about something else, that is also long enough to be a message.")
+        row = self.db.execute("SELECT payload FROM events WHERE kind='done'").fetchone()
+        self.assertEqual(json.loads(row["payload"])["more"], self.MESSAGE)
+
+
 class SpawnCarriesTheHookTest(unittest.TestCase):
     def test_every_spawn_passes_the_settings_file_and_it_holds_all_claude_hooks(self):
         """Wiring, in the one place every spawn and restore passes through.
@@ -409,7 +471,7 @@ class CodexHookShapeTest(unittest.TestCase):
 
     def test_the_decision_is_shared_rather_than_a_second_gate(self):
         """openai/codex#37937 is an open unbounded-no-escape loop on a repeatedly blocking
-        Stop hook, and nothing here can meet it any more: `run` returns `{}` unconditionally
+        Stop hook, and nothing here can meet it any more: `run` blocks at most once a turn end (`stop_hook_active`)
         and `codex_hook_commands` wires the same scripts rather than a gate of its own."""
         for name in ("mark_turn", "run", "run_activity"):
             self.assertTrue(hasattr(hooks, name))

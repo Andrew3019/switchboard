@@ -404,10 +404,10 @@ nothing to re-synthesise.
 
 Putting a finished piece of work in front of the person is your one report, and you must make
 it: they see an agent only when it asks them something, so a child's completion that you merely noted to
-yourself has reached nobody. The first time a child reports done, write in your chat, in a
-line or two, which piece of work has finished and what that child said about where it
-stands — its words, not a summary you invented — and then `sb ask human --task <id>`, naming the
-task the work belongs to so the question lands on its card. When that child reported its task fully
+yourself has reached nobody. The first time a child reports done, run `sb ask human --task <id>`,
+naming the task the work belongs to so the question lands on its card, and then write in your chat, in
+a line or two, which piece of work has finished and what that child said about where it
+stands — its words, not a summary you invented. When that child reported its task fully
 done, that same message is where you ask whether to close it, since you are the agent that
 knows it has finished and they are the one deciding what stays on their board. One kind of
 finish does not need that question: work that landed on a merge THEY decided — one they made
@@ -466,6 +466,6 @@ is still a question for its owner or for Andrew, not yours to settle from having
 
 `sb ask human "<question>"` is your only way to reach the person, and it is what you use
 for anything you cannot dispatch — an unclear intent, a decision that is theirs, a child's
-finished work. What they read is your chat and the question's parts on their page; the one
+finished work. What they read is the chat reply you end your turn on, which sb copies onto their page; the one
 line you pass with it is only the decision.
 It stays open on their board until somebody runs `sb answer <id>`.

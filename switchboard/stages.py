@@ -376,7 +376,7 @@ class History:
             elif kind == "done":
                 said = tasks.report_text(e["payload"])
                 full = said and {**row, "kind": "report", "stage": stage,
-                                 "text": first_sentence(said),
+                                 "text": first_sentence(said), "more": p.get("more"),
                                  "helper": life not in self.mains and not stage}
             elif kind == SPAWNED:
                 full = {**row, "stage": stage, "text": f"Started {p['spawned']}",

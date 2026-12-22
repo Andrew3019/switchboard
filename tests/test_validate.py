@@ -270,8 +270,9 @@ class CliBoundaryTest(unittest.TestCase):
         recommended option first, a file link stored absolute, anything else refused."""
         self.bad(["ask", "human", "which branch?", "--about", "a", "--context", "x",
                   "--blocked", "b", "--catch-up", "c"])              # no --recommend
-        self.bad(["ask", "human", "which branch?", "--about", "a", "--blocked", "b",
-                  "--catch-up", "c", "--recommend", "d"])            # no --context
+        args = parse(["ask", "human", "which branch?", "--recommend", "d"])
+        _validate(args)                              # the chat message carries the rest
+        self.assertIsNone(args.parts["context"])
         with tempfile.TemporaryDirectory() as directory:
             note = Path(directory) / "note.md"
             note.write_text("x", encoding="utf-8")

@@ -33,6 +33,7 @@ BOOKKEEPING = frozenset({
     "mcp_instructions_delta", "skill_listing", "date", "model", "agent_listing_delta",
     "session_context", "credential_org", "remote_session_change", "auto_mode",
     "compact_file_reference", "instructions", "edited_text_file", "file", "hook_success",
+    "hook_blocking_error",
     "nested_memory", "thinking_drop", "command_permissions", "diagnostics",
     "total_tokens_reminder", "task_status", "hook_additional_context", "invoked_skills"})
 
