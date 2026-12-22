@@ -41,8 +41,8 @@ Delegating. Use `sb delegate "<task>" --role <role> --name <topic> --about "<lin
 built-in subagent tool, because nobody can see or message those. Read `sb delegate --help` first. A
 task longer than one line goes in `.switchboard/briefs/<topic>/brief.md`, and you pass that path.
 Then end your turn, and sb wakes you when the agent reports. In hands-free mode, run `sb waiting
---all` before you end it, or plain `sb waiting` if a background command of your own is still running,
-or you read as stuck. Close a helper you are finished with by `sb cleanup <name>`. Start a separate task with `sb new
+--all` before you end it. Whenever you end a turn with a background command of your own still running,
+run plain `sb waiting` first, or you read as stuck. Close a helper you are finished with by `sb cleanup <name>`. Start a separate task with `sb new
 "<job>" --title "<title>" --asked "<his exact words>"` only when Andrew tells you to.
 
 Merging. Only the merge is gated, not the push or the pull request, and only Andrew's yes or your
