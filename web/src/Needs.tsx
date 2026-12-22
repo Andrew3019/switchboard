@@ -33,7 +33,7 @@ export function needs(state: State): Need[] {
   const inTask = (task: { id: string; title: string | null } | null, r: RepoState) => (task ? taskName(task) : `${r.name}, no task`);
   const waiting = all((r) => r.menus).map(({ x, r }): Need => ({
     key: `terminal ${r.id} ${x.name}`, kind: "terminal", title: x.name, at: x.last_activity, task: x.task && `${r.id} ${x.task.id}`,
-    where: `Waiting in its terminal, ${inTask(x.task, r)}`, href: agentHref(r.id, x.name, x.created_at, "terminal", x.task?.id),
+    where: `Waiting in its terminal, ${inTask(x.task, r)}`, href: agentHref(r.id, x.name, x.created_at, "conversation", x.task?.id),
   }));
   const asked = all((r) => {
     const prs = r.tasks.flatMap((t) => t.prs);
@@ -52,7 +52,7 @@ export function needs(state: State): Need[] {
   const stuck = all((r) => r.stuck).map(({ x, r }): Need => ({
     key: `stuck ${r.id} ${x.name}`, kind: "stuck", title: x.name, at: x.last_activity, task: x.task && `${r.id} ${x.task.id}`,
     where: `${x.gone ? "Its pane is gone" : "Stuck"}, in ${inTask(x.task, r)}${x.unread ? `, ${x.unread} unread` : ""}`,
-    href: agentHref(r.id, x.name, x.created_at, x.gone ? undefined : "terminal", x.task?.id),
+    href: agentHref(r.id, x.name, x.created_at, "conversation", x.task?.id),
   }));
   return [...waiting, ...asked, ...merges, ...stuck];
 }
@@ -93,7 +93,8 @@ export function NeedsCard({ state, rows, hash, children }: { state: State; rows:
       <div className="scr needs-list">
         {rows.length === 0 && <div className="lab">Nothing waits on you.</div>}
         {rows.map((n) => (
-          <a key={n.key} href={n.href} className={`it${n.href === hash ? " on" : ""}`} title={n.title}>
+          <a key={n.key} href={n.href} className={`it${n.href === hash ? " on" : ""}`} title={n.title}
+            onClick={() => window.dispatchEvent(new CustomEvent("sb:need", { detail: n.href }))}>
             <Glyph mark={MARKS[n.kind]} />
             <span className={`t el${n.kind === "question" || n.kind === "merge" ? "" : " m"}`}>{n.title}</span>
             <span className="r">{n.at ? span(state.now - n.at) : ""}</span>

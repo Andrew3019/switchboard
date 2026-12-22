@@ -110,6 +110,7 @@ function RepoWindow({ all, current, asked, under, error, look }: { look: ReturnT
   const [repoWindow, setRepoWindow] = useState(false);
   const [finding, setFinding] = useState(false);
   const [last, setLast] = useStored<{ hash: string; from: From }>(`sb:${current.id}:last`, { hash: "", from: null });
+  const [tabs, setTabs] = useStored<Record<string, Tab | "">>(`sb:${current.id}:tabs`, {});
 
   const question = questionAt(under.get("at"));
   const list = (under.view === "needs" || under.view === "activity") && !question;
@@ -194,7 +195,7 @@ function RepoWindow({ all, current, asked, under, error, look }: { look: ReturnT
     if (where.view === "terminals") return <TerminalsView state={state} openRepo={() => setRepoWindow(true)} />;
     if (terminals) return <FreeTerminal key={where.hash} where={where} />;
     if (!where.get("repo") || loose) return <Nothing phone={phone} />;
-    return <Workbench state={state} where={where} rows={rows} panel={shown} setPanel={showPanel} back={home || "#/needs"} up={up.current} />;
+    return <Workbench state={state} where={where} rows={rows} panel={shown} setPanel={showPanel} back={home || "#/needs"} up={up.current} onTab={(task, tab) => setTabs((was) => ({ ...was, [task]: tab }))} />;
   };
   const { needs: high } = sizes.sizes;
   const needsCard = (
@@ -203,7 +204,7 @@ function RepoWindow({ all, current, asked, under, error, look }: { look: ReturnT
     </NeedsCard>
   );
   const tasksCard = (
-    <TasksCard state={state} order={order} at={bench ? at : null} tab={keepTab(where)} openRepo={() => setRepoWindow(true)} terminals={phone} />
+    <TasksCard state={state} order={order} at={bench ? at : null} tabs={tabs} tab={keepTab(where)} openRepo={() => setRepoWindow(true)} terminals={phone} />
   );
   const newTask = <NewTask state={state} from={at ?? last.from} focus={focus} />;
   return (
@@ -285,7 +286,7 @@ function RepoWindow({ all, current, asked, under, error, look }: { look: ReturnT
   );
 }
 
-/** The opened tab goes along to another task, but not a decision. */
+/** The opened tab goes along to a task that has not been opened before, but not a decision. */
 function keepTab(where: Where): Tab | undefined {
   if (where.view === "agent" || (where.view === "terminal" && where.get("task"))) return "agent";
   const tab = where.get("tab") as Tab;

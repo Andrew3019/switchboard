@@ -1,8 +1,8 @@
 import { ReactNode, Suspense, lazy, useContext, useEffect, useRef, useState } from "react";
 import { FullTask, GitHubRead, Pull, Question, RepoState, State, ago, enc, plural, post, pullHref, taskHref, taskName } from "./api";
-import { AgentBody, AgentPanel, Changes, Sel, View } from "./Agent";
+import { AgentBody, AgentPanel, Changes, Sel, useAgentView } from "./Agent";
 import { MergeView, Opened, PullAct, QuestionView, lateCommits, short, mergingSay } from "./Decide";
-import { useEscape, usePoll, useStored } from "./hooks";
+import { useEscape, usePoll } from "./hooks";
 import { ACTIVITY, Glyph, Icon, Mark, StageBar } from "./marks";
 import { openBoxes } from "./markdown";
 import { NEXT, Need, asksMerge, questionHref, shownByPull } from "./Needs";
@@ -32,6 +32,7 @@ const replace = (hash: string) => window.location.replace(hash);
 /** Read a task, pull request, agent or terminal address, and show its task. */
 export function Workbench(props: {
   state: State; where: Where; rows: Need[]; panel: boolean; setPanel: (open: boolean) => void; back: string; up: string;
+  onTab: (task: string, tab: Tab | "") => void;
 }) {
   const { state, where } = props;
   const { view, get } = where;
@@ -94,8 +95,9 @@ function useSeen(key: string, now: number): number | null {
   return seen;
 }
 
-function TaskView({ state, where, rows, panel, setPanel, up, repo, id, url, pull, read, reload }: {
+function TaskView({ state, where, rows, panel, setPanel, up, onTab, repo, id, url, pull, read, reload }: {
   state: State; where: Where; rows: Need[]; panel: boolean; setPanel: (open: boolean) => void; up: string;
+  onTab: (task: string, tab: Tab | "") => void;
   repo: RepoState; id: string; url: string; pull: Pull | null; read: GitHubRead | null; reload: () => Promise<unknown>;
 }) {
   const { get } = where;
@@ -112,6 +114,7 @@ function TaskView({ state, where, rows, panel, setPanel, up, repo, id, url, pull
   const inAgent = where.view === "agent" || where.view === "terminal";
   const old = questionAt(get("at"));
   const tab: Tab | "" = inAgent ? "agent" : where.view === "task" && old ? "decision" : TABS.find((x) => x === get("tab")) ?? "";
+  useEffect(() => onTab(id, tab), [id, tab]);
   const here = (to?: Tab) => (url ? pullHref(repo.id, url, to) : taskHref(repo.id, id, to));
 
   const scope = url || "task";
@@ -129,16 +132,7 @@ function TaskView({ state, where, rows, panel, setPanel, up, repo, id, url, pull
     if (asked) setSels((was) => ({ ...was, [scope]: asked }));
   }, [ready, scope, where.hash]);
 
-  const [stored, setStored] = useStored<View>("sb:agent-view", "conversation");
-  const [view, setView] = useState<View>(get("show") === "terminal" ? "terminal" : stored);
-  useEffect(() => {
-    if (get("show") === "terminal") setView("terminal");
-    else if (get("say")) setView("conversation");
-  }, [where.hash]);
-  const pickView = (v: View) => {
-    setView(v);
-    setStored(v);
-  };
+  const { view, setView, pickView, broken } = useAgentView(where);
   const [changes, setChanges] = useState<Changes | null>(null);
   const [said, setSaid] = useState<{ scope: string; text: string } | null>(null);
   const [gone, setGone] = useState<number[]>([]);
@@ -196,7 +190,7 @@ function TaskView({ state, where, rows, panel, setPanel, up, repo, id, url, pull
     go(phone ? (to ? agentHref(repo.id, to, null, undefined, id, url) : here("agent")) : here());
   };
   const body: Omit<Parameters<typeof AgentBody>[0], "repo" | "name" | "at" | "full" | "asksHere"> = {
-    view, setView: pickView, say: get("say") || undefined,
+    view, setView: pickView, broken, say: get("say") || undefined,
     changes: changes?.url === url ? changes : null, endChanges: () => setChanges(null),
     pickTo: (to) => setChanges((was) => was && { ...was, to }),
     sendChanges: async (text, to) => {
@@ -342,9 +336,9 @@ function TaskView({ state, where, rows, panel, setPanel, up, repo, id, url, pull
     const mergeSay = `${done && `${done} `}${merges.length > 1 ? `${merges.length} ready for your merge` : "Ready for your merge"}`;
     if (asks[0]) return ask("you", `${plural(asks.length, "decision")} needed${merges.length ? `, ${merges.length} to merge` : ""}`, asks[0].body, aQuestion(asks[0].id));
     if (merges[0]) return ask("merge", mergeSay, pullName(merges[0]), pullHref(repo.id, merges[0].url, "decision"));
-    if (pollMenus[0]) return ask("you", "Waiting in its terminal", pollMenus[0].name, agentHref(repo.id, pollMenus[0].name, pollMenus[0].created_at, "terminal", id));
+    if (pollMenus[0]) return ask("you", "Waiting in its terminal", pollMenus[0].name, agentHref(repo.id, pollMenus[0].name, pollMenus[0].created_at, "conversation", id));
     const still = task.activity === "stuck" && task.nodes.find((n) => !n.closed && (n.gone || n.derived === "stalled"));
-    if (still) return ask("stuck", "Agent is stuck", `${still.name}, ${still.gone ? "its pane is gone" : `last active ${ago(now, still.last_activity)}`}`, agentHref(repo.id, still.name, still.created_at, still.gone ? undefined : "terminal", id));
+    if (still) return ask("stuck", "Agent is stuck", `${still.name}, ${still.gone ? "its pane is gone" : `last active ${ago(now, still.last_activity)}`}`, agentHref(repo.id, still.name, still.created_at, "conversation", id));
     if (done) return tell(<b className="good">{done}</b>);
     return tell(task.finished ? `Finished ${ago(now, task.finished_at)}.` : "No decision needed here.");
   };

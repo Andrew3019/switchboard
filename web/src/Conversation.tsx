@@ -152,7 +152,7 @@ const Line = memo(function Line({
 
 /** What the agent has saved, newest at the bottom, and what you sent that it has not read. */
 export function Conversation({
-  repo, agent, terminal, task, say = "",
+  repo, agent, terminal, broken, task, say = "",
 }: {
   repo: string;
   agent: AgentFull;
@@ -160,10 +160,13 @@ export function Conversation({
   say?: string;
   task?: string;
   terminal: (() => void) | null;
+  /** Called when there is no conversation to show. */
+  broken?: () => void;
 }) {
   const base = `/api/agent/${enc(repo)}/${enc(agent.name)}/conversation?at=${agent.created_at}`;
   const [page, setPage] = useState<Page | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [misses, setMisses] = useState(0);
   const [loading, setLoading] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const follow = useRef(!say);
@@ -192,7 +195,10 @@ export function Conversation({
           setPage((was) => was && { ...was, entries: [...was.entries, ...got.entries], end: got.end });
         }
       } catch (e) {
-        if (alive) setError((e as Error).message);
+        if (alive) {
+          setError((e as Error).message);
+          setMisses((n) => n + 1);
+        }
       } finally {
         busy = false;
       }
@@ -206,6 +212,11 @@ export function Conversation({
       document.removeEventListener("visibilitychange", load);
     };
   }, [base]);
+
+  const cannot = page ? !page.file : misses > 1;
+  useEffect(() => {
+    if (cannot) broken?.();
+  }, [cannot, !broken]);
 
   const entries = page?.entries ?? [];
   const results = useMemo(() => new Map(entries.filter((x) => x.kind === "result").map((x) => [x.step, x])), [entries]);

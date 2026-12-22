@@ -11,7 +11,7 @@ export const TABS = ["decision", "pulls", "timeline", "files", "agent", "stats"]
 export type Tab = (typeof TABS)[number];
 
 function TaskRow({ repo, t, now, on, tab, drag }: {
-  repo: RepoState; t: Task; now: number; on: boolean; tab?: Tab; drag?: ReturnType<Ordering["row"]>;
+  repo: RepoState; t: Task; now: number; on: boolean; tab?: Tab | ""; drag?: ReturnType<Ordering["row"]>;
 }) {
   return (
     <a href={taskHref(repo.id, t.id, tab)} className={`it${on ? " on" : ""}`} title={[t.newest ? entryText(t.newest) : taskName(t), ...(t.stage?.latest.length ? t.stage.latest : t.stage?.stage ? [t.stage] : []).map((x) => `${x.stage}${x.assumed ? ", assumed" : ""}${x.at ? `, set ${ago(now, x.at)}` : ""}`)].filter(Boolean).join("\n")} {...drag}>
@@ -33,8 +33,8 @@ const troubles = (r: RepoState) => [
   ...(r.comment_errors ?? []),
 ].filter((x): x is string => Boolean(x));
 
-export function TasksCard({ state, order, at, tab, openRepo, terminals }: {
-  state: State; order: Ordering; at: { repo: string; task: string } | null; tab?: Tab; openRepo: () => void; terminals: boolean;
+export function TasksCard({ state, order, at, tabs, tab, openRepo, terminals }: {
+  state: State; order: Ordering; at: { repo: string; task: string } | null; tabs: Record<string, Tab | "">; tab?: Tab; openRepo: () => void; terminals: boolean;
 }) {
   const [finished, setFinished] = useState(false);
   const [loose, setLoose] = useState(false);
@@ -66,7 +66,7 @@ export function TasksCard({ state, order, at, tab, openRepo, terminals }: {
                 <span>{tasks.length}</span>
               </button>
               {!folded && tasks.map((t) => (
-                <TaskRow key={t.id} repo={repo} t={t} now={state.now} on={here(repo, t)} tab={tab} drag={order.row(repo, t.id)} />
+                <TaskRow key={t.id} repo={repo} t={t} now={state.now} on={here(repo, t)} tab={tabs[t.id] ?? tab} drag={order.row(repo, t.id)} />
               ))}
             </div>
           );
@@ -78,7 +78,7 @@ export function TasksCard({ state, order, at, tab, openRepo, terminals }: {
             <button className="lk" aria-expanded={finished} onClick={() => setFinished(!finished)}>{finished ? "Hide finished" : `Show finished (${over.length})`}</button>
           </div>
         )}
-        {finished && over.map(({ r, t }) => <TaskRow key={`${r.id} ${t.id}`} repo={r} t={t} now={state.now} on={here(r, t)} tab={tab} />)}
+        {finished && over.map(({ r, t }) => <TaskRow key={`${r.id} ${t.id}`} repo={r} t={t} now={state.now} on={here(r, t)} tab={tabs[t.id] ?? tab} />)}
       </div>
       {loose && (
         <Dialog title="Pull requests with no task" onClose={() => setLoose(false)}>
