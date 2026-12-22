@@ -1087,7 +1087,7 @@ class BrokerTest(unittest.TestCase):
     # -- what a spawn is told exists ---------------------------------------
 
     def test_every_spawn_is_told_what_roles_exist(self):
-        """DESIGN-TRUTH: "The role list is live vocabulary, not a hardcoded prompt list" — knowing
+        """The role list is live vocabulary, not a hardcoded prompt list — knowing
         there are roles, and which."""
         self.b.delegate("t", topic="t", role="worker", me="orch")
         joined = " ".join(self.h.started[0]["prompts"])
@@ -1317,8 +1317,7 @@ class BrokerTest(unittest.TestCase):
 
     def test_the_flag_is_spelled_needs_reply_on_sb_tell(self):
         """The one thing an agent types. `sb tell w "..." --needs-reply` is the spelling
-        DESIGN-TRUTH: "There is `tell` only. No agent ever waits" names, and it defaults
-        off."""
+        the CLI takes, and it defaults off."""
         from switchboard.cli import build_parser
         self.assertTrue(
             build_parser().parse_args(["tell", "w", "hi", "--needs-reply"]).needs_reply)
@@ -1365,7 +1364,7 @@ class BrokerTest(unittest.TestCase):
 
     def test_needs_reply_is_recorded_and_still_nobody_waits(self):
         """The flag is a claim on the RECIPIENT, and on nothing else.
-        DESIGN-TRUTH: "No agent ever waits on another agent." So `--needs-reply` must leave
+        No agent ever waits on another agent. So `--needs-reply` must leave
         the sender's path identical to a plain `tell`: one doorbell, no payload, no poll."""
         store.create_agent(self.db, name="a", role="lead")
         store.create_agent(self.db, name="b", role="worker", parent="a")
@@ -3495,8 +3494,7 @@ class BrokerTest(unittest.TestCase):
 
     def test_only_force_closes_over_a_live_child_and_a_sweep_never_can(self):
         """What survived issue #53's decision. `--leave-children` was the one way through
-        this gate and it is gone (DESIGN-TRUTH.md's "`--include-kept`,
-        `--leave-children`"); `--force` is now the other, and it is illegal on a sweep. So
+        this gate and it is gone, as is `--include-kept`; `--force` is now the other, and it is illegal on a sweep. So
         nothing ever closes an unnamed subtree on its own judgement, which was the part of
         the old argument that was actually about safety."""
         self._family()
@@ -3652,7 +3650,7 @@ class BrokerTest(unittest.TestCase):
                 contextlib.redirect_stdout(buf):
             self.assertEqual(cli._dispatch(args, self.b, self.db, self.h), 0)
         # `sb board`, not `sb status --needs-me`: the board is the human's surface
-        # (DESIGN-TRUTH.md), and pointing them at status is what this used to do.
+        # and pointing them at status is what this used to do.
         self.assertIn("sb board", buf.getvalue())
         self.assertNotIn("sb status", buf.getvalue())
         self.assertNotIn("no new messages", buf.getvalue())
@@ -4400,7 +4398,7 @@ class BrokerTest(unittest.TestCase):
     def test_restore_refuses_when_the_checkout_is_gone(self):
         """herdr substitutes `$HOME` for a `--cwd` that does not exist, so this used to
         print `restored kid` and leave a live agent in Andrew's home directory with none
-        of its context. DESIGN-TRUTH: restore is gone once the worktree is."""
+        of its context. Restore is gone once the worktree is."""
         store.create_agent(self.db, name="kid", role="worker", session_id="sess-kid",
                            cwd=str(self.repo / "deleted-worktree"), branch="feature-x")
         store.set_state(self.db, "kid", "done")        # closed, as a restore candidate is
@@ -4415,7 +4413,7 @@ class BrokerTest(unittest.TestCase):
     def test_start_inside_a_worktree_is_refused_and_names_the_main_checkout(self):
         """A top's space is laid over the checkout `sb start` was run in, so run inside a
         worktree it puts a new orchestrator — and everything it delegates that cannot fork
-        — over an agent's working copy and its branch. DESIGN-TRUTH refuses it."""
+        — over an agent's working copy and its branch. That is refused."""
         main = self.repo / "checkout"
         with mock.patch.object(store, "main_checkout", lambda cwd=None: main):
             with self.assertRaises(ValueError) as cm:
@@ -5466,7 +5464,7 @@ class ForkBaseTest(unittest.TestCase):
     def test_a_parent_on_main_still_forks_from_origin_main(self):
         """A top orchestrator starting fresh work is a checkout standing on `main`, and
         inheriting `main` means the REMOTE one, fetched — not however stale this
-        checkout's local copy is. DESIGN-TRUTH: a workspace forks from `origin/main` by
+        checkout's local copy is. A workspace forks from `origin/main` by
         default, and that is this case."""
         self._fork()
         self.assertEqual(self.h.bases[-1][1], "origin/main")

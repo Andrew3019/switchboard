@@ -146,7 +146,7 @@ def stranded(git: Callable[..., str], tip: str, base: str) -> list[str]:
        history), and the cost of being wrong is bounded — the branch REF is not deleted
        by a sweep, because `_finish` uses `git branch -d`, which refuses an unmerged
        branch. So a false positive costs the checkout and `sb restore`, both of which
-       DESIGN-TRUTH already accepts aggressive cleanup destroying, and never a commit.
+       aggressive cleanup is already allowed to destroy, and never a commit.
 
     Of the three worktrees in the 2026-08-16 census whose PR was merged but whose
     ancestry said otherwise, rule 1 catches one, rule 2 catches one and rule 3 catches
@@ -197,8 +197,8 @@ def docs_only(paths: Sequence[str]) -> bool:
     anywhere, or anything under one of the documentation directories, and that is the
     whole rule.
 
-    `DESIGN-TRUTH.md` is carved out and always blocks. It is the only trusted document in
-    the repo and only Andrew edits it, so an unpushed change to it is never a stale note
+    `DESIGN-TRUTH.md` is carved out and always blocks. It holds what Andrew wants and only
+    he decides what goes in it, so an unpushed change to it is never a stale note
     somebody can regenerate — it is the one file whose loss is not recoverable by doing
     the work again.
 

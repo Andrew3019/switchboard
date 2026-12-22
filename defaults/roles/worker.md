@@ -67,7 +67,7 @@ sweeps, never a property of a kind of agent.
 WHAT A WORKER IS, restated 2026-08-27. "Carry it to done and do nothing beyond it" was the
 whole opening, and read alongside a brief it produced a mechanical executor: an agent that
 did the letter of what it was handed and returned the rest, including the parts it could
-have owned. DESIGN-TRUTH's worker is a task owner without standing orchestration
+have owned. A worker is a task owner without standing orchestration
 responsibility — it gathers context, chooses the method inside its boundary, and makes a
 coherent multi-file change when the task needs one. So the opening now says outcome and
 boundary, and the anti-fragmentation clause is stated where the fragmenting happens.

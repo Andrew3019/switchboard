@@ -156,7 +156,7 @@ def reason(value: Optional[str], field: str = "reason") -> str:
     What the refusal does NOT do is say what the chat message should contain. It used to
     name the parts ("the findings, the options, the numbered questions") and close with a
     specimen call, and it is read at exactly the moment the agent is composing for a
-    human — so it anchored harder than any prompt text could. DESIGN-TRUTH 2026-08-14:
+    human — so it anchored harder than any prompt text could. Andrew, 2026-08-14:
     nothing may be turned into something to copy. It names the field's job, the mistake,
     and where the message goes; shape is the protocol's business, not an error string's.
     """

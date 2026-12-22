@@ -181,10 +181,9 @@ class DocsOnlyTest(unittest.TestCase):
         self.assertFalse(sweep.docs_only(["notes/a.md", "switchboard/broker.py"]))
 
     def test_design_truth_is_never_docs(self):
-        """The carve-out. It is the only trusted document in the repo and only Andrew
-        edits it, so an unpushed change to it is never a note somebody can regenerate."""
-        # Named through the config rather than spelled out: a quoted literal of that
-        # filename reads as a citation to `tests/test_design_truth_refs.py`.
+        """The carve-out. It holds what Andrew wants and only he decides what goes in it,
+        so an unpushed change to it is never a note somebody can regenerate."""
+        # Named through the config rather than spelled out.
         truth = sweep.DOCS_NEVER[0]
         self.assertFalse(sweep.docs_only([truth]))
         self.assertTrue(sweep.docs_only([f"design/{truth}-notes.md"]))

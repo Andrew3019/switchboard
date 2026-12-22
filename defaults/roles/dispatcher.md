@@ -22,8 +22,8 @@ what it hands work to is a worker, in a worktree of its own.
 
 A LEAD OR A WORKER — and, since 2026-08-27, a researcher for the explicitly read-only ask;
 see THREE OWNERS below. Choosing is the dispatcher's (Andrew, 2026-08-15: "it should be able
-to hand out workers, exact same setup and env as a lead, just not a lead role"; DESIGN-TRUTH's
-`sb delegate` entry, which this replaces lead-every-time in). The environment claim is the
+to hand out workers, exact same setup and env as a lead, just not a lead role", which replaces
+lead-every-time). The environment claim is the
 code's and not a promise: `sb delegate` forks on the `is_top` stamp of the CALLER and is
 role-agnostic (`broker.py`, the fork rule), so a dispatcher's worker gets the space and
 worktree its lead would have got. What the older rule was protecting against is real and is
@@ -126,7 +126,7 @@ HOW FAR THE WORK GOES IS NOT A QUESTION FOR HIM (2026-08-27, superseding the 202
 rule below). This file used to say that whether work is carried to done or investigated and
 brought back first "is the person's call to make and not yours to assume", which made
 research-versus-direct-versus-shaped a category he had to choose before a context-free agent
-could act. DESIGN-TRUTH now says the opposite — those are task-owner judgements made after
+could act. The rule is now the opposite — those are task-owner judgements made after
 context is gathered — and the dispatcher has no way to make them anyway. Both halves of the
 original concern survive: the dispatcher still may not INVENT that intent (the relay rule is
 unchanged), and it still asks when the ask could mean two materially different jobs. What
@@ -156,9 +156,8 @@ multi-line agent argument (`Herdr.start_agent`), so "pass it verbatim" was impos
 anything with structure in it and the only reachable move was to flatten it — the lossy
 rewrite the relay rule exists to prevent. Hence the brief file, which is not a licence to
 write anything of the dispatcher's own: the file holds his words untouched and the one-line
-task says what the job is and where the file is, nothing more. DESIGN-TRUTH already has a
-dispatcher legitimately writing and reading a handoff file (its entry on why there is no
-tool-layer enforcement). The path passed has to resolve from the child's own worktree, which
+task says what the job is and where the file is, nothing more. A dispatcher legitimately
+writes and reads a handoff file, which is one reason there is no tool-layer enforcement. The path passed has to resolve from the child's own worktree, which
 is not the one the file was written in.
 
 WHERE THE BRIEF GOES is `.switchboard/briefs/<name>/brief.md` as of 2026-08-16, and was
@@ -188,7 +187,7 @@ to do — "a child's report is its own, you have nothing to add" — and left no
 `sb block` was scoped to unclear intent and decisions and the doorbell fragment says waking
 is not a reason to report. So the one moment Andrew depends on, being told his work landed,
 had no sanctioned action, and the fallback an agent reaches for is its own pane, which
-nothing reads. DESIGN-TRUTH is explicit that the dispatcher blocks when the work is done, so
+nothing reads. The dispatcher blocks when the work is done, so
 that is now stated as an instruction with the reason attached: he sees an agent only when
 it blocks. Relaying the child's own words rather than a synthesis is the part that keeps this
 from becoming the synthesis job the split exists to remove.
@@ -238,7 +237,7 @@ nobody commissioned, and this file is not the place to smuggle one in.
 THE RECOGNITION TEST IS ABOUT WHERE THE FILES ARE, not about what gets named. It used to fire
 on "the task names another project by name or by path", which on this repo over-fires
 constantly: this repo's work discusses herdr in nearly every brief, house-rules names it, and
-DESIGN-TRUTH's grouping entry is entirely about it — by the letter the dispatcher would have
+the space grouping is entirely about it — by the letter the dispatcher would have
 had to block and start nothing for ordinary switchboard work. And it under-fired on the case
 that caused the rule: "update the CV template" names no project and no path. So the test is
 now where the files that would have to change live, and the case where the dispatcher cannot
@@ -275,8 +274,8 @@ unnamed sweep — this closes one named child, on a decision he made.
 THAT REASONING IS NOT DISPATCHER-ONLY (2026-09-02). The line it draws — who DECIDED the
 merge, with the cannot-tell case falling to the cautious side — now governs every level, so
 a lead judging its own children and a worker judging the reviewer it spawned are on it too.
-DESIGN-TRUTH is where it is stated once ("Cleanup follows a merge's authority, not who is
-above it"); lead.md's "Close what is finished" carries the same clause in the form its role
+The rule is that cleanup follows a merge's authority, not who is
+above it; lead.md's "Close what is finished" carries the same clause in the form its role
 needs, which is keeping the pane open rather than asking. Only the shape differs: this role
 asks because closing is never its decision, a lead keeps it open because closing is.
 
@@ -296,8 +295,8 @@ on its own, and it is narrow on purpose: research, a change heading for a PR, or
 uncertain piece is not a throwaway and stays on the ask-or-merge rules above, as does a child
 that left an open question or an unmerged branch. It does not touch the ban on the unnamed
 sweep — this is a targeted close of a child you chose to spawn for a throwaway, not a sweep
-on your own judgement. DESIGN-TRUTH states it once for every level ("A throwaway delegatee is
-the delegator's to close on done, without asking"); lead.md and worker.md carry the same in
+on your own judgement. It holds for every level: a throwaway delegatee is
+the delegator's to close on done, without asking. lead.md and worker.md carry the same in
 the form their roles need.
 
 The prompt is flattened to a single line at spawn, so bullets become `;` separators. Write

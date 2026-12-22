@@ -392,7 +392,7 @@ def tag(sender: str) -> str:
     Two questions, one mark. *Did a person type this, or did the tooling?* — a doorbell
     arrives in the pane looking exactly like Andrew's own typing, and an agent that cannot
     tell them apart cannot weigh them —
-    DESIGN-TRUTH: "Every sb message is prefixed so it is clearly an sb message".
+    so every sb message is prefixed, and is clearly an sb message.
     And *who is this from?*, which the old bare doorbell could not answer at all: an agent
     read "You have mail" with no idea whether its parent had redirected it or a sibling had
     said hello, and had to spend the turn on `sb inbox` to find out.
@@ -553,8 +553,8 @@ class ForkFailed(HerdrError):
     that cwd is the human's main checkout, so a child that was supposed to write on a
     branch of its own wrote in the one place everybody else's uncommitted work lives.
     Sharing a checkout is not a smaller version of forking one; it is a different and
-    unrecoverable outcome, and nobody asked for it. See DESIGN-TRUTH: "A fork that fails
-    refuses the spawn and tells the parent. It never falls back to Andrew's own checkout."
+    unrecoverable outcome, and nobody asked for it. A fork that fails refuses the spawn and
+    tells the parent. It never falls back to Andrew's own checkout.
 
     A HerdrError so the parent is TOLD — `sb delegate` prints it and exits 1, in the same
     shape as every other spawn failure — rather than reading a name and believing the
@@ -1379,9 +1379,8 @@ class Broker:
 
         ONE function for every gated action, and a new gated action is a new capability
         STRING — not a new refusal function beside this one. That is the whole reason the
-        set is data: `spawn` (a bare agent does not spawn — DESIGN-TRUTH: "An agent whose
-        set lacks `spawn` is refused when it delegates, though no role leaves it out
-        now.") and `fork`
+        set is data: `spawn` (an agent whose set lacks `spawn` is refused when it delegates,
+        though no role leaves it out now) and `fork`
         (whose spawn mints a space of its own) were two hardcoded checks reading two
         different columns, and every rule added beside them would have been a third.
 
@@ -1799,8 +1798,8 @@ class Broker:
     def top_of(self, name: str) -> str:
         """Which tree this agent stands in, named by its top. The unit of scope.
 
-        DESIGN-TRUTH: "Siblings are not invisible to each other; any other dispatcher's
-        entire tree is invisible." That is a whole tree, so the question is
+        Siblings are not invisible to each other; any other dispatcher's entire tree is
+        invisible. That is a whole tree, so the question is
         about roots, not about descendants — `_descendants(me)`, which `cleanup` correctly
         uses for its own tighter rule, would hide a sibling from a sibling.
 
@@ -1860,7 +1859,7 @@ class Broker:
         """May `me` see `target` at all?
 
         The human crosses freely into any tree —
-        DESIGN-TRUTH: "Only agents have the scope constraints."
+        only agents have the scope constraints.
         And so does anything addressed to the human.
         """
         if me == HUMAN or target == HUMAN or me == target:
@@ -2093,8 +2092,7 @@ class Broker:
 
         The check is skipped, never guessed, when the main checkout cannot be established:
         a repo that `sb init` has not pinned and whose layout defeats the inference is a
-        reason not to answer, not a reason to refuse. See DESIGN-TRUTH: "It sits in a bare
-        space over the repo's main checkout".
+        reason not to answer, not a reason to refuse.
         """
         try:
             main = Path(store.main_checkout(self.repo)).resolve()
@@ -2533,7 +2531,7 @@ class Broker:
 
     def _focus(self, name: str) -> None:
         """`sb start` focuses what it started. Nothing else focuses, and nothing can ask
-        for it (DESIGN-TRUTH.md's "Focus as a flag.")."""
+        for it."""
         try:
             self.h.focus(name)
         except HerdrError as e:
@@ -4238,7 +4236,7 @@ class Broker:
         **IT COMMITS ATOMICALLY OR NOT AT ALL.** Attach is two steps — allocate a
         workspace, then point at it — and unlike a grant the first step can fail: opening
         or forking a worktree goes through herdr and raises `ForkFailed`
-        (`_fork_for`'s posture, and DESIGN-TRUTH's "A fork that fails refuses"). So the
+        (`_fork_for`'s posture: a fork that fails refuses). So the
         allocation happens FIRST and entirely outside the transaction, and the pointer
         moves only once there is somewhere to point: a failure leaves the agent on exactly
         the workspace it was on, with no torn state and no silent fallback into whatever
@@ -4325,8 +4323,7 @@ class Broker:
         A top does, because that is what a top is for. The human does, and an unknown
         caller does, for the same reason in both cases: neither has a space to lend, and
         the only alternative to forking is spawning into whatever checkout `sb` happened
-        to run in — which DESIGN-TRUTH rules out in as many words ("It never falls back to
-        Andrew's own checkout").
+        to run in — which is ruled out: it never falls back to Andrew's own checkout.
 
         Everybody else does not, by default: their spawn is a tab in their own space, and
         so is that spawn's whole subtree — unless it ASKS, which is rule 3 and D2's whole
@@ -5291,8 +5288,7 @@ class Broker:
         orchestrator that space is the human's own checkout, so the degraded outcome was
         an agent writing where somebody else's uncommitted work lives — which is not a
         smaller version of what was asked for, and is exactly as unrecoverable as reusing
-        a branch. The caller is told instead; see `ForkFailed`, and DESIGN-TRUTH's "A fork
-        that fails refuses the spawn and tells the parent."
+        a branch. The caller is told instead; see `ForkFailed`.
         """
         # THE TWO GUARDS `sb workspace new` USED TO HOLD, and its deletion moved here.
         # Neither is covered by the branch check below: that refuses because a BRANCH
@@ -5373,8 +5369,8 @@ class Broker:
           - the checkout is on `main` already, where inheriting means `origin/main` —
             except we take the REMOTE one, freshly fetched, rather than however stale the
             local `main` is. A top orchestrator starting fresh work therefore forks from
-            today's main exactly as it always has, which is what DESIGN-TRUTH's "A
-            workspace forks from `origin/main` by default." describes.
+            today's main exactly as it always has: a workspace forks from `origin/main` by
+            default.
           - a detached HEAD, which has no branch to inherit and nothing to name.
 
         Nothing overrides this any more: the `--base` flag went when `sb workspace new`
@@ -5983,8 +5979,8 @@ class Broker:
         blockers = self._merge_blockers(where)
         if blockers:
             # NO STASH, and that is the point of the refusal rather than an omission. A
-            # lead's non-isolated children share this very checkout (DESIGN-TRUTH:
-            # "Children share their parent's worktree by default"), so what is uncommitted in it is
+            # lead's non-isolated children share this very checkout, because children share
+            # their parent's worktree by default, so what is uncommitted in it is
             # very likely not the caller's, and
             # stash-and-pop would be taking somebody else's work sideways through a merge.
             # Names the files, because "commit first" is only actionable if you can see
@@ -6351,7 +6347,7 @@ class Broker:
 
         It records that the sender is waiting for an answer, so the recipient's `sb inbox`
         tells it to reply at some point. It does not make the sender wait, poll or block —
-        DESIGN-TRUTH: "There is `tell` only. No agent ever waits on another agent."
+        There is `tell` only, and no agent ever waits on another agent.
         Which is why this is a flag on a fire-and-forget verb rather than a verb that
         waits. There used to be one of those, `sb ask`, and it is gone for exactly that
         reason.
@@ -6647,8 +6643,8 @@ class Broker:
     def apply_preset(self, name: str, *, me: Optional[str] = None) -> int:
         """Paste a preset into the caller's own session — `sb presets <name> --apply`.
 
-        DESIGN-TRUTH: "Picking a preset should inject a prompt: sb pastes it in", the same
-        path as any other message. So it IS a message: a row in the store, the
+        Picking a preset injects a prompt: sb pastes it in, the same path as any other
+        message. So it IS a message: a row in the store, the
         `[sb: from <name>]` tag, and `_ring` putting it in the pane. Printing the text
         instead would have been the easy version and a different thing — command output is
         something an agent read, a message is something it was told, and only the second one
@@ -7741,7 +7737,7 @@ class Broker:
 
         Nothing writes `agents.cleanup` any more — the column and the gate below stay so
         that a row written before the flags went keeps behaving exactly as it did (see
-        DESIGN-TRUTH.md's "`--keep`, `--ephemeral`, `--include-kept`, `--leave-children`").
+        `--keep`, `--ephemeral`, `--include-kept` and `--leave-children` are all gone).
         For every agent spawned since, it is `close` and the gate never fires.
         """
         me = me or self.whoami()
@@ -8237,7 +8233,7 @@ class Broker:
         """The second half of cleanup: close the space too, once nothing is left in it.
 
         > **Cleanup closes the agents, closes the tab, and closes the entire space and
-        > deletes the worktree if everything else is closed too.** (DESIGN-TRUTH.md)
+        > deletes the worktree if everything else is closed too.**
 
         The code had only the first two halves, and had never once had the third: not one
         workspace in this repo's history carried `retired_at`, because `workspace_close`'s
@@ -8364,8 +8360,8 @@ class Broker:
         **a sweep never answers a question that was put to a person.** Ignored content
         nobody has looked at holds the space for `sb workspace close <name> --yes`. Work
         git can see holds it too. What a clean, committed, *unmerged* branch does NOT do
-        is hold it — DESIGN-TRUTH is explicit that aggressive cleanup destroys `sb
-        restore` and that this is accepted, and `_finish` deletes the branch with `-d`,
+        is hold it — aggressive cleanup destroys `sb
+        restore` and that is accepted, and `_finish` deletes the branch with `-d`,
         so an unmerged branch simply stays behind with every commit on it.
 
         `closing` is a dry run's result so far. The agents in it, and whatever runs in their
@@ -9024,7 +9020,7 @@ class Broker:
         # whole of the fix: herdr silently substitutes `$HOME` for a `--cwd` that does not
         # exist, so restoring into a removed checkout reported `restored <name>` and put a
         # live agent in Andrew's home directory with none of its context and every
-        # intention of writing there. DESIGN-TRUTH is explicit that restore is gone once
+        # intention of writing there. Restore is gone once
         # the worktree is — the push is the recovery path for the work — so this refuses
         # and names the branch the work is still on.
         #
@@ -9494,7 +9490,7 @@ class Broker:
         """Change course mid-flight — `tell(..., mode=INTERRUPT)`'s implementation.
 
         Private, and no longer a verb of its own: interrupting is a delivery mode of
-        `tell` (DESIGN-TRUTH.md's rejected list). It stays a separate method because it
+        `tell`. It stays a separate method because it
         shares nothing with the other two modes below the first line — the doorbell
         may fall back to a mailbox notice and is allowed to wait, this cancels the turn
         with `esc` and puts the instruction itself on the wire, because a queued interrupt

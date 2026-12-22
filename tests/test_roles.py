@@ -86,7 +86,7 @@ class RolesTest(unittest.TestCase):
     # prompt and silently dropped from the one that ships.
 
     def test_the_protocol_names_every_sanctioned_reason_to_block(self):
-        """DESIGN-TRUTH: "Agents should avoid blocking unless it is really needed" — its
+        """Agents should avoid blocking unless it is really needed. There are
         five reasons, three of which reached no prompt at all. Each is checked by a
         phrase only that reason would produce, so a rewrite that drops one
         fails here rather than passing on the word "block"."""
@@ -102,7 +102,7 @@ class RolesTest(unittest.TestCase):
                 self.assertIn(phrase, p)
 
     def test_the_protocol_states_the_default_shape_of_shipping_work(self):
-        """DESIGN-TRUTH: "The task owner pushes and opens the PR, and only the merge is gated", and it goes to
+        """The task owner pushes and opens the PR, only the merge is gated, and that goes to
         every role rather than to orchestrators alone — so it is asserted on the protocol,
         which is the only text all five share."""
         p = config.protocol(self.repo)
@@ -146,10 +146,8 @@ class RolesTest(unittest.TestCase):
 
     def test_the_merge_gate_gates_the_merge_not_the_push_or_pr(self):
         """2026-09-01: a sole worker committed a fix and stopped, reading "its merge gate is
-        the authority on pushing AND merging" as leaving push/PR to a parent. DESIGN-TRUTH:
-        "The task owner may push and open the PR after implementation, applicable
-        verification and fresh review are complete." has said the
-        gate covers only the merge since 2026-08-27, so the protocol is reconciled to it: the
+        the authority on pushing AND merging" as leaving push/PR to a parent. The
+        gate has covered only the merge since 2026-08-27, so the protocol is reconciled to it: the
         owner pushes and opens the PR itself after review, a sole agent with no parent
         included, and only the merge is gated."""
         p = config.protocol(self.repo)
@@ -160,7 +158,7 @@ class RolesTest(unittest.TestCase):
         self.assertIn("open the pull request yourself even if you have no parent", p)
 
     def test_the_writing_rules_ask_for_skimmable_human_facing_output(self):
-        """DESIGN-TRUTH.md's "Skimming it is the test." rules, 2026-08-14. Skimming is what
+        """Andrew's "skimming it is the test" rules, 2026-08-14. Skimming is what
         everything else serves, and the rules say out loud which traffic they govern —
         an unscoped version of them was being applied to `sb tell` and to summaries a
         parent reads."""
@@ -170,7 +168,7 @@ class RolesTest(unittest.TestCase):
                 self.assertIn(part, p)
 
     def test_the_human_facing_scope_turns_on_the_reader_not_on_the_verb(self):
-        """DESIGN-TRUTH, 2026-08-14: who reads it decides. Keyed on the verb instead, the
+        """Andrew, 2026-08-14: who reads it decides. Keyed on the verb instead, the
         rules exempted the two messages Andrew actually complained about — a session
         write-up answered in the pane, and a top orchestrator's `sb done` summary, whose
         parent is him. The genuine agent-to-agent exemption has to survive that."""
@@ -207,7 +205,7 @@ class RolesTest(unittest.TestCase):
 
     def test_the_restatement_instruction_is_taught_exactly_once(self):
         """It was instructed in seven places across the protocol and the role files, which
-        is what turned one sentence into a ritual paragraph (DESIGN-TRUTH, 2026-08-14). It
+        is what turned one sentence into a ritual paragraph (2026-08-14). It
         is unconditional and it survives once; counted over every shipped prompt, because
         the failure is a role file quietly teaching it a second time."""
         texts = [config.protocol(self.repo), config.prompt("spawn.for_people", self.repo)]
@@ -234,7 +232,7 @@ class RolesTest(unittest.TestCase):
         self.assertNotIn("no length to hit", p)
 
     def test_the_handoff_reaches_every_agent_and_the_dispatcher_gets_the_steps(self):
-        """DESIGN-TRUTH, 2026-08-16: a parent may report a child's work once and may not
+        """Andrew, 2026-08-16: a parent may report a child's work once and may not
         become the channel for the conversation about it."""
         p = config.protocol(self.repo)
         self.assertIn("Pass a child's finished work on to him once.", p)
@@ -243,7 +241,7 @@ class RolesTest(unittest.TestCase):
                       roles.load(self.repo)["dispatcher"].prompt)
 
     def test_every_session_is_told_presets_exist_and_can_be_applied(self):
-        """DESIGN-TRUTH: "This must be known to all sessions." It used to be known to
+        """Presets must be known to all sessions. They used to be known to
         orchestrators only, so the protocol is where it has to be."""
         p = config.protocol(self.repo)
         self.assertIn("sb presets", p)
@@ -309,7 +307,7 @@ class RolesTest(unittest.TestCase):
         self.assertNotIn("a glance at one file", prompt)
 
     def test_a_dispatcher_is_given_a_verb_for_a_finished_child_and_for_closing_it(self):
-        """Two gaps that were both filled by silence. DESIGN-TRUTH says the dispatcher
+        """Two gaps that were both filled by silence. The dispatcher
         blocks when work is done, but the prompt only said what NOT to do with a child's
         report — and a report the dispatcher merely notes to itself reaches nobody, since
         Andrew sees an agent only when it blocks. Cleanup was the mirror image and is now
@@ -436,7 +434,7 @@ class RolesTest(unittest.TestCase):
     # nothing in the suite can read it.
 
     def test_a_worker_is_told_to_assign_disjoint_files_not_just_to_serialise(self):
-        """DESIGN-TRUTH: "Shared placement does not determine decomposition". Serialising
+        """Shared placement does not determine decomposition. Serialising
         overlap was already taught; assigning ownership up front — the half that prevents
         the overlap — was not. It was `lead.md`'s until #326 folded the delegating default
         into `worker`."""
@@ -537,10 +535,10 @@ class RolesTest(unittest.TestCase):
         self.assertEqual(got.prompt, r["worker"].prompt)
 
     def test_no_shipped_prompt_tells_a_task_owner_to_delegate_by_default(self):
-        """2026-08-27, and the largest of the workflow-repair prompt changes. DESIGN-TRUTH:
-        "A task owner owns the requested outcome and may perform every ordinary part of it. It may
+        """2026-08-27, and the largest of the workflow-repair prompt changes. A task
+        owner owns the requested outcome and may perform every ordinary part of it. It may
         investigate, read and edit the codebase, design, implement, verify, integrate,
-        communicate with Andrew and land the work within its authority."
+        communicate with Andrew and land the work within its authority.
 
         The lead prompt used to say the opposite four times over, and the observed effect
         was a lead spawning a lead to do its own job. Pinned as an absence across every
@@ -582,8 +580,8 @@ class RolesTest(unittest.TestCase):
         self.assertIn("treat anything unmet as unresolved", reviewer)
 
     def test_a_reviewer_may_apply_a_minor_fix_and_is_told_what_that_reaches(self):
-        """DESIGN-TRUTH: "A safe local unambiguous minor fix is applied by the reviewer and
-        named in the result." That needs three things to be true together, and each one
+        """A safe local unambiguous minor fix is applied by the reviewer and
+        named in the result. That needs three things to be true together, and each one
         fails differently on its own: the capability (a role with no `write-tracked` is
         being asked for work the runtime flags at `done`), the boundary (uncertain means
         major, not edit), and the carve-out from the protocol's report-do-not-fix rule,
@@ -599,7 +597,7 @@ class RolesTest(unittest.TestCase):
                 self.assertIn(expected, " ".join(role.prompt.split()))
 
     def test_both_task_owning_roles_are_told_to_finish_the_change_before_proving_it(self):
-        """DESIGN-TRUTH: "Implementation is kept coherent before normal verification." A
+        """Implementation is kept coherent before normal verification. A
         worker is the main agent for a whole job as often as a lead is, so the rule cannot
         live in one of them; and the diagnostic carve-out has to travel with it, or the rule
         reads as a ban on running anything while working."""
@@ -620,7 +618,7 @@ class RolesTest(unittest.TestCase):
         self.assertIn("commit it if you changed tracked files", said)
 
     def test_the_universal_verbs_are_taught_once_and_the_roles_only_decide(self):
-        """DESIGN-TRUTH's subtractive rule, applied to the three prompts that were breaking
+        """The subtractive rule, applied to the three prompts that were breaking
         it: "a rule in both places is paid for twice and drifts". The protocol carries the
         `sb ask human` two-step and the `sb delegate` / `--name` syntax, and
         every agent reads it BEFORE its role file — so a role restating any of them buys

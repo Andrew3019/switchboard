@@ -15,8 +15,8 @@ model = "careful"
 # holds for the DESIGN it is judging and not for the one case the design now names: a minor
 # is local, unambiguous, inside the approved contract and verifiable without a design
 # choice, and returning one costs a whole redispatch loop to change a line the reviewer is
-# already looking at. DESIGN-TRUTH: "A safe local unambiguous minor fix is applied by the
-# reviewer and named in the result." The independence that matters is preserved by the
+# already looking at. So a safe local unambiguous minor fix is applied by the reviewer and
+# named in the result. The independence that matters is preserved by the
 # prompt, which forbids widening scope or redesigning and turns any uncertainty about
 # whether a fix is minor into a major finding instead of an edit.
 #

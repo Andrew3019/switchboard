@@ -680,7 +680,7 @@ class StatusTest(unittest.TestCase):
                          ["gone"])
 
     def test_a_failure_puts_one_message_in_the_parents_mailbox(self):
-        """DESIGN-TRUTH's "telling the parent that it has failed", and Andrew's ruling that
+        """A failure is told to the parent, and Andrew ruled that
         it must act the way `sb done` does. The row on the board was passive: a parent that
         ended its turn to wait for a poke never looks at a board. So the failure is a
         `messages` row, undelivered, which is the same thing a `done` leaves behind for

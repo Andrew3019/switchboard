@@ -320,8 +320,8 @@ class WorkspaceTest(Fixture, unittest.TestCase):
         self.assertNotEqual(r["path"], str(self.repo))
 
     def test_no_verb_opens_one_directly_any_more(self):
-        """DESIGN-TRUTH: "`sb workspace new` is deleted, provided the other commands cover
-        it fully". Both halves go — the broker method and the subcommand — so a second way
+        """`sb workspace new` is deleted, because the other commands cover it fully.
+        Both halves go — the broker method and the subcommand — so a second way
         to mint a space cannot quietly come back."""
         from switchboard.cli import build_parser
         self.assertFalse(hasattr(self.b, "workspace_new"))
@@ -648,8 +648,8 @@ class WorkspaceTest(Fixture, unittest.TestCase):
         `fork_failed` row as the only trace. For a child of the top orchestrator that
         space is Andrew's own checkout, so the degraded child wrote its work into the one
         place everybody's uncommitted work lives, on somebody else's branch. Nothing is
-        spawned now, and the caller is told why — DESIGN-TRUTH: "A fork that fails refuses
-        the spawn and tells the parent. It never falls back to Andrew's own checkout."
+        spawned now, and the caller is told why — a fork that fails refuses
+        the spawn and tells the parent. It never falls back to Andrew's own checkout.
         """
         import os
         from unittest import mock

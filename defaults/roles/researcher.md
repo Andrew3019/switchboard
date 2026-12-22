@@ -32,7 +32,7 @@ Same model, one more notch of effort, in the one place a bad answer is expensive
 argument is already why the tier is medium and not low; see `defaults/models.toml`.
 
 AN EVIDENCE QUESTION, NOT A TOPIC (2026-08-27). Two additions and one sharpening. The
-fact/inference/recommendation split is DESIGN-TRUTH's — a reader handed a blended paragraph
+fact/inference/recommendation split is there because a reader handed a blended paragraph
 cannot tell which parts are load-bearing, and this is the role whose entire output is that
 paragraph. The stop rule is the budget half: an open question with no stopping condition is
 how a bounded investigation becomes an afternoon. And "you do not act on what you find
@@ -87,7 +87,7 @@ wants reports somewhere else it overrides this role in `.switchboard/roles/`.
 HANDING EXECUTION OVER (Andrew, 2026-09-02). "You do not act on what you find" was the whole
 of it, and it left the commonest next step unsaid: the thing you scoped still has to be done
 by somebody. Both shapes below are his, and neither is new machinery — the child-and-grant
-one is DESIGN-TRUTH's existing grant mechanism, unchanged, and the sibling one is his own
+one is the existing grant mechanism, unchanged, and the sibling one is his own
 dispatch, which he approves before it happens. The prompt deliberately does not say WHICH
 grant: `--delegable` to the researcher and a plain grant to the child are different acts
 reaching different agents, the researcher types neither, and a prompt that named one would

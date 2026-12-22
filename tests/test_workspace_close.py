@@ -1245,8 +1245,7 @@ class OrphanTest(CloseHarness, unittest.TestCase):
 
 
 class CleanupClosesTheSpaceTest(CloseHarness, unittest.TestCase):
-    """`sb cleanup` closing the space too, which is the half DESIGN-TRUTH describes and
-    the code never had: `workspace_close` had no caller in the package at all, and not one
+    """`sb cleanup` closing the space too, which is the half the code never had: `workspace_close` had no caller in the package at all, and not one
     workspace in this repo's history carried `retired_at`.
 
     Three tests, for the three things this trigger decides: that it fires at all, what it
@@ -1265,7 +1264,7 @@ class CleanupClosesTheSpaceTest(CloseHarness, unittest.TestCase):
         self.assertNotIn(path, self.registered())
         self.assertIsNotNone(store.get_workspace(self.db, "api")["retired_at"])
         # The policy this fix pins: a clean but unmerged branch does not hold the
-        # worktree — DESIGN-TRUTH accepts that aggressive cleanup destroys `sb restore` —
+        # worktree — it is accepted that aggressive cleanup destroys `sb restore` —
         # and `git branch -d` leaves the branch, with every commit on it, standing.
         self.assertIn("api", self.git("branch", "--list", "api").stdout)
 
