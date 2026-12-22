@@ -135,7 +135,9 @@ run-on sentence at the very end of a flattened line, which is the worst position
 file. It carries DESIGN-TRUTH's five sanctioned reasons to block (a genuine, big,
 behaviour-changing design question; being blocked on running some command; being told to
 block; going back and forth with the agent itself; finished work needing Andrew's input or
-approval) — three of which were missing entirely — plus one that is not on that list:
+approval) — three of which were missing entirely — except going back and forth, which Andrew
+dropped on 2026-12-22: a person talking with the agent gets one reply in chat and sb shows the
+agent as waiting on them. It carries one reason that is not on that list:
 an ambiguous instruction. Andrew was asked and kept it ("this is fine, it should be
 blocked"), so it stays, and DESIGN-TRUTH's list is the thing that is short by one, not this
 sentence. "A tool fails twice" survives as the concrete form of being blocked on running
@@ -403,15 +405,17 @@ one before improvising something similar.
 
 Stop and get a human if you hit a genuine, big, behaviour-changing design question; if you are
 stuck on running something, or a tool fails twice; if you were told to ask; if an instruction
-is ambiguous; if the human is already going back and forth with you and this is the next turn
-of it; or if the work is finished and needs Andrew's input or approval to land, such as an open
-pull request waiting on his merge. Never work around a broken tool, and never do work you were
-told to delegate: get a human instead. `sb ask human "<decision>"` is the ONLY way to reach a
-human, and you never wait on one. They read either the last message in your own chat or the
-question's parts on their `sb web` page, so each must be enough on its own. First run `sb
-questions --mine` and `sb withdraw` any open question the new one replaces. Then write the
-whole thing as the last message in your own chat. Then ask, with the decision you need in ONE
-short line. The flags carry the rest, in plain words for someone who has not followed your
+is ambiguous; or if the work is finished and needs Andrew's input or approval to land, such as
+an open pull request waiting on his merge. Never work around a broken tool, and never do work
+you were told to delegate: get a human instead. When the human is talking with you directly,
+typing in your window or sending you messages, answer in your chat once and end your turn. Do
+not run `sb questions`, `sb withdraw` or `sb ask human` for that, and do not add a second
+message restating the question: sb shows them it is their turn. `sb ask human "<decision>"` is
+the ONLY way to reach a human, and you never wait on one. They read either the last message in
+your own chat or the question's parts on their `sb web` page, so each must be enough on its
+own. First run `sb questions --mine` and `sb withdraw` any open question the new one replaces.
+Then write the whole thing as the last message in your own chat. Then ask, with the decision
+you need in ONE short line. The flags carry the rest, in plain words for someone who has not followed your
 work: `--about` what the work is, `--context` everything they need to know to answer, findings
 and trade-offs included, `--catch-up` what happened since they last replied to you, `--blocked`
 what waits on the answer, `--recommend` the option you would pick, `--option` each other one,

@@ -328,7 +328,7 @@ def glyph(a) -> str:
     """
     if a.gone:
         return "✗"
-    if a.at_prompt or a.blocked:
+    if a.at_prompt or a.blocked or a.your_turn is not None:
         return "◐"
     if a.stalled or a.signal_drift:
         # One glyph for both, and no sixth one invented: the row is open, nothing is
@@ -371,7 +371,7 @@ def wants_you(a) -> bool:
     # reason. The not-restorable half still summons: that one is a decision only a person
     # can make. A snapshot too old to carry liveness reads `restorable` False and summons
     # exactly as it did before this existed.
-    return bool((a.gone and not a.restorable) or a.blocked
+    return bool((a.gone and not a.restorable) or a.blocked or a.your_turn is not None
                 or (a.inferred_summons and a.settled))
 
 
@@ -405,6 +405,8 @@ def marker(a) -> str:
         # said BLOCKED; the verb is gone and so is any claim that the agent has stopped —
         # what is true is that it is asking YOU something and nothing else will answer it.
         return f"ASKING — {a.blocked_why or 'no question recorded'}"
+    if a.your_turn is not None:
+        return f"YOUR TURN — {a.your_turn.splitlines()[0] if a.your_turn else 'it replied to you'}"
     if a.wait_excuse:
         return a.wait_excuse
     if not a.settled:

@@ -60,14 +60,25 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shlex
 import sqlite3
 from collections import deque
 from pathlib import Path
 from typing import Any, Optional
 
+from . import config
 from . import guidance
+from . import output
 from . import store
+
+HUMAN = config.setting("vocabulary.human")
+MAIN_ROLE = config.setting("vocabulary.main_role")
+SENDERS = re.compile(r"^\[sb: from ([^\]\n]*)\]", re.M)
+TASK_SUFFIX = re.compile(r"\s*\(task [^)]*\)")
+CUT_SUFFIX = re.compile(r"\s*… \[\+\d+ chars\]$")
+SAID_LINES = 3
+SAID_CLIP = 300
 
 _SETTINGS_DIRNAME = "hooks"
 
@@ -340,10 +351,81 @@ def mark_turn(payload: dict, db: sqlite3.Connection, turn: str) -> Optional[str]
         store.clear_wait(db, name)
         db.execute("UPDATE agents SET usage_limit_reset_at=NULL WHERE name=?", (name,))
         db.commit()
+        _hear(db, a, payload)
+    else:
+        _end_turn(db, a, payload)
     store.set_turn(db, name, turn)
     store.log_event(db, kind=("turn_start" if turn == store.TURN_WORKING else "turn_end"),
                     target=name)
     return name
+
+
+def from_human(row: sqlite3.Row, prompt: str) -> Optional[bool]:
+    """Whether Andrew gave this prompt, or None for a background task reporting back."""
+    if prompt.lstrip().startswith("<task-notification>") or store.USAGE_RESUME_MESSAGE in prompt:
+        return None
+    said = " ".join(prompt.split())
+    if "wakes" in row.keys() and any(
+            said.startswith(CUT_SUFFIX.sub("", w)) if CUT_SUFFIX.search(w) else said == w
+            for w in json.loads(row["wakes"] or "[]")):
+        return None
+    tags = SENDERS.findall(prompt)
+    if tags:
+        return any(n.strip() == HUMAN for t in tags for n in TASK_SUFFIX.sub("", t).split(","))
+    task = " ".join((row["task"] or "").split())
+    if task and task in said:
+        return row["parent"] is None
+    return True
+
+
+def _hear(db: sqlite3.Connection, row: sqlite3.Row, payload: dict) -> None:
+    """A turn starts: it is no longer Andrew's turn, and note who this prompt is from."""
+    human = from_human(row, str(payload.get("prompt") or ""))
+    try:
+        if human is None or (human is False and row["turn"] == store.TURN_WORKING):
+            db.execute("UPDATE agents SET your_turn=NULL, your_turn_dismissed=0 WHERE name=?",
+                       (row["name"],))
+        else:
+            db.execute("UPDATE agents SET your_turn=NULL, your_turn_dismissed=0, heard_human=? "
+                       "WHERE name=?",
+                       (int(human), row["name"]))
+        db.commit()
+    except sqlite3.OperationalError:
+        pass
+
+
+def _end_turn(db: sqlite3.Connection, row: sqlite3.Row, payload: dict) -> None:
+    """A turn ends: it is Andrew's turn if it answered him and left nothing running."""
+    keys = row.keys()
+    if "wakes" in keys:
+        wakes = [" ".join(str(c.get("prompt") or "").split())
+                 for c in payload.get("session_crons") or () if isinstance(c, dict)]
+        try:
+            db.execute("UPDATE agents SET wakes=? WHERE name=?",
+                       (json.dumps(wakes) if wakes else None, row["name"]))
+            db.commit()
+        except sqlite3.OperationalError:
+            pass
+    if ("heard_human" not in keys or not row["heard_human"] or row["role"] == MAIN_ROLE
+            or payload.get("background_tasks") or payload.get("session_crons")):
+        return
+    store.set_your_turn(db, row["name"], _last_said(payload))
+
+
+def _last_said(payload: dict) -> str:
+    """The first lines of the reply this turn ended on."""
+    said = payload.get("last_assistant_message")
+    if not isinstance(said, str):
+        said = ""
+        path = payload.get("transcript_path")
+        for rec in reversed(output._tail_records(Path(str(path)), 50) if path else []):
+            msg = rec.get("message") or {}
+            if rec.get("type") == "assistant" and (text := output._text_of(msg.get("content"))):
+                said = text
+                break
+    lines = [ln.strip() for ln in said.splitlines() if ln.strip()][:SAID_LINES]
+    text = "\n".join(lines)
+    return text if len(text) <= SAID_CLIP else text[:SAID_CLIP] + "…"
 
 
 def _usage_limit_record(payload: dict) -> Optional[tuple[int, str]]:

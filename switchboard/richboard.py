@@ -287,7 +287,7 @@ def needs_kind(a) -> str:
     one. `blocked` is exempt and immediate — the agent wrote the question itself; the keypress
     reading is emphatically NOT exempt, being the most inferred thing on the row.
     """
-    if a.blocked or ((a.at_prompt or a.awaiting_keypress) and a.settled):
+    if a.blocked or a.your_turn is not None or ((a.at_prompt or a.awaiting_keypress) and a.settled):
         return "blocked"
     if (a.stalled or a.signal_drift) and a.settled:
         return "idle"
@@ -386,6 +386,8 @@ def needs_reason(a) -> str:
         return "at a prompt, waiting on you"
     if a.blocked:
         return a.blocked_why or "no question recorded"
+    if a.your_turn is not None:
+        return f"your turn: {a.your_turn.splitlines()[0] if a.your_turn else 'it replied to you'}"
     if a.awaiting_keypress:
         # The action first, for the same reason the stalled line puts the age first: it is
         # the half worth reading and the half a clip would eat. Says what was observed —

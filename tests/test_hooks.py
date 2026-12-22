@@ -22,7 +22,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from switchboard import hooks, store  # noqa: E402
+from switchboard import hooks, status, store  # noqa: E402
 from switchboard.herdr import Herdr  # noqa: E402
 from tests.test_herdr import AGENT_JSON, FakeHerdr, ok  # noqa: E402
 
@@ -76,6 +76,81 @@ class StopHookNeverBlocksTest(unittest.TestCase):
         for gone in ("stop_gate", "BLOCK_REASON", "REPORTED", "_already_nudged",
                      "_has_live_child", "_awaiting_reply", "_explicit_wait"):
             self.assertFalse(hasattr(hooks, gone), gone)
+
+
+class YourTurnTest(unittest.TestCase):
+    """An agent that ended its turn on a reply to Andrew waits on him; one that ended on an
+    agent's message, or left work running, does not. Through both real hooks into `collect`."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.path = Path(self.tmp.name) / "state.db"
+        self.db = store.connect(path=self.path)
+
+    def tearDown(self):
+        self.db.close(); self.tmp.cleanup()
+
+    def turn(self, prompt, **stop):
+        hooks.run_activity(json.dumps({"session_id": "s1", "prompt": prompt}), db_path=self.path)
+        hooks.run(json.dumps({"session_id": "s1", "last_assistant_message": "Here it is.\nMore.",
+                              **stop}), db_path=self.path)
+        self.db.execute("UPDATE agents SET created_at=created_at-600")
+        self.db.commit()
+        return self.collect()
+
+    def collect(self):
+        from tests import test_status
+        snap = status.collect(self.db, test_status.FakeHerdr(
+            [test_status.alive("r1", "idle", session="s1")]))
+        return next(a for a in snap.agents if a.name == "r1")
+
+    def test_a_reply_to_andrew_is_his_turn_and_an_agents_message_is_not(self):
+        store.create_agent(self.db, name="r1", role="researcher", session_id="s1",
+                           task="look into the cache")
+        a = self.turn("look into the cache")
+        self.assertEqual(a.your_turn, "Here it is.\nMore.")
+        self.assertFalse(a.stalled)
+        self.assertEqual(a.derived_state, status.WAITING_ON_HUMAN)
+        a = self.turn("[sb: from lead] You have mail. Run `sb inbox`.")
+        self.assertIsNone(a.your_turn)
+        self.assertTrue(a.stalled)
+        a = self.turn("[sb: from human] You have mail. Run `sb inbox`.")
+        self.assertIsNotNone(a.your_turn)
+        store.set_your_turn(self.db, "r1", a.your_turn, dismissed=True)
+        a = self.collect()
+        self.assertIsNone(a.your_turn)
+        self.assertFalse(a.stalled)
+        self.assertEqual(a.derived_state, status.WAITING_ON_HUMAN)
+        a = self.turn("and that one?")
+        self.assertIsNotNone(a.your_turn)
+        a = self.turn("and the other one?", background_tasks=[{"id": "b1"}])
+        self.assertIsNone(a.your_turn)
+
+    def test_mail_mid_reply_wakes_resumes_and_task_titles_are_not_andrew(self):
+        store.create_agent(self.db, name="r1", role="researcher", session_id="s1")
+        hooks.run_activity(json.dumps({"session_id": "s1", "prompt": "which cache?"}),
+                           db_path=self.path)
+        a = self.turn("[sb: from w1] here is my report")
+        self.assertIsNotNone(a.your_turn)
+        a = self.turn('[sb: from w3 (task t9 "Board, human view")] done',
+                      session_crons=[{"id": "c1", "prompt": "check  the build"}])
+        self.assertTrue(a.stalled)
+        a = self.turn("check the build")
+        self.assertTrue(a.stalled)
+        a = self.turn("[sb: from w1] ok", session_crons=[{"prompt": "check every log … [+12 chars]"}])
+        a = self.turn("check every log file twice")
+        self.assertTrue(a.stalled)
+        from switchboard.collector import USAGE_RESUME_MESSAGE
+        a = self.turn(f"[sb: from human] {USAGE_RESUME_MESSAGE}")
+        self.assertTrue(a.stalled)
+
+    def test_a_task_from_a_parent_agent_that_stops_still_reads_stalled(self):
+        store.create_agent(self.db, name="lead", role="worker")
+        store.create_agent(self.db, name="r1", role="worker", session_id="s1",
+                           parent="lead", task="fix the cache")
+        a = self.turn("fix the cache")
+        self.assertIsNone(a.your_turn)
+        self.assertTrue(a.stalled)
 
 
 class ActivitySignalTest(unittest.TestCase):

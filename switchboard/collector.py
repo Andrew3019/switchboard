@@ -102,6 +102,7 @@ from . import config
 from . import panel
 from . import stats as stats_mod
 from . import status as status_mod
+from .store import USAGE_RESUME_MESSAGE
 
 INTERVAL = config.setting("display.board_refresh")
 # The most of one core this loop may spend collecting, as a fraction. Not a tunable: it is
@@ -152,7 +153,6 @@ STATS_RETRY_GAP = 30.0
 AUTO_RESTORE = config.flag("restore.auto")
 RESTORE_GAP = 60.0
 USAGE_RESUME_BUFFER = 120
-USAGE_RESUME_MESSAGE = "Your 5-hour usage limit has reset — continue where you left off."
 # The environment variables that name WHO is running an `sb` command — `broker.whoami`
 # reads them in this order. They have to come off the automatic sweep's environment, and
 # `tests/test_panel.py` pins this list against `cli._AGENT_SESSION_ENV` so the copy cannot
