@@ -126,6 +126,44 @@ class YourTurnTest(unittest.TestCase):
         a = self.turn("and the other one?", background_tasks=[{"id": "b1"}])
         self.assertIsNone(a.your_turn)
 
+    def test_a_discussion_waits_on_andrew_whoever_sent_the_last_message(self):
+        store.create_agent(self.db, name="r1", role="researcher", session_id="s1")
+        self.assertTrue(self.turn("[sb: from w1] it is built").stalled)
+        self.db.execute("UPDATE agents SET mode='discussion'")
+        self.db.commit()
+        a = self.collect()
+        self.assertFalse(a.stalled)
+        self.assertIsNone(a.your_turn)
+        self.assertIsNotNone(self.turn("[sb: from w1] it is built").your_turn)
+        a = self.turn("[sb: from w1] ok", background_tasks=[{"id": "b1"}])
+        self.assertIsNone(a.your_turn)
+        store.set_state(self.db, "r1", "done")
+        self.assertIsNotNone(self.turn("and that one?").your_turn)
+
+    def test_the_discussion_line_goes_with_every_message_and_stops_with_the_mode(self):
+        store.create_agent(self.db, name="r1", role="researcher", session_id="s1")
+        def heard():
+            return hooks.run_activity(json.dumps({"session_id": "s1", "prompt": "hi"}),
+                                      db_path=self.path)
+        self.assertEqual(heard(), "")
+        self.db.execute("UPDATE agents SET mode='discussion'")
+        self.db.commit()
+        for _ in range(3):
+            self.assertIn("[sb: guidance] Discussion mode.", heard())
+        self.db.execute("UPDATE agents SET mode='hands-free'")
+        self.db.commit()
+        self.assertEqual(heard(), "")
+
+    def test_a_closed_discussion_is_finished_and_a_crashed_one_failed(self):
+        for turn, end in ((store.TURN_IDLE, "done"), (store.TURN_WORKING, "failed")):
+            with self.subTest(turn=turn):
+                name = f"r-{turn}"
+                store.create_agent(self.db, name=name, role="researcher")
+                self.db.execute("UPDATE agents SET mode='discussion' WHERE name=?", (name,))
+                store.set_turn(self.db, name, turn)
+                status._record_gone(self.db, [name])
+                self.assertEqual(store.get_agent(self.db, name)["state"], end)
+
     def test_mail_mid_reply_wakes_resumes_and_task_titles_are_not_andrew(self):
         store.create_agent(self.db, name="r1", role="researcher", session_id="s1")
         hooks.run_activity(json.dumps({"session_id": "s1", "prompt": "which cache?"}),

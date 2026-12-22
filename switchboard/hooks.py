@@ -381,6 +381,11 @@ def from_human(row: sqlite3.Row, prompt: str) -> Optional[bool]:
 def _hear(db: sqlite3.Connection, row: sqlite3.Row, payload: dict) -> None:
     """A turn starts: it is no longer Andrew's turn, and note who this prompt is from."""
     human = from_human(row, str(payload.get("prompt") or ""))
+    if store.mode_of(row) == store.DISCUSSION and row["ended_at"] is not None:
+        db.execute("UPDATE agents SET state=?, ended_at=NULL WHERE name=?",
+                   (store.TURN_WORKING, row["name"]))
+        db.commit()
+        store.log_event(db, kind="revived", agent=row["name"])
     try:
         if human is None or (human is False and row["turn"] == store.TURN_WORKING):
             db.execute("UPDATE agents SET your_turn=NULL, your_turn_dismissed=0 WHERE name=?",
@@ -395,7 +400,8 @@ def _hear(db: sqlite3.Connection, row: sqlite3.Row, payload: dict) -> None:
 
 
 def _end_turn(db: sqlite3.Connection, row: sqlite3.Row, payload: dict) -> None:
-    """A turn ends: it is Andrew's turn if it answered him and left nothing running."""
+    """A turn ends: it is Andrew's turn if nothing is left running and the agent answered him
+    or is in discussion mode."""
     keys = row.keys()
     if "wakes" in keys:
         wakes = [" ".join(str(c.get("prompt") or "").split())
@@ -406,7 +412,8 @@ def _end_turn(db: sqlite3.Connection, row: sqlite3.Row, payload: dict) -> None:
             db.commit()
         except sqlite3.OperationalError:
             pass
-    if ("heard_human" not in keys or not row["heard_human"] or row["role"] == MAIN_ROLE
+    heard = "heard_human" in keys and row["heard_human"]
+    if (not (heard or store.mode_of(row) == store.DISCUSSION) or row["role"] == MAIN_ROLE
             or payload.get("background_tasks") or payload.get("session_crons")):
         return
     store.set_your_turn(db, row["name"], _last_said(payload))

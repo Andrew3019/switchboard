@@ -894,7 +894,7 @@ def agent_page(repo: Repo, cache: Cache, name: str, at: Optional[int]) -> tuple[
         "deleted": a["deleted"], "closed_at": a.get("ended_at") if closed else None,
         "gone": bool(s.get("gone")) and not closed, "menu": bool(s.get("at_prompt")),
         "herdr": s.get("herdr_state"), "derived": s.get("derived_state"),
-        "your_turn": s.get("your_turn"),
+        "your_turn": s.get("your_turn"), "mode": a.get("mode") or store.HANDS_FREE,
         "finished": a.get("state") == "done", "waiting": pending,
         "can_return": bool(not a["deleted"] and a["session_id"] and stands),
         "worktree_gone": bool(a["cwd"]) and not stands,
@@ -1317,6 +1317,8 @@ class Handler(BaseHTTPRequestHandler):
             return run_sb(repo, ["restore", "--json", name], timeout=CLOSE_TIMEOUT)
         if verb == "dismiss":
             return run_sb(repo, ["dismiss", "--json", name])
+        if verb == "mode" and body.get("mode") in store.MODES:
+            return run_sb(repo, ["mode", "--json", name, body["mode"]])
         if verb not in ("stop", "focus"):
             return None
         try:

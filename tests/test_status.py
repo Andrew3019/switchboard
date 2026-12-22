@@ -1795,6 +1795,7 @@ _STATUS_JSON_SAMPLE = {                                  # a minimal legal argv 
     "tell": ["w1", "hi"], "inbox": [], "waiting": [],
     "done": ["finished"], "ask": ["human", "which branch?"], "answer": ["1", "main"],
     "resolve": ["1"], "withdraw": ["1"], "escalate": ["1"], "dismiss": ["w1"], "questions": [],
+    "mode": ["w1", "discussion"],
     # Summary optional — a bare `sb close` is the silent self-close.
     "close": [],
     "status": [], "presets": [], "models": [], "init": [], "doctor": [],

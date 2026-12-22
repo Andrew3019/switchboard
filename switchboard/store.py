@@ -387,6 +387,8 @@ CREATE TABLE agents (
     your_turn_dismissed INTEGER NOT NULL DEFAULT 0,  -- 1 = Andrew dismissed that item:
                                       -- still waiting on him, but not listed. Cleared by
                                       -- the next prompt.
+    mode          TEXT,               -- 'discussion' or 'hands-free', one of `MODES`. NULL
+                                      -- reads as hands-free. Read it with `mode_of`.
     request_id    TEXT,               -- the `sb new` request that started this agent, and
     request_job   INTEGER,            -- which of its jobs. Written with the row, so that a
                                       -- repeated request finds the agent it already made.
@@ -732,6 +734,9 @@ LIVE_STATES = tuple(config.setting("states.live"))
 # state and never becomes one — see the schema note and `status.AgentStatus.display_state`.
 TURN_WORKING = config.setting("states.turn_working")
 TURN_IDLE = config.setting("states.turn_idle")
+DISCUSSION = "discussion"
+HANDS_FREE = "hands-free"
+MODES = (DISCUSSION, HANDS_FREE)
 USAGE_RESUME_MESSAGE = "Your 5-hour usage limit has reset — continue where you left off."
 
 
@@ -1538,20 +1543,20 @@ def mutation(db: sqlite3.Connection):
 _INSERT_AGENT = """INSERT {or_ignore} INTO agents
        (name, parent, role, tier, task, state, session_id, cwd, workspace, branch,
         workspace_id, terminal_id, pane_id, awaiting_task, is_top, about, task_id, created_at,
-        request_id, request_job)
-       VALUES (?,?,?,?,?,'working',?,?,?,?,?,?,?,?,?,?,?,?,?,?)"""
+        request_id, request_job, mode)
+       VALUES (?,?,?,?,?,'working',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"""
 
 
 def _agent_values(
     name: str, role: str, parent, task, session_id, cwd, workspace, branch, workspace_id,
     terminal_id, pane_id, awaiting_task, is_top, tier, about, task_id,
-    request_id=None, request_job=None,
+    request_id=None, request_job=None, mode=None,
 ) -> tuple:
     # `tier or None` rather than `tier`: an unset `--model` arrives as "" from the CLI just
     # as often as it arrives as None, and only NULL reads back as "no override was given".
     return (name, parent, role, tier or None, task, session_id, cwd, workspace, branch,
             workspace_id, terminal_id, pane_id, int(awaiting_task), int(is_top), about,
-            task_id, now(), request_id, request_job)
+            task_id, now(), request_id, request_job, mode)
 
 
 def create_agent(
@@ -1610,6 +1615,7 @@ def claim_agent(
     task_id: Optional[str] = None,
     request_id: Optional[str] = None,
     request_job: Optional[int] = None,
+    mode: Optional[str] = None,
 ) -> bool:
     """Take the name, or find out somebody else already has it. -> did we get it?
 
@@ -1626,7 +1632,7 @@ def claim_agent(
         _INSERT_AGENT.format(or_ignore="OR IGNORE"),
         _agent_values(name, role, parent, task, session_id, cwd, workspace, branch,
                       workspace_id, terminal_id, pane_id, awaiting_task, is_top, tier, about,
-                      task_id, request_id, request_job),
+                      task_id, request_id, request_job, mode),
     )
     db.commit()
     return cur.rowcount == 1
@@ -2226,6 +2232,11 @@ def set_turn(db: sqlite3.Connection, name: str, turn: Optional[str]) -> None:
         db.commit()
     except sqlite3.OperationalError:
         pass
+
+
+def mode_of(row: sqlite3.Row) -> str:
+    """How this agent works with Andrew: one of `MODES`."""
+    return _value(row, "mode") or HANDS_FREE
 
 
 def set_your_turn(db: sqlite3.Connection, name: str, said: Optional[str],

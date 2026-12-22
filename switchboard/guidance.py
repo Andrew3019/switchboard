@@ -231,6 +231,10 @@ def _awaiting_task(f: Facts) -> bool:
     return bool(store._value(f.row, "awaiting_task"))
 
 
+def _mode(f: Facts) -> str:
+    return store.mode_of(f.row)
+
+
 def _is_top(f: Facts) -> bool:
     return bool(store._value(f.row, "is_top"))
 
@@ -328,6 +332,7 @@ FACTS: dict[str, Callable[[Facts], Any]] = {
     "unread": _unread,
     "awaiting_task": _awaiting_task,
     "is_top": _is_top,
+    "mode": _mode,
     "state": _state,
     "last_report_words": _last_report_words,
 }
@@ -508,7 +513,8 @@ def deliver(db: sqlite3.Connection, name: str, *, command: Optional[str] = None,
     `resolve` says what applies; this says what is worth REPEATING, and writes the cursor
     that makes the answer different next time:
 
-    * `every-time` fires whenever it matches. For a fact so load-bearing that being told it
+    * `every-time` fires on every message it matches, and not under a command's output
+      unless the rule names that command. For a fact so load-bearing that being told it
       twice is cheaper than missing it once — and for nothing else.
     * `once` fires once per agent, ever. The cursor row is the memory, and it outlives the
       stop-chain, the pane and the session, which is precisely what `_already_nudged` had
@@ -532,6 +538,8 @@ def deliver(db: sqlite3.Connection, name: str, *, command: Optional[str] = None,
         cursor = cursors.get(rule.id)
         standing = cursor is not None and cursor["cleared_at"] is None
         if rule.matches(facts, command):
+            if rule.repeat == EVERY_TIME and command and not rule.command:
+                continue
             if rule.repeat == ONCE and cursor is not None:
                 continue
             if rule.repeat == ONCE_UNTIL_CLEAR and standing:

@@ -1,6 +1,6 @@
 import { AgentLine } from "./Stats";
 import { RefObject, Suspense, lazy, useEffect, useRef, useState } from "react";
-import { AgentFull, FullTask, Node, RepoState, TaskName, Term, ago, enc, plural, post } from "./api";
+import { AgentFull, FullTask, Mode, Node, RepoState, TaskName, Term, ago, enc, plural, post } from "./api";
 import { Conversation } from "./Conversation";
 import { PickAgent } from "./Decide";
 import { isCommand, useDraft, usePoll, useStored } from "./hooks";
@@ -165,6 +165,10 @@ function CloseAgent({ url, name, onClose }: { url: string; name: string; onClose
   );
 }
 
+const MODES: [Mode, string, string][] = [
+  ["discussion", "Discussion", "It answers you in chat and stops"],
+  ["hands-free", "Hands-free", "It works on alone, asks only when it cannot go on, and reports when done"],
+];
 const INTERRUPT = "Stops what it is doing now, like Esc in its terminal";
 
 /** Asking for changes on a pull request, written in the agent's message box. */
@@ -216,6 +220,14 @@ function MessageBox({ url, repo, agent, box, toTerminal, sent, changes, endChang
     setMsg(r.ok ? null : { ok: false, text: r.error || "That did not work." });
     sent();
   }
+  async function switchTo(mode: Mode) {
+    if (mode === agent.mode) return;
+    setBusy(true);
+    const r = await post(`${url}/mode`, { mode });
+    setBusy(false);
+    setMsg(r.ok ? null : { ok: false, text: r.error || "That did not work." });
+    sent();
+  }
   return (
     <>
       {changes && (
@@ -240,6 +252,11 @@ function MessageBox({ url, repo, agent, box, toTerminal, sent, changes, endChang
         </button>
         {msg && <span className={`el small ${msg.ok ? "q" : "bad"}`} role="status" title={msg.text}>{msg.text}</span>}
         <span className="sp" />
+        <span className="seg" role="group" aria-label="How it works with you">
+          {MODES.map(([mode, label, title]) => (
+            <button key={mode} aria-pressed={agent.mode === mode} disabled={busy} title={title} onClick={() => switchTo(mode)}>{label}</button>
+          ))}
+        </span>
         {agent.your_turn != null && <button className="tb" disabled={busy} onClick={dismiss} title="Take it out of Needs you without replying">Dismiss your turn</button>}
         <button className="tb" onClick={() => setClosing(true)}>Close agent</button>
         <button

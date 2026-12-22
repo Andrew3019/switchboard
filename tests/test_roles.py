@@ -92,11 +92,11 @@ class RolesTest(unittest.TestCase):
         fails here rather than passing on the word "block"."""
         p = config.protocol(self.repo)
         for reason, phrase in {
-            "a big design question": "behaviour-changing design question",
-            "blocked on running something": "stuck on running",
+            "a big design question": "a real design question",
+            "blocked on running something": "a tool that fails twice",
             "told to block": "told to ask",
-            "talking directly gets one reply, not a question": "answer in your chat once and end your turn",
-            "finished work needing approval": "needs Andrew's input or approval",
+            "finished work needing approval": "an approval, a merge",
+            "an ambiguous instruction": "an unclear instruction",
         }.items():
             with self.subTest(reason=reason):
                 self.assertIn(phrase, p)
@@ -107,7 +107,7 @@ class RolesTest(unittest.TestCase):
         which is the only text all five share."""
         p = config.protocol(self.repo)
         for part in ("branch named for your workspace", "push", "pull request",
-                     "URL in your summary"):
+                     "pull request's URL"):
             with self.subTest(part=part):
                 self.assertIn(part, p)
 
@@ -115,33 +115,26 @@ class RolesTest(unittest.TestCase):
         """Every role gets the same rule: routine progress belongs in the agent's own
         work, and upward messages are reserved for a parent that must act."""
         p = " ".join(config.protocol(self.repo).split())
-        for phrase in (
-            "Do not narrate your progress to your parent",
-            "learns what you did from your `sb done` summary",
-            "Message your parent before you finish only when it must act",
-        ):
-            with self.subTest(phrase=phrase):
-                self.assertIn(phrase, p)
+        self.assertIn("Tell your parent only what it must act on", p)
 
     def test_every_role_is_given_the_pr_comment_and_the_head_checked_merge(self):
         """Any role may open a PR, so the text every role receives names `sb task link`, and
         that prints the format. A repo's agents lose the comment Andrew reads before merging
         if either goes missing."""
         p = config.protocol(self.repo)
-        self.assertIn("`sb task link <url>`, which prints how to write the comment", p)
+        self.assertIn("run `sb task link <url>` and follow what it prints", p)
         said = config.prompt("request.comment_format", self.repo, url="URL")
         order = [said.index(h) for h in ("## What you need to do", "## What changed",
                                          "## Verified and reviewed")]
         self.assertEqual(order, sorted(order))
         self.assertIn("`Risks:` line", said)
-        self.assertIn("`sb pr merge <PR> --head <reviewed sha>`", " ".join(p.split()))
+        self.assertIn("`sb pr merge <PR> --head <full reviewed sha>`", " ".join(p.split()))
 
     def test_every_role_is_told_to_get_shaped_work_approved_before_editing(self):
         """Andrew kept this approval when the plans plugin was deleted, and the protocol is
         the only prompt that asks for it."""
         said = " ".join(config.protocol(self.repo).split())
-        self.assertIn("gets its proposed change approved by Andrew with `sb ask human` "
-                      "before you or any agent you spawn edits a tracked file", said)
+        self.assertIn("needs Andrew's approval before anyone edits a tracked file", said)
 
     def test_no_shipped_prompt_forbids_merging(self):
         """The prompt names who decides a merge instead of forbidding one: the parent's
@@ -149,7 +142,7 @@ class RolesTest(unittest.TestCase):
         every = " ".join([config.protocol(self.repo)]
                          + [r.prompt for r in roles.load(self.repo).values()])
         self.assertNotIn("ever merge without", every)        # "Never"/"never merge without"
-        self.assertIn("your parent's instruction is the authority on landing", every)
+        self.assertIn("only Andrew's yes or your parent's instruction allows it", every)
 
     def test_the_merge_gate_gates_the_merge_not_the_push_or_pr(self):
         """2026-09-01: a sole worker committed a fix and stopped, reading "its merge gate is
@@ -161,10 +154,10 @@ class RolesTest(unittest.TestCase):
         included, and only the merge is gated."""
         p = config.protocol(self.repo)
         # the gate is scoped to the merge, not the push or the PR
-        self.assertIn("What is gated is the MERGE, not the push or the PR", p)
+        self.assertIn("Only the merge is gated, not the push or the pull request", p)
         self.assertNotIn("authority on pushing and merging", p)
         # a sole agent with no parent still pushes and opens its own PR
-        self.assertIn("a sole owner still pushes and opens its own PR", p)
+        self.assertIn("open the pull request yourself even if you have no parent", p)
 
     def test_the_writing_rules_ask_for_skimmable_human_facing_output(self):
         """DESIGN-TRUTH.md's "Skimming it is the test." rules, 2026-08-14. Skimming is what
@@ -224,13 +217,10 @@ class RolesTest(unittest.TestCase):
 
     def test_a_message_that_ends_in_a_block_closes_with_where_we_are_now(self):
         """Andrew, 2026-08-16: one line, twenty words, the topic and what stage it is at,
-        at the end of the chat message the block is about to leave behind. It is a
-        different job from the restatement that opens the message — written as a
-        near-duplicate the two collapse into one line — so both halves are pinned."""
+        at the end of the chat message the question is about to leave behind."""
         p = config.protocol(self.repo)
         self.assertIn("Where we are now", p)
         self.assertIn("twenty words at most", p)
-        self.assertIn("that one says what you were asked, this one says where the work", p)
 
     def test_the_length_aim_is_stated_and_the_no_mould_line_stops_contradicting_it(self):
         """Andrew, 2026-08-16, choosing a plain aim over the tier scheme he threw out:
@@ -243,20 +233,14 @@ class RolesTest(unittest.TestCase):
         self.assertIn("Beyond the length aim above", p)
         self.assertNotIn("no length to hit", p)
 
-    def test_the_handoff_is_defined_once_and_the_roles_point_at_it(self):
+    def test_the_handoff_reaches_every_agent_and_the_dispatcher_gets_the_steps(self):
         """DESIGN-TRUTH, 2026-08-16: a parent may report a child's work once and may not
-        become the channel for the conversation about it. The definition lives in the
-        protocol, since the rule went missing from `dispatcher` exactly because it lived
-        only in `lead.md`; the two role files name it and do not restate the mechanics."""
+        become the channel for the conversation about it."""
         p = config.protocol(self.repo)
-        self.assertIn("may not become the channel for the conversation about it", p)
-        self.assertIn("has this child's finished work already reached the person once?", p)
-        roles_by_name = roles.load(self.repo)
-        # `lead` named it too until #326 stopped shipping that role; `dispatcher` is the
-        # shipped role file that still points at it, and the definition is the protocol's.
-        prompt = roles_by_name["dispatcher"].prompt
-        self.assertIn("handoff the protocol describes", prompt)
-        self.assertNotIn("Restore the child if it is closed", prompt)
+        self.assertIn("Pass a child's finished work on to him once.", p)
+        self.assertIn("have the child explain it to him", p)
+        self.assertIn("Restore the child if it is closed",
+                      roles.load(self.repo)["dispatcher"].prompt)
 
     def test_every_session_is_told_presets_exist_and_can_be_applied(self):
         """DESIGN-TRUTH: "This must be known to all sessions." It used to be known to
@@ -592,9 +576,8 @@ class RolesTest(unittest.TestCase):
         report as a finished job. It is universal, so it is the protocol's — and the
         reviewer is the reader that has to act on it, so it is pinned in both places."""
         p = config.protocol(self.repo)
-        self.assertIn("Doing LESS than you were asked", p)
-        self.assertIn("propose it", p)
-        self.assertIn("recorded change to the contract", p)
+        self.assertIn("To drop, defer or narrow a part, propose it", p)
+        self.assertIn("Where Andrew approved the scope, only he can", p)
         reviewer = roles.load(self.repo)["reviewer"].prompt
         self.assertIn("treat anything unmet as unresolved", reviewer)
 
@@ -630,18 +613,16 @@ class RolesTest(unittest.TestCase):
         authorized delegation earns its cost."""
         said = " ".join(config.protocol(self.repo).split())
         self.assertNotIn("task turns out bigger than one agent", said)
-        self.assertIn("authority you do not hold", said)
-        self.assertIn("Delegating inside a brief", said)
+        self.assertIn("a decision only it can make", said)
 
     def test_read_only_work_is_not_told_to_manufacture_a_commit(self):
         said = " ".join(config.protocol(self.repo).split())
-        self.assertIn("if the task produced tracked changes, commit them", said)
-        self.assertIn("A read-only report does not invent a commit", said)
+        self.assertIn("commit it if you changed tracked files", said)
 
     def test_the_universal_verbs_are_taught_once_and_the_roles_only_decide(self):
         """DESIGN-TRUTH's subtractive rule, applied to the three prompts that were breaking
         it: "a rule in both places is paid for twice and drifts". The protocol carries the
-        `sb block` two-step, the `sb delegate` / `--name` syntax and the waiting syntax, and
+        `sb ask human` two-step and the `sb delegate` / `--name` syntax, and
         every agent reads it BEFORE its role file — so a role restating any of them buys
         nothing and gives the two copies room to disagree. `--worktree new` and
         `sb merge <child>` are the same rule one layer further out: they are guidance rows
@@ -653,7 +634,7 @@ class RolesTest(unittest.TestCase):
         naming the CHAT, which the test above requires and which is not a procedure."""
         p = config.protocol(self.repo)
         r = roles.load(self.repo)
-        for canonical in ("--name", "sb waiting --all", "ONE short line"):
+        for canonical in ("--name", "one short line"):
             with self.subTest(protocol=canonical):
                 self.assertIn(canonical, p)
         for name in ("worker", "dispatcher", "researcher"):
@@ -669,15 +650,9 @@ class RolesTest(unittest.TestCase):
 
     def test_the_agent_tool_warning_is_universal_and_not_repeated_in_a_role(self):
         p = config.protocol(self.repo)
-        for phrase in (
-            "always means a switchboard agent",
-            "built-in subagent or task tool",
-            "invisible to everyone but you",
-        ):
-            with self.subTest(phrase=phrase):
-                self.assertIn(phrase, p)
+        self.assertIn("never a built-in subagent tool", p)
         texts = [p] + [r.prompt for r in roles.load(self.repo).values()]
-        self.assertEqual(1, sum(t.count("nobody can see those, message them, or resume them")
+        self.assertEqual(1, sum(t.count("nobody can see or message those")
                                 for t in texts))
 
     def test_a_reviewers_fixes_stop_at_a_commit(self):

@@ -1105,54 +1105,47 @@ class BrokerTest(unittest.TestCase):
         self.b.delegate("t", topic="t", role="worker", me="orch")
         self.assertIn("archaeologist", " ".join(self.h.started[0]["prompts"]))
 
-    # -- the directly-spawned researcher's nudge, and nobody else's --------
+    # -- the mode an agent starts in, and switching it ---------------------
 
-    def _direct(self, manifest) -> dict:
-        return next(s for s in manifest["segments"]
-                    if s["kind"] == "researcher-direct")
+    def _mode(self, name: str) -> str:
+        return store.mode_of(store.get_agent(self.db, name))
 
-    def test_a_researcher_spawned_by_the_top_is_nudged_to_report_in_chat(self):
-        """A researcher the top dispatcher spawns was spawned on the person's own
-        instruction and is read directly, so it is nudged to summarise in its own chat and
-        `sb block` rather than `sb done` back up the tree. The condition is the SPAWNER's
-        top-ness, read from its stamp — not the researcher's own role alone."""
+    def test_only_a_researcher_andrew_starts_begins_in_discussion(self):
         store.create_agent(self.db, name="disp", role="dispatcher", is_top=True,
                            cwd=str(self.repo))
-        manifest = self.b.effective_instructions(
-            role="researcher", name="r-t", parent="disp")
-        seg = self._direct(manifest)
-        self.assertTrue(seg["included"])
-        self.assertIn("in your own chat", seg["text"])
-        self.assertIn("sb ask human", seg["text"])
-        # It renders AFTER the role prompt: researcher.md tells every researcher to write a
-        # notes file, so the nudge that relaxes that has to be the last word, not a silent
-        # contradiction from above (PR #258 review).
-        role_order = next(s["order"] for s in manifest["segments"]
-                          if s["kind"] == "role-prompt")
-        self.assertGreater(seg["order"], role_order)
-        # And it is really in the prompt the live spawn hands over, not just the preview.
-        self.b.delegate("t", topic="t", role="researcher", me="disp")
-        self.assertIn(seg["text"], " ".join(self.h.started[-1]["prompts"]))
-
-    def test_a_researcher_spawned_by_a_non_top_gets_no_direct_nudge(self):
-        """A researcher a lead or worker spawns is an ordinary sub-research: it reports to
-        the parent that owns the larger task, so the direct-comm nudge must not appear."""
-        store.create_agent(self.db, name="orch", role="lead", cwd=str(self.repo),
+        store.create_agent(self.db, name="orch", role="worker", cwd=str(self.repo),
                            workspace="ws", branch="ws")
-        seg = self._direct(self.b.effective_instructions(
-            role="researcher", name="r-t", parent="orch"))
-        self.assertFalse(seg["included"])
-        self.assertEqual(seg["text"], "")
+        for role, me, want in (("researcher", "human", store.DISCUSSION),
+                               ("researcher", "disp", store.DISCUSSION),
+                               ("researcher", "orch", store.HANDS_FREE),
+                               ("worker", "human", store.HANDS_FREE),
+                               ("reviewer", "disp", store.HANDS_FREE)):
+            with self.subTest(role=role, me=me):
+                name = self.b.delegate("t", topic=f"{me} {role}", role=role, me=me)
+                self.assertEqual(self._mode(name), want)
 
-    def test_a_non_researcher_spawned_by_the_top_gets_no_direct_nudge(self):
-        """The nudge is the researcher's alone. A worker or lead the top spawns owns its
-        work and reports done in the ordinary way, so top-ness of the spawner is not on its
-        own enough to fire it."""
-        store.create_agent(self.db, name="disp", role="dispatcher", is_top=True,
-                           cwd=str(self.repo))
-        seg = self._direct(self.b.effective_instructions(
-            role="worker", name="w-t", parent="disp"))
-        self.assertFalse(seg["included"])
+    def test_only_a_switch_to_hands_free_sends_a_message(self):
+        store.create_agent(self.db, name="w", role="worker", pane_id="p1", cwd=str(self.repo))
+        self.b.set_mode("w", store.DISCUSSION, me="human")
+        self.assertEqual(self._mode("w"), store.DISCUSSION)
+        self.assertEqual(store.unread_for(self.db, "w", mark=False), [])
+        self.b.set_mode("w", store.HANDS_FREE, me="human")
+        self.assertEqual(self._mode("w"), store.HANDS_FREE)
+        self.assertEqual([m["body"] for m in store.unread_for(self.db, "w", mark=False)],
+                         ["Hands-free mode from now. Andrew has stopped watching."])
+
+    def test_a_discussion_closes_by_name_without_force_but_never_in_a_sweep(self):
+        store.create_agent(self.db, name="r", role="researcher", pane_id="p1",
+                           session_id="s", cwd=str(self.repo))
+        store.set_turn(self.db, "r", store.TURN_IDLE)
+        def would_close(*names):
+            return self.b.cleanup(names, dry_run=True, me="human")
+        self.assertNotIn("r", would_close("r"))
+        self.b.set_mode("r", store.DISCUSSION, me="human")
+        self.assertIn("r", would_close("r"))
+        self.assertNotIn("r", would_close())
+        store.set_turn(self.db, "r", store.TURN_WORKING)
+        self.assertNotIn("r", would_close("r"))
 
     # -- the operator menu: the dispatcher's, and nobody else's ------------
 

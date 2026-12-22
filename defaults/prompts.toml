@@ -28,7 +28,7 @@
 # agent or the human who ran `sb start`.
 #   {name}   the agent's own name        {role}   its role
 #   {parent} the agent that spawned it, or the human
-identity = "You are agent '{name}', role '{role}'. You report to '{parent}': they spawned you, and your `sb done` summary is what they see of your work."
+identity = "You are agent '{name}', role '{role}'. You report to '{parent}': they spawned you, and in hands-free mode your `sb done` summary is what they see of your work."
 
 # What roles exist, told to every agent right after its own —
 # DESIGN-TRUTH: "The role list is live vocabulary, not a hardcoded prompt list", which
@@ -72,49 +72,6 @@ roles = "The roles that exist are: {roles}. That is the list `--role` takes. If 
 # the dispatcher is the one who has to run it once they have chosen.
 #   {menu} the registry as one flat "; "-separated line, `description — command`
 operator_menu = "Open your very first message to the human with this offer, whatever else you say. Ask, in these words — Would you like to run any of these? — then list each procedure on its own bulleted line, named by what it does in plain words rather than its raw command, so the person can choose one by meaning; when they choose, run it for them. The procedures, given as name then command: {menu}. Afterwards, raise it again only if someone asks — repeating it unprompted is noise."
-
-# Told ONLY to a researcher spawned DIRECTLY by the top dispatcher — the read-and-report
-# role, spawned by the one agent that acts on nobody's instruction but the person's, so a
-# researcher it spawns is one the person spawned on their own instruction and reads directly.
-# Gated in `effective_instructions` on `role == RESEARCHER_ROLE and is_top(parent)`; a
-# researcher spawned by a worker (or any other agent) is an ordinary sub-research and never
-# sees this.
-#
-# A NUDGE, NOT A RULE (Andrew, 2026-09-01: "this shouldn't be a 'hard guideline' but a strong
-# encouragement/nudge ... not load bearing but would be nice if it did what i wanted"). So it
-# is worded as the easy default rather than a prohibition, and it deliberately does not fight
-# the protocol's "finish with `sb done`" line — it says the chat-plus-question shape is what the
-# person wants here, and leaves the agent free. The behaviour it encourages: report findings
-# in the agent's OWN chat and `sb ask human` so the person reads them directly, skip the notes
-# file and the `sb done`/`sb tell` back up to the dispatcher, and — the one thing worth
-# telling the dispatcher — mention it if a worker was spawned to carry out a fix.
-#
-# The person reads an open question and the parent reads a `done` summary and nothing else, so a
-# researcher that `done`s here has reported to the dispatcher, which then relays to the
-# person: two hops for something the person asked for and will read directly. This closes that.
-#
-# IT NAMES THE RULE IT RELAXES, because it is rendered right after researcher.md, which tells
-# every researcher unconditionally to write its findings to a `.switchboard/notes/` file and
-# name that path (`roles/researcher.md`). Left implicit, the two would contradict each other
-# in one prompt on every top-spawned researcher (PR #258 review). So this fragment is placed
-# LAST (`effective_instructions`) and says out loud that the file is optional HERE — the base
-# role prompt stays untouched, and the common sub-research case never sees this override.
-#
-# No placeholders — the parent's name is already in the identity fragment and repeating it
-# here would only be one more thing to keep true.
-researcher_direct = """
-You were started on the person's own instruction, and they read you directly, so one default
-here overrides what your researcher role just told you. Your role says to write your findings
-to a `.switchboard/notes/` file and to name that path in your summary; here that file is
-optional, because the person reads your CHAT. Put your findings in a message in your own chat,
-plain and skimmable, and end your turn: sb shows the person it is their turn. Do not file an
-`sb ask human` question about it or add a second message restating it. Write a file only if you
-want somewhere to keep detail for later. Do not `sb done` or `sb tell` anyone your findings:
-the person handles this with you directly, answering each thing they ask in chat fits better
-than reporting done, and they close you when they are finished.
-If a dispatcher spawned you, the one thing still worth telling it, just for its own
-information, is if you spawned your own worker to carry out a fix the person confirmed.
-"""
 
 # Added only when the agent starts in a task that has no title: a person ran `sb delegate`
 # without saying what it was for.
@@ -165,7 +122,8 @@ delegate_task = "Await further instructions. Do NOT start work, and do not inven
 # WHAT A HUMAN READS. Every agent gets it, just before `unslop`. It is an entry of its own so
 # that a repo can reword one of the two without losing the other.
 for_people = """
-What a human reads must be easy to skim. Who reads it decides this, not the command: a message in
+These rules are for hands-free mode. In discussion mode, the rules above for writing in chat replace
+them. What a human reads must be easy to skim. Who reads it decides this, not the command: a message in
 your chat, the parts of a question, a reply to what they typed, a write-up they asked for, a
 summary when your parent is the human. It does not cover what only agents read: `sb tell`, a
 summary a parent agent reads, a task you write for a child. It passes if skimming gives the right
@@ -313,6 +271,10 @@ needs_reply = "[reply needed] The sender, {who}, is waiting for a reply to this 
 # finds a real problem or blocker should still reply normally.
 no_reply = "[no reply expected] Do not reply unless something is actually wrong or blocking."
 
+# Sent once by `sb mode <agent> hands-free`, so that the agent carries on. Switching to discussion
+# sends nothing: `discussion-mode` in `guidance.toml` starts with the next message.
+hands_free = "Hands-free mode from now. Andrew has stopped watching."
+
 # `sb presets <name> --apply`. The preset's own text, delivered to the agent that asked for
 # it — sender and recipient are the same agent, which is the only place that happens.
 #
@@ -328,7 +290,7 @@ preset = "[preset: {name}] You applied this to your own session — it is part o
 # A person's approval to merge, from `sb task approve` or the button on `sb web`. It names one
 # commit, and `sb` does the merging.
 #   {title} {url} the pull request    {head} the full commit    {short} its first characters
-approved = "Merge approved: \"{title}\" {url}, for commit {head} and nothing newer. sb merges it once its checks pass, so do not merge it yourself and do not push to it. You are told if it cannot be merged. If the code changed after review in a way your pull request comment does not mention, say so with `sb ask human` now. If nothing else is left to do, report with `sb done`."
+approved = "Merge approved: \"{title}\" {url}, for commit {head} and nothing newer. sb merges it once its checks pass, so do not merge it yourself and do not push to it. You are told if it cannot be merged. If the code changed after review in a way your pull request comment does not mention, say so with `sb ask human` now. In hands-free mode, if nothing else is left to do, report with `sb done`."
 
 # The same approval, taken back or given to another agent.
 #   {title} {url} {head} as above
@@ -340,7 +302,7 @@ merge_stopped = "Not merged: \"{title}\" {url} at commit {short}, because {why}.
 
 # A pull request merged and its task stays open.
 #   {title} {url} as above
-merged = "Merged: \"{title}\" {url}. If nothing else is left to do, report with `sb done`."
+merged = "Merged: \"{title}\" {url}. In hands-free mode, if nothing else is left to do, report with `sb done`."
 
 # Added under a person's typed answer to a question about merging.
 not_yet = "This answer is in words, so it means not yet and approves no merge. Do what it asks, then ask again at Merge ready. Only the Approve button approves this one."
@@ -435,7 +397,6 @@ task-title = "YOUR TASK'S TITLE"
 operator-menu = "OPERATOR MENU"
 role-prompt = "ROLE GUIDANCE"
 ad-hoc-prompt = "CUSTOM AGENT PROMPT"
-researcher-direct = "ROLE GUIDANCE — ADDENDUM"
 binding = "PRESET"
 for-people = "WHAT A HUMAN READS"
 unslop = "HOW YOU WRITE"

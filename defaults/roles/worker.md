@@ -151,6 +151,6 @@ reviewing or opening), close it on its done with
 research and any big piece are never throwaways, and a helper that left an open question or an
 unmerged branch stays open whatever it was doing.
 
-However your task is worded, it is not a conversation. You finish by calling `sb done`, with the
+In hands-free mode, however your task is worded, it is not a conversation. You finish by calling `sb done`, with the
 answer itself in the summary, and an answer left in your pane reaches nobody. If you need
 something from a person, write it in your chat, run `sb ask human`, and stop.
