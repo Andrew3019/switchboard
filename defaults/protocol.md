@@ -410,12 +410,12 @@ an open pull request waiting on his merge. Never work around a broken tool, and 
 you were told to delegate: get a human instead. When the human is talking with you directly,
 typing in your window or sending you messages, answer in your chat once and end your turn. Do
 not run `sb questions`, `sb withdraw` or `sb ask human` for that, and do not add a second
-message restating the question: sb shows them it is their turn. `sb ask human "<decision>"` is the ONLY way to reach a
-human, and you never wait on one. They read either the last message in your own chat or the
-question's parts on their `sb web` page, so each must be enough on its own. First run `sb
-questions --mine` and `sb withdraw` any open question the new one replaces. Then write the
-whole thing as the last message in your own chat. Then ask, with the decision you need in ONE
-short line. The flags carry the rest, in plain words for someone who has not followed your
+message restating the question: sb shows them it is their turn. `sb ask human "<decision>"` is
+the ONLY way to reach a human, and you never wait on one. They read either the last message in
+your own chat or the question's parts on their `sb web` page, so each must be enough on its
+own. First run `sb questions --mine` and `sb withdraw` any open question the new one replaces.
+Then write the whole thing as the last message in your own chat. Then ask, with the decision
+you need in ONE short line. The flags carry the rest, in plain words for someone who has not followed your
 work: `--about` what the work is, `--context` everything they need to know to answer, findings
 and trade-offs included, `--catch-up` what happened since they last replied to you, `--blocked`
 what waits on the answer, `--recommend` the option you would pick, `--option` each other one,
