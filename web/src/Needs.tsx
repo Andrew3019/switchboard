@@ -93,7 +93,8 @@ export function NeedsCard({ state, rows, hash, children }: { state: State; rows:
       <div className="scr needs-list">
         {rows.length === 0 && <div className="lab">Nothing waits on you.</div>}
         {rows.map((n) => (
-          <a key={n.key} href={n.href} className={`it${n.href === hash ? " on" : ""}`} title={n.title}>
+          <a key={n.key} href={n.href} className={`it${n.href === hash ? " on" : ""}`} title={n.title}
+            onClick={() => n.href === window.location.hash && window.dispatchEvent(new HashChangeEvent("hashchange"))}>
             <Glyph mark={MARKS[n.kind]} />
             <span className={`t el${n.kind === "question" || n.kind === "merge" ? "" : " m"}`}>{n.title}</span>
             <span className="r">{n.at ? span(state.now - n.at) : ""}</span>

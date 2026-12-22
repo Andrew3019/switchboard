@@ -114,9 +114,7 @@ function TaskView({ state, where, rows, panel, setPanel, up, onTab, repo, id, ur
   const inAgent = where.view === "agent" || where.view === "terminal";
   const old = questionAt(get("at"));
   const tab: Tab | "" = inAgent ? "agent" : where.view === "task" && old ? "decision" : TABS.find((x) => x === get("tab")) ?? "";
-  useEffect(() => {
-    if (tab !== "decision") onTab(id, tab);
-  }, [id, tab]);
+  useEffect(() => onTab(id, tab), [id, tab]);
   const here = (to?: Tab) => (url ? pullHref(repo.id, url, to) : taskHref(repo.id, id, to));
 
   const scope = url || "task";

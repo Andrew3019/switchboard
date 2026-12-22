@@ -166,6 +166,7 @@ export function Conversation({
   const base = `/api/agent/${enc(repo)}/${enc(agent.name)}/conversation?at=${agent.created_at}`;
   const [page, setPage] = useState<Page | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [misses, setMisses] = useState(0);
   const [loading, setLoading] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const follow = useRef(!say);
@@ -194,7 +195,10 @@ export function Conversation({
           setPage((was) => was && { ...was, entries: [...was.entries, ...got.entries], end: got.end });
         }
       } catch (e) {
-        if (alive) setError((e as Error).message);
+        if (alive) {
+          setError((e as Error).message);
+          setMisses((n) => n + 1);
+        }
       } finally {
         busy = false;
       }
@@ -209,7 +213,7 @@ export function Conversation({
     };
   }, [base]);
 
-  const cannot = page ? !page.file : Boolean(error);
+  const cannot = page ? !page.file : misses > 1;
   useEffect(() => {
     if (cannot) broken?.();
   }, [cannot, !broken]);

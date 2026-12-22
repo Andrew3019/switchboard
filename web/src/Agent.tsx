@@ -253,16 +253,31 @@ export function useAgentView({ get, hash }: Where) {
   const asked = (["conversation", "terminal"] as View[]).find((v) => v === get("show")) ?? (get("say") ? "conversation" : undefined);
   const [view, setView] = useState<View>(asked ?? stored);
   const [orTerminal, setOrTerminal] = useState(false);
+  const fell = useRef(false);
   useEffect(() => {
-    if (asked) setView(asked);
-    setOrTerminal(get("show") === "conversation");
+    const arrive = () => {
+      if (asked) setView(asked);
+      else if (fell.current) setView(stored);
+      fell.current = false;
+      setOrTerminal(get("show") === "conversation");
+    };
+    const again = () => window.location.hash === hash && arrive();
+    arrive();
+    window.addEventListener("hashchange", again);
+    return () => window.removeEventListener("hashchange", again);
   }, [hash]);
   const pickView = (v: View) => {
+    fell.current = false;
     setOrTerminal(false);
     setView(v);
     setStored(v);
   };
-  return { view, setView, pickView, broken: orTerminal ? () => setView("terminal") : undefined };
+  const broken = () => {
+    fell.current = true;
+    setOrTerminal(false);
+    setView("terminal");
+  };
+  return { view, setView, pickView, broken: orTerminal ? broken : undefined };
 }
 
 const Loading = () => <div className="cv q">Loading</div>;
