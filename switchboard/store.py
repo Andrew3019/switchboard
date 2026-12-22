@@ -380,7 +380,10 @@ CREATE TABLE agents (
     your_turn     TEXT,               -- the start of the reply it ended its turn on, when
                                       -- that turn answered Andrew and left nothing running.
                                       -- NULL = not waiting on him. Set by the Stop hook,
-                                      -- cleared by its next prompt or his dismissing it.
+                                      -- cleared by its next prompt.
+    your_turn_dismissed INTEGER NOT NULL DEFAULT 0,  -- 1 = Andrew dismissed that item:
+                                      -- still waiting on him, but not listed. Cleared by
+                                      -- the next prompt.
     request_id    TEXT,               -- the `sb new` request that started this agent, and
     request_job   INTEGER,            -- which of its jobs. Written with the row, so that a
                                       -- repeated request finds the agent it already made.
@@ -2221,10 +2224,12 @@ def set_turn(db: sqlite3.Connection, name: str, turn: Optional[str]) -> None:
         pass
 
 
-def set_your_turn(db: sqlite3.Connection, name: str, said: Optional[str]) -> None:
+def set_your_turn(db: sqlite3.Connection, name: str, said: Optional[str],
+                  *, dismissed: bool = False) -> None:
     """Record that this agent waits on Andrew with `said`, or that it no longer does."""
     try:
-        db.execute("UPDATE agents SET your_turn=? WHERE name=?", (said, name))
+        db.execute("UPDATE agents SET your_turn=?, your_turn_dismissed=? WHERE name=?",
+                   (said, int(dismissed), name))
         db.commit()
     except sqlite3.OperationalError:
         pass

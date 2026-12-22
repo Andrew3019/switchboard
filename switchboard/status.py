@@ -1968,6 +1968,7 @@ def collect(
         turn = row["turn"] if "turn" in row.keys() else None
         your_turn = (row["your_turn"] if "your_turn" in row.keys()
                      and row["role"] != "dispatcher" else None)
+        dismissed = bool(your_turn is not None and row["your_turn_dismissed"])
         # Whether this agent's turn is OVER. The one question `stalled` actually asks,
         # answered by our own signal where we have one and by herdr where we do not. Before
         # the signal existed this line WAS the whole of it, and it is the line that broke:
@@ -1998,6 +1999,7 @@ def collect(
                   else "waiting on children" if name in live_parent
                   else "waiting on a reply" if name in awaiting_reply
                   else "waiting on an answer from another agent" if name in asked_agents
+                  else "waiting on you, dismissed" if dismissed
                   else "waiting on you" if your_turn is not None
                   else "starting up" if starting
                   # LAST, so a row that has a reason of its own says that reason instead:

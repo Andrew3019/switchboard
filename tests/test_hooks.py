@@ -96,6 +96,9 @@ class YourTurnTest(unittest.TestCase):
                               **stop}), db_path=self.path)
         self.db.execute("UPDATE agents SET created_at=created_at-600")
         self.db.commit()
+        return self.collect()
+
+    def collect(self):
         from tests import test_status
         snap = status.collect(self.db, test_status.FakeHerdr(
             [test_status.alive("r1", "idle", session="s1")]))
@@ -112,6 +115,13 @@ class YourTurnTest(unittest.TestCase):
         self.assertIsNone(a.your_turn)
         self.assertTrue(a.stalled)
         a = self.turn("[sb: from human] You have mail. Run `sb inbox`.")
+        self.assertIsNotNone(a.your_turn)
+        store.set_your_turn(self.db, "r1", a.your_turn, dismissed=True)
+        a = self.collect()
+        self.assertIsNone(a.your_turn)
+        self.assertFalse(a.stalled)
+        self.assertEqual(a.derived_state, status.WAITING_ON_HUMAN)
+        a = self.turn("and that one?")
         self.assertIsNotNone(a.your_turn)
         a = self.turn("and the other one?", background_tasks=[{"id": "b1"}])
         self.assertIsNone(a.your_turn)

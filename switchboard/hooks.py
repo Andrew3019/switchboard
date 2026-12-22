@@ -376,9 +376,11 @@ def _hear(db: sqlite3.Connection, row: sqlite3.Row, payload: dict) -> None:
     human = from_human(row, str(payload.get("prompt") or ""))
     try:
         if human is None:
-            db.execute("UPDATE agents SET your_turn=NULL WHERE name=?", (row["name"],))
+            db.execute("UPDATE agents SET your_turn=NULL, your_turn_dismissed=0 WHERE name=?",
+                       (row["name"],))
         else:
-            db.execute("UPDATE agents SET your_turn=NULL, heard_human=? WHERE name=?",
+            db.execute("UPDATE agents SET your_turn=NULL, your_turn_dismissed=0, heard_human=? "
+                       "WHERE name=?",
                        (int(human), row["name"]))
         db.commit()
     except sqlite3.OperationalError:

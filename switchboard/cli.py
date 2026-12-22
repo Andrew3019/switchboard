@@ -2546,9 +2546,12 @@ def _dispatch(args, b: Broker, db, h: Herdr) -> int:
     if cmd == "dismiss":
         if me != HUMAN:
             raise ValueError("only a person dismisses a Your turn item")
-        if store.get_agent(db, args.agent) is None:
+        row = store.get_agent(db, args.agent)
+        if row is None:
             raise KeyError(f"no such agent: {args.agent}")
-        store.set_your_turn(db, args.agent, None)
+        if row["your_turn"] is None:
+            raise ValueError(f"{args.agent} is not waiting on your turn")
+        store.set_your_turn(db, args.agent, row["your_turn"], dismissed=True)
         _emit(args, f"{args.agent} no longer shows as your turn", {"agent": args.agent})
         return 0
 
