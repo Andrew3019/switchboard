@@ -228,6 +228,19 @@ export function Conversation({
   const arrived = useMemo(() => new Set(entries.map((x) => x.message)), [entries]);
   const waiting = agent.waiting.filter((m) => !arrived.has(m.id));
 
+  const place = (el: HTMLElement) => {
+    const message = atMessage.current && [...el.querySelectorAll(".said")].pop();
+    el.scrollTop = message ? el.scrollTop + message.getBoundingClientRect().top - el.getBoundingClientRect().top - ABOVE : el.scrollHeight;
+    placed.current = { top: el.scrollTop, height: el.scrollHeight };
+  };
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const sized = new ResizeObserver(() => follow.current && place(el));
+    sized.observe(el);
+    return () => sized.disconnect();
+  }, [!page]);
+
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
@@ -245,11 +258,7 @@ export function Conversation({
     } else if (kept.current !== null) {
       el.scrollTop += el.scrollHeight - kept.current;
       kept.current = null;
-    } else if (follow.current) {
-      const message = atMessage.current && [...el.querySelectorAll(".said")].pop();
-      el.scrollTop = message ? el.scrollTop + message.getBoundingClientRect().top - el.getBoundingClientRect().top - ABOVE : el.scrollHeight;
-      placed.current = { top: el.scrollTop, height: el.scrollHeight };
-    }
+    } else if (follow.current) place(el);
   }, [entries, waiting.length, agent.herdr]);
 
   const line = (x: Talk) => x.id === say
@@ -259,8 +268,9 @@ export function Conversation({
   const stillFollows = () => {
     const el = box.current;
     if (!el) return;
-    const unmoved = atMessage.current && el.scrollTop === placed.current.top && el.scrollHeight === placed.current.height;
-    follow.current = (follow.current && unmoved) || el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM;
+    if (follow.current && el.scrollTop === placed.current.top && el.scrollHeight === placed.current.height) return;
+    atMessage.current = false;
+    follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM;
   };
 
   async function earlier() {
