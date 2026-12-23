@@ -7,6 +7,7 @@ const MIDDLE = 520;
 const AGENT = 320;
 const GAPS = 24;
 const ARROW = 16;
+const CLEAR = 16;
 
 /** Widths and heights a person has dragged. `null` is the one the page picks. */
 export type Sizes = { left: number; agent: number; list: number | null; needs: number | null; pulls: number; pull: number | null };
@@ -29,7 +30,7 @@ export function useSizes(width: number, leftShown: boolean) {
   const [sizes, setSizes] = useStored<Sizes>("sb:sizes", NORMAL);
   const room = width > OVERLAY ? width - GAPS - MIDDLE - AGENT : width - 440;
   const left = Math.max(LIMITS.left[0], Math.min(sizes.left, room));
-  const beside = width - GAPS - (leftShown ? left : 0) - (width > OVERLAY ? MIDDLE : 0);
+  const beside = width - GAPS - (leftShown ? left : 0) - (width > OVERLAY ? MIDDLE : CLEAR);
   const agent = Math.max(AGENT, Math.min(sizes.agent, beside));
   return {
     sizes: { ...sizes, left, agent },
