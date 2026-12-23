@@ -398,6 +398,7 @@ label.alsoq { cursor: pointer; }
 .agr.still:hover { background: none; }
 .agf { display: grid; grid-template-columns: clamp(220px, 20vw, 290px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
 .agf .li { border-right: 1px solid var(--line); background: var(--side); padding: 10px 8px; }
+.agf .edge.right { right: -5px; }
 .agf .head { padding: 0 4px 12px; display: flex; min-height: 40px; align-items: center; }
 .agf .lab, .agp .lab { padding: 10px 8px 4px; }
 .lab.err { color: var(--bad); }
@@ -405,13 +406,13 @@ p.main { flex: none; padding: 10px 14px; }
 .talking { display: flex; flex-direction: column; min-height: 0; }
 .cv { padding: 16px 16px 20px; display: grid; gap: 15px; align-content: start; flex: 1; font-family: var(--rf); font-size: var(--rs); line-height: 1.6; min-height: 0; overflow-wrap: anywhere; }
 .cv:focus-visible { outline-offset: -2px; }
-.cv .me { justify-self: end; background: var(--sel); border-radius: 10px 10px 3px 10px; padding: 9px 14px; max-width: min(86%, 72ch); white-space: pre-wrap; }
+.cv .me { justify-self: end; background: var(--sel); border-radius: 10px 10px 3px 10px; padding: 9px 14px; max-width: 86%; white-space: pre-wrap; }
 .cv .me.not-you { justify-self: start; border-radius: 10px 10px 10px 3px; background: var(--side); border: 1px solid var(--line); }
 .cv .who { display: block; }
 .cv .earlier { justify-self: center; font-size: 12.5px; }
 .said, .code { position: relative; }
 .said { padding-right: 28px; }
-.cv .said { max-width: calc(72ch + 44px); padding-left: 16px; }
+.cv .said { padding-left: 16px; }
 .cv .said::before { content: ""; position: absolute; left: 0; top: calc(0.8em - 3px); width: 6px; height: 6px; border-radius: 50%; background: var(--ink2); }
 .cv .md pre { font-size: max(12px, calc(var(--rs) - 2px)); line-height: 1.55; }
 .copy { position: absolute; display: grid; border: 0; border-radius: 5px; background: none; color: var(--ink3); padding: 4px; cursor: pointer; opacity: 0; }
@@ -429,10 +430,10 @@ p.main { flex: none; padding: 10px 14px; }
 .tool[open] > summary::before { transform: translateY(-2px) rotate(45deg); }
 .run { display: grid; gap: 8px; padding: 8px 0 4px 14px; margin-left: 2px; border-left: 1px solid var(--line3); }
 .tool pre { margin: 4px 0 6px; color: var(--ink2); max-height: 320px; overflow-y: auto; }
-.opened .cv { padding: 22px max(32px, calc((100% - 776px) / 2)); }
+.opened .cv { padding: 22px max(32px, 4%); }
 .cmp .told { position: absolute; left: 12px; right: 12px; bottom: calc(100% + 6px); background: var(--pane); border: 1px solid var(--line2); border-radius: 8px; padding: 6px 10px; }
 .cmp { position: relative; padding: 10px 12px 12px; border-top: 1px solid var(--line); display: grid; gap: 8px; flex: none; }
-.opened .cmp { padding-inline: max(32px, calc((100% - 776px) / 2)); }
+.opened .cmp { padding-inline: max(32px, 4%); }
 .gp { display: grid; gap: 8px; }
 .pics { display: flex; flex-wrap: wrap; gap: 8px; }
 .pics > span { position: relative; }

@@ -102,9 +102,9 @@ function RepoWindow({ all, current, asked, under, error, look }: { look: ReturnT
   const state = { ...all, repos: [current] };
   const width = useWidth();
   const phone = width < PHONE;
-  const sizes = useSizes(width);
   const order = useOrder(state.repos);
   const [left, setLeft] = useStored("sb:left", true);
+  const sizes = useSizes(width, left);
   const [panel, setPanel] = useStored("sb:panel", true);
   const [over, setOver] = useState(false);
   const [repoWindow, setRepoWindow] = useState(false);

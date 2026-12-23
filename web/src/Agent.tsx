@@ -1,5 +1,5 @@
 import { AgentLine } from "./Stats";
-import { RefObject, Suspense, lazy, useEffect, useRef, useState } from "react";
+import { RefObject, Suspense, lazy, useContext, useEffect, useRef, useState } from "react";
 import { AgentFull, FullTask, Mode, Node, RepoState, TaskName, Term, ago, enc, plural, post } from "./api";
 import { Conversation } from "./Conversation";
 import { PickAgent } from "./Decide";
@@ -8,7 +8,7 @@ import { Glyph, Icon, Mark } from "./marks";
 import { questionHref } from "./Needs";
 import { GrowWithPictures } from "./parts";
 import { Where } from "./route";
-import { Edge } from "./sizes";
+import { Edge, SizesContext } from "./sizes";
 import { Rename } from "./TaskWindows";
 import { Dialog, Popup } from "./Window";
 
@@ -499,6 +499,7 @@ type PanelProps = {
 
 /** The agent part of a task: beside the overview as a card, or filling the right side. */
 export function AgentPanel({ repo, task, now, sel, onSel, running, body, full, expand, phone }: PanelProps & { full: boolean; expand?: string; phone: boolean }) {
+  const { sizes } = useContext(SizesContext);
   const terms = useTerminals();
   const terminals = (terms.data?.terminals ?? []).filter((t) => t.repo === repo && (t.tasks.includes(task.id) || t.finished?.id === task.id));
   const term = sel && "terminal" in sel ? terminals.find((t) => t.id === sel.terminal) : undefined;
@@ -526,8 +527,11 @@ export function AgentPanel({ repo, task, now, sel, onSel, running, body, full, e
 
   if (full && !phone) {
     return (
-      <section className="card opened agf" aria-label="Agent">
-        <div className="li scr"><div className="head">{isTerm ? <b className="el">{term?.name}</b> : <ViewSwitch view={body.view} setView={body.setView} />}</div>{list()}</div>
+      <section className="card opened agf" aria-label="Agent" style={sizes.list ? { gridTemplateColumns: `min(${sizes.list}px, 50%) minmax(0, 1fr)` } : undefined}>
+        <div className="slot">
+          <div className="li scr"><div className="head">{isTerm ? <b className="el">{term?.name}</b> : <ViewSwitch view={body.view} setView={body.setView} />}</div>{list()}</div>
+          <Edge of="list" side="right" label="Width of the agent list" />
+        </div>
         <div className="talking">{content}</div>
       </section>
     );
