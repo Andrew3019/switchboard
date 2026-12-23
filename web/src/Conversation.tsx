@@ -5,6 +5,7 @@ import { Paths, Pictures, agentHref, clip, withoutPictures } from "./parts";
 
 const POLL_MS = 2000;
 const NEAR_BOTTOM = 40;
+const ABOVE = 16;
 
 type Page = { file: string | null; entries: Talk[]; start: number | null; end: number };
 
@@ -150,7 +151,7 @@ const Line = memo(function Line({
   );
 });
 
-/** What the agent has saved, newest at the bottom, and what you sent that it has not read. */
+/** What the agent has saved, newest at the bottom, and what you sent that it has not read. A new message from the agent is shown from its top. */
 export function Conversation({
   repo, agent, terminal, broken, task, say = "",
 }: {
@@ -172,6 +173,10 @@ export function Conversation({
   const follow = useRef(!say);
   const shown = useRef(false);
   const kept = useRef<number | null>(null);
+  const seen = useRef<string | null>(null);
+  const sent = useRef(0);
+  const atMessage = useRef(false);
+  const placed = useRef({ top: 0, height: 0 });
   const now = useRef<Page | null>(null);
   now.current = page;
   const show = useRef(terminal);
@@ -226,6 +231,13 @@ export function Conversation({
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
+    const from = seen.current === null ? entries.length : seen.current === "" ? 0 : entries.findIndex((x) => x.id === seen.current) + 1;
+    const fresh = seen.current && !from ? [] : entries.slice(from);
+    const latest = fresh.filter((x) => x.kind === "agent" || (x.kind === "user" && (x.from === "human" || x.from === null))).pop();
+    if (latest) atMessage.current = latest.kind === "agent";
+    else if ((seen.current && !from) || waiting.length > sent.current) atMessage.current = false;
+    seen.current = entries[entries.length - 1]?.id ?? "";
+    sent.current = waiting.length;
     const target = say && !shown.current && el.querySelector(".found-here");
     if (target) {
       shown.current = true;
@@ -233,7 +245,11 @@ export function Conversation({
     } else if (kept.current !== null) {
       el.scrollTop += el.scrollHeight - kept.current;
       kept.current = null;
-    } else if (follow.current) el.scrollTop = el.scrollHeight;
+    } else if (follow.current) {
+      const message = atMessage.current && [...el.querySelectorAll(".said")].pop();
+      el.scrollTop = message ? el.scrollTop + message.getBoundingClientRect().top - el.getBoundingClientRect().top - ABOVE : el.scrollHeight;
+      placed.current = { top: el.scrollTop, height: el.scrollHeight };
+    }
   }, [entries, waiting.length, agent.herdr]);
 
   const line = (x: Talk) => x.id === say
@@ -242,7 +258,9 @@ export function Conversation({
   const runs = useMemo(() => inRuns(entries.filter((x) => x.kind !== "result")), [entries]);
   const stillFollows = () => {
     const el = box.current;
-    if (el) follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM;
+    if (!el) return;
+    const unmoved = atMessage.current && el.scrollTop === placed.current.top && el.scrollHeight === placed.current.height;
+    follow.current = (follow.current && unmoved) || el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM;
   };
 
   async function earlier() {
