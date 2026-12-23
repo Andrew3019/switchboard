@@ -229,6 +229,7 @@ export function Conversation({
   const waiting = agent.waiting.filter((m) => !arrived.has(m.id));
 
   const place = (el: HTMLElement) => {
+    el.style.overflowAnchor = "none";
     const message = atMessage.current && [...el.querySelectorAll(".said")].pop();
     el.scrollTop = message ? el.scrollTop + message.getBoundingClientRect().top - el.getBoundingClientRect().top - ABOVE : el.scrollHeight;
     placed.current = { top: el.scrollTop, height: el.scrollHeight };
@@ -259,18 +260,19 @@ export function Conversation({
       el.scrollTop += el.scrollHeight - kept.current;
       kept.current = null;
     } else if (follow.current) place(el);
-  }, [entries, waiting.length, agent.herdr]);
+  }, [entries, waiting.length, agent.herdr, error]);
 
   const line = (x: Talk) => x.id === say
     ? <div key={x.id} className="found-here"><Line x={x} repo={repo} me={agent.name} terminal={open} task={task} /></div>
     : <Line key={x.id} x={x} result={results.get(x.step)} repo={repo} me={agent.name} terminal={open} task={task} />;
   const runs = useMemo(() => inRuns(entries.filter((x) => x.kind !== "result")), [entries]);
-  const stillFollows = () => {
+  const stillFollows = (clicked: boolean) => {
     const el = box.current;
     if (!el) return;
-    if (follow.current && el.scrollTop === placed.current.top && el.scrollHeight === placed.current.height) return;
+    if (follow.current && el.scrollTop === placed.current.top && !(clicked && el.scrollHeight !== placed.current.height)) return;
     atMessage.current = false;
     follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM;
+    el.style.overflowAnchor = follow.current ? "none" : "";
   };
 
   async function earlier() {
@@ -293,8 +295,8 @@ export function Conversation({
       data-agent={agent.name}
       tabIndex={0}
       aria-label={`Conversation with ${agent.name}`}
-      onScroll={stillFollows}
-      onClick={() => requestAnimationFrame(stillFollows)}
+      onScroll={() => stillFollows(false)}
+      onClick={() => requestAnimationFrame(() => stillFollows(true))}
     >
       {error && <div className="bad">Cannot read what is new: {error}</div>}
       {!page.file && <div className="q">There is no saved conversation for this agent{agent.closed ? "" : " yet"}.</div>}
