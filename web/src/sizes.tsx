@@ -9,10 +9,10 @@ const GAPS = 24;
 const ARROW = 16;
 
 /** Widths and heights a person has dragged. `null` is the one the page picks. */
-export type Sizes = { left: number; agent: number; needs: number | null; pulls: number; pull: number | null };
-const NORMAL: Sizes = { left: 296, agent: 384, needs: null, pulls: 190, pull: null };
+export type Sizes = { left: number; agent: number; list: number | null; needs: number | null; pulls: number; pull: number | null };
+const NORMAL: Sizes = { left: 296, agent: 384, list: null, needs: null, pulls: 190, pull: null };
 const LIMITS: Record<keyof Sizes, [number, number]> = {
-  left: [240, 420], agent: [AGENT, 600], needs: [112, 640], pulls: [90, 560], pull: [140, 700],
+  left: [240, 420], agent: [AGENT, Infinity], list: [180, 480], needs: [112, 640], pulls: [90, 560], pull: [140, 700],
 };
 
 export function useWidth(): number {
@@ -25,11 +25,12 @@ export function useWidth(): number {
   return width;
 }
 
-export function useSizes(width: number) {
+export function useSizes(width: number, leftShown: boolean) {
   const [sizes, setSizes] = useStored<Sizes>("sb:sizes", NORMAL);
   const room = width > OVERLAY ? width - GAPS - MIDDLE - AGENT : width - 440;
   const left = Math.max(LIMITS.left[0], Math.min(sizes.left, room));
-  const agent = width > OVERLAY ? Math.max(AGENT, Math.min(sizes.agent, width - GAPS - MIDDLE - left)) : AGENT + 64;
+  const beside = width - GAPS - (leftShown ? left : 0) - (width > OVERLAY ? MIDDLE : 0);
+  const agent = Math.max(AGENT, Math.min(sizes.agent, beside));
   return {
     sizes: { ...sizes, left, agent },
     set: (name: keyof Sizes, px: number) =>
