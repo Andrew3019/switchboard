@@ -119,12 +119,13 @@ def _entry(x: dict, pr: sqlite3.Row) -> list[str]:
 
 def _sections(entries: list[dict]) -> list[tuple[str, list[dict]]]:
     """The entries oldest first, under the status the branch had. A branch that got another
-    status within a minute of being made goes under that one."""
+    status within a minute of being made goes under that one, and a branch that had a pull
+    request before this one goes under the task."""
     out: list[tuple[str, list[dict]]] = []
     for x in reversed(entries):
         if x["kind"] == "created":
             out.append((CREATED, [x]))
-        elif x["now"] or x["stage"] not in (None, out[-1][0]):
+        elif x["now"] or not x.get("earlier") and x["stage"] not in (None, out[-1][0]):
             last = out[-1][1]
             made = out.pop()[1] if [y["kind"] for y in last] == ["made"] \
                 and x["at"] - last[0]["at"] < 60 else []

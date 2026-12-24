@@ -325,6 +325,25 @@ class StageTest(unittest.TestCase):
         self.assertNotIn("TASK CREATED", short)
         self.assertIn(f'<a href="{url}">Pull request 1</a> merged\n</pre>', short)
 
+    def test_a_second_pull_request_does_not_count_the_time_of_the_first(self):
+        for n, state, ended in ((1, "MERGED", "mergedAt"), (3, "CLOSED", "closedAt")):
+            with self.subTest(state=state), \
+                    mock.patch.object(store, "now", side_effect=lambda: self.clock):
+                self.clock, self.branch = 2 ** 31, f"b{n}"
+                self.agent(self.branch, branch=self.branch)
+                self.update("built", "Building", me=self.branch)
+                one = self.link(n, self.branch, me=self.branch, createdAt="2038-01-19T03:14:08Z")
+                self.prs[one].update(state=state, **{ended: "2038-01-19T03:54:08Z"})
+                self.clock += 40 * 60
+                tasks.sync(self.db, self.repo)
+                self.clock += 60 * 60
+                self.update("a follow up", "In review", me=self.branch)
+                two = self.link(n + 1, self.branch, me=self.branch,
+                                createdAt="2038-01-19T04:55:00Z")
+                self.clock += 10 * 60
+                self.update("passed", "Merge ready", me=self.branch)
+                self.assertIn(f"<pre>\nIn review {'█' * 16} 10m\n\n", self.timeline(two))
+
     def test_handing_a_branch_on_does_not_make_its_first_agent_a_helper(self):
         tid = self.agent("lead", branch="lead")
         self.agent("next", task=tid, parent="lead", branch="lead")
