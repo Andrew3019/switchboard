@@ -567,7 +567,8 @@ class History:
 
     def pr_tree(self, url: str) -> list[dict]:
         """What a pull request's own timeline shows, newest first: its branch's entries while
-        it was the branch's pull request, and last how its task was created."""
+        it was the branch's pull request, and last how its task was created. The entry that made
+        the branch is `earlier` where a status that is left out came between it and the rest."""
         pr = self.prs[url.lower()]
         key = self._pr_key(url.lower())
         box = next((x for x in self.tree(pr["task_id"]) if x.get("key") == key), None)
@@ -576,11 +577,15 @@ class History:
                      and self._pr_key(p["url"].lower()) == key
                      and (p["ended_at"] or 0) <= (pr["linked_at"] or 0)), default=0)
         until = pr["ended_at"] if pr["state"] != "open" else None
-        rows = [x for x in (box["rows"] if box else ())
+        every = box["rows"] if box else []
+        rows = [x for x in every
                 if (pr["url"].lower() in x["urls"] if x["urls"]
                     else x["kind"] == "made" or (x["at"] >= since
                                                  and (until is None or x["at"] <= until)))]
-        return rows + [self.created(pr["task_id"])]
+        first = min((x["at"] for x in rows if x["kind"] != "made"), default=2 ** 62)
+        earlier = any(x["now"] and x["at"] <= first for x in every if x not in rows)
+        return [{**x, "earlier": earlier} if x["kind"] == "made" else x for x in rows] \
+            + [self.created(pr["task_id"])]
 
     def created(self, tid: str) -> dict:
         task, asked = self._tasks[tid], self._request.get(tid, {})

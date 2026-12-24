@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import contextlib
 import fcntl
+import html
 import re
 import sqlite3
+import textwrap
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
@@ -20,6 +22,11 @@ START, END = "<!-- sb:timeline -->", "<!-- /sb:timeline -->"
 HEADINGS = ("What you need to do", "What changed", "Verified and reviewed")
 STUB = "The agent has not written its summary yet."
 MAX_COMMENT = 65000             # GitHub refuses a comment over 65,536 characters
+WIDTH, BAR = 90, 16             # `<pre>` does not wrap, and the longest bar is this many blocks
+RAIL = "┃    "
+CREATED = "Task created"
+_LINK = re.compile(r"(https?://\S*[^\s.,;:!?)\]}>'\"`*])|\bpull request (\d+)|"
+                   r"\bcommit ([0-9a-f]{7,40})\b", re.I)
 _PART = re.compile(rf"^{re.escape(START)}$.*?^{re.escape(END)}", re.M | re.S)
 _STARTS = re.compile(rf"^{re.escape(START)}$", re.M)
 _HEADING = re.compile(r"^#{1,6}[ \t]+(.+?)[ \t]*#*$", re.M)
@@ -48,59 +55,147 @@ def headings(text: str) -> list[str]:
 
 def _safe(text: str) -> str:
     """Text an agent wrote, with nothing in it that is HTML or would notify a person."""
-    parts = re.split(r"(`[^`]*`)", text)
-    return "".join(p if n % 2 else p.replace("<", "&lt;").replace("@", "@​")
-                   for n, p in enumerate(parts))
+    return html.escape(text).replace("@", "@\u200b")
 
 
-def _entry(x: dict, inside: bool = False) -> str:
+def _linked(text: str, pr: sqlite3.Row, ours: bool) -> str:
+    """One line as HTML. `ours` is a line `sb` worded, where a pull request and a commit link."""
+    out, end = [], 0
+    for found in _LINK.finditer(text):
+        web, number, sha = found.groups()
+        if web:
+            to = web
+        elif ours and sha:
+            to = f"{pr['url'].rsplit('/pull/', 1)[0]}/commit/{sha}"
+        elif ours and int(number) == pr["number"]:
+            to = pr["url"]
+        else:
+            continue
+        start = found.start(3) if sha else found.start()
+        out += [_safe(text[end:start]),
+                f'<a href="{html.escape(to)}">{_safe(text[start:found.end()])}</a>']
+        end = found.end()
+    return "".join([*out, _safe(text[end:])])
+
+
+def _wrap(text: str, width: int) -> list[str]:
+    return textwrap.wrap(text, width, break_long_words=False, break_on_hyphens=False) or [""]
+
+
+def _entry(x: dict, pr: sqlite3.Row) -> list[str]:
+    """An entry's lines, without the rail."""
     when = datetime.fromtimestamp(x["at"])
-    text = _safe(" ".join((x["text"] or "").split()))
+    text, state = " ".join((x["text"] or "").split()), ""
     if x["kind"] == "created":
-        said = f"**Task created** · {text}" if text and not x["typed"] else "**Task created**"
+        text = "" if x["typed"] else text
     elif x["kind"] == "made":
-        said = f"**Branch created** {_safe('`' + x['text'] + '`')}"
+        text = f"Branch {text} created"
     else:
         if x["kind"] == "question":
-            asked = _safe(stages.first_sentence(x["text"] or ""))
-            ended = "" if x["state"] == "waiting" else f" {x['state'].capitalize()}"
-            text = f"Asked Andrew: {asked}{ended}"
+            text = f"Asked Andrew: {stages.first_sentence(text)}"
+            state = "" if x["state"] == "waiting" else x["state"].capitalize()
+        elif x["now"] and not text:
+            text = f"Moved to {x['stage']}"
         if x["agent"]:
             text = ": ".join(s for s in (x["agent"], text) if s)
-        stage = f"**{x['stage']}**" + (f" ({_safe(x['model'])})" if x["model"] else "") \
-            if x["now"] else ""
-        said = " · ".join(s for s in (stage, text) if s)
-    more = "".join(f"\n  {line}" if line.strip() else "\n"
-                   for line in ["", *_safe(x["more"]).splitlines()]) \
-        if x["kind"] == stages.UPDATE and x["more"] else ""
-    out = f"- **{when.day} {when:%b, %H:%M}** {said}{more}"
-    return "\n".join(f"  {line}" if line.strip() else line for line in out.split("\n")) \
-        if inside else out
+        if x["now"] and x["model"]:
+            text += f" ({x['model']})"
+    stamp = f"{when.day:2} {when:%b %H:%M}  "
+    mark = "  ↳ " if x["helper"] else ""
+    room = WIDTH - len(RAIL) - len(stamp) - len(mark)
+    said = _wrap(f"{text}  {state}" if state else text, room)
+    lines = [_linked(line, pr, x["kind"] == "event") for line in said]
+    if state:
+        lines[-1] = f"{lines[-1].removesuffix(state)}<i>{state}</i>"
+    if x["kind"] == stages.UPDATE and x["more"]:
+        for line in x["more"].expandtabs(4).splitlines():
+            inset = line[:len(line) - len(line.lstrip())]
+            lines += [_linked(inset + part, pr, False)
+                      for part in _wrap(line.strip(), max(room - len(inset), 20))]
+    blank = " " * len(stamp + mark)
+    return [((stamp + mark if n == 0 else blank) + line).rstrip()
+            for n, line in enumerate(lines)]
 
 
-def _bullets(entries: list[dict]) -> list[str]:
-    """One bullet an entry, newest first, with a helper's under the bullet above it. A blank
-    bullet stands above helpers that are the newest of all."""
-    ghost = ["- &nbsp;"] if entries[0]["helper"] else []
-    return ghost + [_entry(x, inside=x["helper"]) for x in entries]
+def _sections(entries: list[dict]) -> list[tuple[str, list[dict]]]:
+    """The entries oldest first, under the status the branch had. A branch that got another
+    status within a minute of being made goes under that one, and a branch that had a pull
+    request before this one goes under the task."""
+    out: list[tuple[str, list[dict]]] = []
+    for x in reversed(entries):
+        if x["kind"] == "created":
+            out.append((CREATED, [x]))
+        elif x["now"] or not x.get("earlier") and x["stage"] not in (None, out[-1][0]):
+            last = out[-1][1]
+            made = out.pop()[1] if [y["kind"] for y in last] == ["made"] \
+                and x["at"] - last[0]["at"] < 60 else []
+            out.append((x["stage"], [*made, x]))
+        else:
+            out[-1][1].append(x)
+    return out
 
 
-def timeline(entries: list[dict], room: int = MAX_COMMENT) -> str:
+def _lasted(seconds: int) -> str:
+    minutes = round(seconds / 60)
+    if not minutes:
+        return "<1m"
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours}h {minutes:02}m" if hours else f"{minutes}m"
+
+
+def _stats(sections: list[tuple[str, list[dict]]], pr: sqlite3.Row) -> list[str]:
+    """The time from task to merge, and how long each finished status took."""
+    out, spent = [], {}
+    merged = pr["state"] == "merged"
+    began = [(stage, rows[0]["at"]) for stage, rows in sections if stage != CREATED]
+    for (stage, at), (_, until) in zip(began, began[1:]):
+        spent[stage] = spent.get(stage, 0) + until - at
+    for stage in (stages.MERGING, stages.DONE, *([] if merged or not began else [began[-1][0]])):
+        spent.pop(stage, None)
+    created = sections[0][1][0]["at"]
+    if merged and pr["ended_at"] >= created:
+        out.append(f"<b>{_safe(_lasted(pr['ended_at'] - created))}</b> from task to merge")
+    longest = max(spent.values(), default=0) or 1
+    bars = [f"{stage} {'█' * max(1, round(BAR * t / longest))} {_lasted(t)}".replace(" ", "\xa0")
+            for stage, t in spent.items()]
+    if bars:
+        out += [_safe(line.replace("\xa0", " ")) for line in _wrap("   ".join(bars), WIDTH)]
+    return out
+
+
+def _drawn(sections: list[tuple[str, list[list[str]]]]) -> list[str]:
+    """Each section's badge and its entries' lines, on the rail."""
+    out = []
+    for n, (name, rows) in enumerate(sections):
+        last = n == len(sections) - 1
+        rail = " " * len(RAIL) if last else RAIL
+        corner = "┏━" if n == 0 else "┗━" if last else "┣━"
+        out += [f"{corner} <kbd><b>{name.upper()}</b></kbd>",
+                *((rail + line).rstrip() for lines in rows for line in lines),
+                *([] if last else ["┃"])]
+    return out
+
+
+def timeline(entries: list[dict], pr: sqlite3.Row, room: int = MAX_COMMENT) -> str:
     """The part between the markers. The oldest entries go first when it would not fit."""
-    lines = _bullets(entries)
-    kept = len(lines)
+    sections = _sections(entries)
+    top = _stats(sections, pr)
+    drawn = [(name, [_entry(x, pr) for x in rows]) for name, rows in sections]
+    cut = 0
     while True:
-        cut = len(lines) - kept
-        left_out = [f"\n{cut} older entries are left out, because GitHub limits a comment's "
-                    f"length."] if cut else []
-        out = "\n".join([START, "## Timeline", "", *lines[:kept], *left_out, END])
-        if len(out) <= room or kept <= 1:
+        note = [f"{cut} older entries are left out, because GitHub limits a comment's length."] \
+            if cut else []
+        head = [line for part in (top, note) if part for line in (*part, "")]
+        out = "\n".join([START, "## Timeline", "", "<pre>", *head, *_drawn(drawn), "</pre>", END])
+        if len(out) <= room or cut >= len(entries) - 1:
             return out
-        kept -= 1
+        drawn[0][1].pop(0)
+        cut += 1
+        drawn = [x for x in drawn if x[1]]
 
 
-def compose(before: str, entries: list[dict], after: str = "") -> str:
-    part = timeline(entries, MAX_COMMENT - len(before) - len(after))
+def compose(before: str, entries: list[dict], pr: sqlite3.Row, after: str = "") -> str:
+    part = timeline(entries, pr, MAX_COMMENT - len(before) - len(after))
     return "\n\n".join(x for x in (before, part, after) if x)
 
 
@@ -279,7 +374,7 @@ def _push(db: sqlite3.Connection, url: str, cwd) -> tuple[Optional[str], Optiona
                 return None, None
             got, error = tasks._gh(
                 ["api", "--hostname", host, "-X", "POST", f"{repo}/issues/{number}/comments"],
-                cwd, {"body": compose(summary or STUB, entries)})
+                cwd, {"body": compose(summary or STUB, entries, row)})
             if error:
                 return error, None
             _save(db, url, posted=newest, comment_id=got["id"], summary=summary, posting=new)
@@ -297,7 +392,7 @@ def _push(db: sqlite3.Connection, url: str, cwd) -> tuple[Optional[str], Optiona
         _, error = tasks._gh(
             ["api", "--hostname", host, "-X", "PATCH",
              f"{repo}/issues/comments/{found['id']}"],
-            cwd, {"body": compose(new or before, entries, after)})
+            cwd, {"body": compose(new or before, entries, row, after)})
         if error:
             return error, None
         # `summary` stays as we wrote it, so an edit of Andrew's is still seen as one. Of a

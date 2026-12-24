@@ -1,5 +1,6 @@
 """Stages: who must name one, which one a task shows, and what never reaches GitHub."""
 
+import html
 import tempfile
 import unittest
 from pathlib import Path
@@ -71,6 +72,10 @@ class StageTest(unittest.TestCase):
         landing = stages.update(self.db, me, text, stage=stage, cwd=self.repo, **kw)
         self.assertEqual(pr_comment.push(self.db, landing.prs, self.repo), [])
         return landing
+
+    def timeline(self, url, *room):
+        past = stages.History(self.db)
+        return pr_comment.timeline(pr_comment._entries(past, url), past.prs[url], *room)
 
     def test_only_the_agent_its_branch_was_made_for_must_name_a_stage(self):
         tid = self.agent("lead", branch="lead")
@@ -232,20 +237,19 @@ class StageTest(unittest.TestCase):
         store.log_event(self.db, kind=stages.APPROVED, task_id=tid, url=url, head="a" * 40,
                         to="lead", spawn=None, message=1)
         pr_comment.write(self.db, url, BODY, me="lead", cwd=self.repo)
-        self.assertIn("**In review** · Asked Andrew: Which day?\n", self.comments[1])
+        self.assertRegex(self.comments[1], r"IN REVIEW</b></kbd>\n.*Asked Andrew: Which day\?\n")
         store.end_question(self.db, qid, state=store.Q_RESOLVED, by="human", answer="SECRET day")
         store.log_event(self.db, kind="question_answered", agent="lead", task_id=tid,
                         question=qid, text="SECRET day")
         self.assertEqual(pr_comment.catch_up(self.db, self.repo), [])
-        self.assertIn("Asked Andrew: Which day? Answered\n", self.comments[1])
-        self.assertIn("**Building** · written before it opened", self.comments[1])
-        self.assertRegex(self.comments[1], r"(?s)Branch created\*\* `lead`\n[^\n]*Task created\*\* "
-                                           r"· Export\n<!--")
+        self.assertIn("Asked Andrew: Which day?  <i>Answered</i>\n", self.comments[1])
+        self.assertRegex(self.comments[1], r"TASK CREATED</b></kbd>\n.*  Export\n┃\n"
+                                           r".*BUILDING</b></kbd>\n.*Branch lead created\n"
+                                           r".*written before it opened\n")
         for private in ("SECRET", "approved"):
             self.assertNotIn(private, self.comments[1])
         tasks.rename(self.db, "secret req...", me="human", task=tid)
-        self.assertRegex(pr_comment.timeline(pr_comment._entries(stages.History(self.db), url)),
-                         r"Task created\*\*\n")
+        self.assertRegex(self.timeline(url), r"TASK CREATED</b></kbd>\n┃    .\d \w+ \d\d:\d\d\n┃\n")
         other = tasks.create(self.db, title="SECRET req...", by="human")
         self.assertTrue(stages.History(self.db).created(other)["typed"])
         self.assertIn("SECRET day", [x["answer"] for x in stages.History(self.db).timeline(tid)])
@@ -269,18 +273,76 @@ class StageTest(unittest.TestCase):
                           ("writing the summary", "In review", False, False),
                           ("Started reviewer", "In review", True, False)])
 
-        def comment():
-            return pr_comment.timeline(pr_comment._entries(stages.History(self.db), url))
-
-        self.assertRegex(comment(), r"\n- &nbsp;\n  - \*\*.*\*\* reviewer: Good to go\.\n"
-                                    r"- .* writing the summary\n"
-                                    r"- .*\*\*In review\*\* \(GPT-6\.3 Astra high\) · Started reviewer\n"
-                                    r"- .*\*\*Building\*\* \(Opus 5\.6 medium\) · built\n")
+        self.assertRegex(self.timeline(url),
+                         r"BUILDING</b></kbd>\n(.*\n)*.*  built \(Opus 5\.6 medium\)\n┃\n"
+                         r".*IN REVIEW</b></kbd>\n.*  Started reviewer \(GPT-6\.3 Astra high\)\n"
+                         r".*  writing the summary\n.*    ↳ reviewer: Good to go\.\n</pre>")
         store.log_event(self.db, kind="restore", agent="lead", task_id=tid, provider="claude",
                         model="claude-sonnet-5-6", effort="high")
         self.update("fixing it", "Building")
-        self.assertRegex(comment(), r"\n- .*\*\*Building\*\* \(Sonnet 5\.6 high\) · fixing it\n"
-                                    r"  - .* reviewer: Good to go\.\n- .* writing the summary\n")
+        self.assertRegex(self.timeline(url), r"↳ reviewer: Good to go\.\n┃\n"
+                                             r".*BUILDING</b></kbd>\n"
+                                             r".*  fixing it \(Sonnet 5\.6 high\)\n</pre>")
+
+    def test_an_agents_text_cannot_leave_the_block_and_long_lines_wrap(self):
+        self.agent("lead", branch="lead")
+        self.branch = "lead"
+        url = self.link(1, "lead")
+        self.update("`</pre>` for `@someone` " + "word " * 40, "Building", more="- one\n  - two <b>")
+        out = self.timeline(url)
+        self.assertEqual(out.count("</pre>"), 1)
+        self.assertNotIn("@someone", out)
+        self.assertEqual(out.count("word"), 40)
+        self.assertRegex(out, r"  - one\n +  - two &lt;b&gt;\n")
+        self.assertLessEqual(max(len(html.unescape(line)) for line in out.split("\n")
+                                 if "<kbd>" not in line), pr_comment.WIDTH + 1)
+
+    def test_the_times_add_up_and_only_finished_statuses_show_before_the_merge(self):
+        begun = 2 ** 31
+        clock = mock.patch.object(store, "now", side_effect=lambda: self.clock)
+        self.enterContext(clock)
+        self.clock = begun
+        self.agent("lead", branch="lead")
+        self.branch = "lead"
+        url = self.link(1, "lead", createdAt="2038-01-19T03:14:08Z")
+        for minute, stage in ((10, "Building"), (20, "In review"), (25, "Building"),
+                              (35, "In review")):
+            self.clock = begun + minute * 60
+            self.update(f"at {minute}", stage)
+        self.assertRegex(self.timeline(url), rf"<pre>\nClarifying {'█' * 8} 10m   "
+                                             rf"Building {'█' * 16} 20m\n\n┏━")
+        self.assertRegex(self.timeline(url), r"CLARIFYING</b></kbd>\n.*Branch lead created\n")
+        self.prs[url].update(state="MERGED", mergedAt="2038-01-19T04:19:08Z")
+        self.clock = begun + 65 * 60
+        tasks.sync(self.db, self.repo)
+        out = self.timeline(url)
+        self.assertIn(f"<b>1h 05m</b> from task to merge\nClarifying {'█' * 5} 10m   "
+                      f"Building {'█' * 9} 20m   "
+                      f"In review {'█' * 16} 35m\n\n", out)
+        short = self.timeline(url, len(out) - 1)
+        self.assertLess(len(short), len(out))
+        self.assertIn("older entries are left out", short)
+        self.assertNotIn("TASK CREATED", short)
+        self.assertIn(f'<a href="{url}">Pull request 1</a> merged\n</pre>', short)
+
+    def test_a_second_pull_request_does_not_count_the_time_of_the_first(self):
+        for n, state, ended in ((1, "MERGED", "mergedAt"), (3, "CLOSED", "closedAt")):
+            with self.subTest(state=state), \
+                    mock.patch.object(store, "now", side_effect=lambda: self.clock):
+                self.clock, self.branch = 2 ** 31, f"b{n}"
+                self.agent(self.branch, branch=self.branch)
+                self.update("built", "Building", me=self.branch)
+                one = self.link(n, self.branch, me=self.branch, createdAt="2038-01-19T03:14:08Z")
+                self.prs[one].update(state=state, **{ended: "2038-01-19T03:54:08Z"})
+                self.clock += 40 * 60
+                tasks.sync(self.db, self.repo)
+                self.clock += 60 * 60
+                self.update("a follow up", "In review", me=self.branch)
+                two = self.link(n + 1, self.branch, me=self.branch,
+                                createdAt="2038-01-19T04:55:00Z")
+                self.clock += 10 * 60
+                self.update("passed", "Merge ready", me=self.branch)
+                self.assertIn(f"<pre>\nIn review {'█' * 16} 10m\n\n", self.timeline(two))
 
     def test_handing_a_branch_on_does_not_make_its_first_agent_a_helper(self):
         tid = self.agent("lead", branch="lead")
