@@ -265,6 +265,17 @@ class MergeTest(PullCase):
         merging.follow(self.b, pr)
         self.assertEqual(self.moved, [["edit", URL, "--base", "main"]])
 
+    def test_a_base_whose_pull_request_had_already_ended_is_asked_about_once(self):
+        self.on_top_of("MERGED")
+        self.low.update(closedAt="2029-01-01T00:00:00Z", mergedAt="2029-01-01T00:00:00Z")
+        pulls.approve(self.b, URL, head=OLD)
+        self.look()
+        self.assertEqual((self.stage(), self.merged, self.moved), ("Building", [], []))
+        self.assertIn(f"gh pr edit {URL} --base main", self.mail("lead")[-1])
+        pulls.approve(self.b, URL, head=OLD)
+        self.look()
+        self.assertEqual((self.merged, self.moved), ([OLD], []))
+
     def test_one_aimed_at_a_release_branch_merges_there(self):
         self.on_top_of("OPEN", into=[{"number": 3}])
         pulls.approve(self.b, URL, head=OLD)

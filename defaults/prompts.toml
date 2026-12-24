@@ -307,8 +307,8 @@ approval_taken_back = "Approval taken back: sb is not merging \"{title}\" {url} 
 merge_stopped = "Not merged: \"{title}\" {url} at commit {short}, because {why}. The approval is used up and the stage is Building. Fix it, have what you changed reviewed, then ask Andrew again at Merge ready. If it needs no new commit, ask again and say what happened. In discussion mode, ask in chat."
 
 # The pull request under this one, whose branch it is based on, was closed without merging.
-#   {title} {url} as above    {lower} the closed one
-lower_closed = "The pull request under yours, {lower}, was closed without merging. Yours is \"{title}\" {url}, and sb will not merge it while it is based on that branch. If your work still makes sense without it, take its commits out and aim yours at main with `gh pr edit {url} --base main`. If you cannot tell, ask Andrew."
+#   {title} {url} as above    {lower} the closed one    {base} what that one was aimed at
+lower_closed = "The pull request under yours, {lower}, was closed without merging. Yours is \"{title}\" {url}, and sb will not merge it while it is based on that branch. If your work still makes sense without it, take its commits out and aim yours at {base} with `gh pr edit {url} --base {base}`. If you cannot tell, ask Andrew."
 
 # A pull request merged and its task stays open.
 #   {title} {url} as above

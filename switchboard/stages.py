@@ -39,8 +39,8 @@ APPROVED, TAKEN_BACK = "merge_approved", "merge_taken_back"
 BEGAN, STOPPED = "merge_started", "merge_stopped"      # `sb` merging one commit, and giving up
 HELPED, CLEANED = "merge_helpers_closed", "merge_cleaned"
 HELD, MOVED = "merge_held", "merge_base_moved"         # a pull request on top of another one
-UNDER_CLOSED = "merge_lower_closed"
-_MERGE = (APPROVED, TAKEN_BACK, BEGAN, STOPPED, HELPED, CLEANED, HELD, MOVED, UNDER_CLOSED)
+UNDER_ENDED = "merge_lower_ended"
+_MERGE = (APPROVED, TAKEN_BACK, BEGAN, STOPPED, HELPED, CLEANED, HELD, MOVED, UNDER_ENDED)
 _SETS = (UPDATE, SPAWNED, "question_asked", "done", "done_repeated")
 _READ = _SETS + (STARTED, "question_escalated", "question_answered", "pr_linked",
                  "pr_claimed", "pr_renamed", "pr_merged", "pr_closed", "pr_reopened",
@@ -396,7 +396,7 @@ class History:
                     self._add(self.prs[u]["task_id"], u, bare)
 
     def _decided(self, kind: str, e, p: dict, url: str, row: dict, stage_of: dict) -> None:
-        if kind in (HELD, MOVED, UNDER_CLOSED):
+        if kind in (HELD, MOVED, UNDER_ENDED):
             if kind == HELD and url in self.merging:
                 self.merging[url]["held"] = True
             if p["text"] and url in self.prs:

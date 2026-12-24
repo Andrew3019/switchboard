@@ -2603,7 +2603,8 @@ class Broker:
         It joins the worktree that has the branch, or gets one made for the branch. It never
         works in the main checkout.
         """
-        branch = self._open_pr(pr)["headRefName"]
+        got = self._open_pr(pr)
+        branch = got["headRefName"]
         at = self._checkout_of(branch)
         if at and Path(at).resolve() == Path(self._primary_checkout()).resolve():
             raise ValueError(f"the branch {branch!r} is checked out in the main checkout, where "
@@ -2618,6 +2619,11 @@ class Broker:
                 raise ValueError(f"the worktree made for {branch!r}, {was}, is on another branch "
                                  f"now, so nothing was started")
             self._git("fetch", "origin", f"{branch}:{branch}")
+        if not self._git("merge-base", "--is-ancestor", got["headRefOid"], f"refs/heads/{branch}",
+                         check=True):
+            raise ValueError(f"the local branch {branch!r} lacks the newest commit of {got['url']}, "
+                             f"so nothing was started. Bring origin/{branch} into it first"
+                             + (f", in {at}" if at else ""))
         ws = self._attach_workspace(name, base=f"origin/{branch}")
         store.log_event(self.db, kind="workspace_join", workspace=name,
                         workspace_id=ws["workspace_id"])
