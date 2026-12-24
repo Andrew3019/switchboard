@@ -309,12 +309,15 @@ class StageTest(unittest.TestCase):
                               (35, "In review")):
             self.clock = begun + minute * 60
             self.update(f"at {minute}", stage)
-        self.assertRegex(self.timeline(url), rf"<pre>\nBuilding {'█' * 16} 20m\n\n┏━")
+        self.assertRegex(self.timeline(url), rf"<pre>\nClarifying {'█' * 8} 10m   "
+                                             rf"Building {'█' * 16} 20m\n\n┏━")
+        self.assertRegex(self.timeline(url), r"CLARIFYING</b></kbd>\n.*Branch lead created\n")
         self.prs[url].update(state="MERGED", mergedAt="2038-01-19T04:19:08Z")
         self.clock = begun + 65 * 60
         tasks.sync(self.db, self.repo)
         out = self.timeline(url)
-        self.assertIn(f"<b>1h 05m</b> from task to merge\nBuilding {'█' * 9} 20m   "
+        self.assertIn(f"<b>1h 05m</b> from task to merge\nClarifying {'█' * 5} 10m   "
+                      f"Building {'█' * 9} 20m   "
                       f"In review {'█' * 16} 35m\n\n", out)
         short = self.timeline(url, len(out) - 1)
         self.assertLess(len(short), len(out))

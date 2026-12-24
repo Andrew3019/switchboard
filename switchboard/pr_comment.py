@@ -118,20 +118,19 @@ def _entry(x: dict, pr: sqlite3.Row) -> list[str]:
 
 
 def _sections(entries: list[dict]) -> list[tuple[str, list[dict]]]:
-    """The entries oldest first, under the status the branch had. A branch made right before
-    the first status goes under that one."""
+    """The entries oldest first, under the status the branch had. A branch that got another
+    status within a minute of being made goes under that one."""
     out: list[tuple[str, list[dict]]] = []
     for x in reversed(entries):
         if x["kind"] == "created":
             out.append((CREATED, [x]))
-        elif x["now"] or (out and out[-1][0] not in (CREATED, x["stage"])):
-            before = out[-1][1] if out else []
-            made = [before.pop()] if before and before[-1]["kind"] == "made" else []
+        elif x["now"] or x["stage"] not in (None, out[-1][0]):
+            last = out[-1][1]
+            made = out.pop()[1] if [y["kind"] for y in last] == ["made"] \
+                and x["at"] - last[0]["at"] < 60 else []
             out.append((x["stage"], [*made, x]))
-        elif out:
-            out[-1][1].append(x)
         else:
-            out.append((x["stage"], [x]))
+            out[-1][1].append(x)
     return out
 
 
@@ -147,8 +146,7 @@ def _stats(sections: list[tuple[str, list[dict]]], pr: sqlite3.Row) -> list[str]
     """The time from task to merge, and how long each finished status took."""
     out, spent = [], {}
     merged = pr["state"] == "merged"
-    began = [(stage, next((x["at"] for x in rows if x["kind"] != "made"), rows[0]["at"]))
-             for stage, rows in sections if stage != CREATED]
+    began = [(stage, rows[0]["at"]) for stage, rows in sections if stage != CREATED]
     for (stage, at), (_, until) in zip(began, began[1:]):
         spent[stage] = spent.get(stage, 0) + until - at
     for stage in (stages.MERGING, stages.DONE, *([] if merged or not began else [began[-1][0]])):
