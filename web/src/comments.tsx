@@ -9,7 +9,7 @@ type Comment = { source: Source; quote: string; text: string };
 const BLOCK = /(?:\n\n)?<comment (?:file="([^\n]*?)"(?: lines="([\d-]+)")?|on="([^\n]*?)")>\n((?:>[^\n]*\n)+)\n([\s\S]*?)\n<\/comment>(?:\n\n)?/g;
 
 /** A message as text, comment, text and so on. It starts and ends with text, which may be empty. */
-function parse(message: string): (string | Comment)[] {
+export function parse(message: string): (string | Comment)[] {
   const parts: (string | Comment)[] = [];
   let from = 0;
   for (const m of message.matchAll(BLOCK)) {
@@ -27,7 +27,7 @@ function write(part: string | Comment): string {
   if (typeof part === "string") return part;
   const { source: s, quote, text } = part;
   const where = "on" in s ? `on="${s.on}"` : `file="${s.file}"${s.lines && ` lines="${s.lines}"`}`;
-  return `<comment ${where}>\n${quote.split("\n").map((l) => `> ${l}`).join("\n")}\n\n${text}\n</comment>`;
+  return `<comment ${where}>\n${quote.split("\n").map((l) => `> ${l}`).join("\n")}\n\n${text.replace(/^<\/comment>/gm, " $&")}\n</comment>`;
 }
 
 const join = (parts: (string | Comment)[]) => parts.map(write).join("\n\n");
@@ -160,7 +160,7 @@ function picked(root: HTMLElement, range: Range): Range | null {
   return found ? inside : null;
 }
 
-type Pick = { source: Source; quote: string; x: number; y: number };
+type Pick = { source: Source; quote: string; range: Range; x: number; y: number };
 
 /** Offers a comment on the text selected in `root`, for the message box named `id`. `root` may be a frame that has loaded. */
 export function Commenter({ id, agent, root, find, onAdd }: {
@@ -176,10 +176,15 @@ export function Commenter({ id, agent, root, find, onAdd }: {
     setText(null);
   };
   useEffect(() => {
-    if (!root) return;
     const frame = root instanceof HTMLIFrameElement ? root : null;
+    if (!root || (frame && !frame.contentDocument)) return;
     const doc = frame ? frame.contentDocument! : document;
     const body = frame ? doc.body : root;
+    const spot = (range: Range) => {
+      const end = [...range.getClientRects()].pop();
+      const off = frame?.getBoundingClientRect();
+      return end && { x: end.right + (off?.left ?? 0), y: end.bottom + (off?.top ?? 0) };
+    };
     const look = (e: Event) => {
       if (pop.current?.contains(e.target as Node)) return;
       setTimeout(() => {
@@ -192,17 +197,22 @@ export function Commenter({ id, agent, root, find, onAdd }: {
         selection.addRange(range);
         const quote = selection.toString().replace(/^(?:[^\S\n]*\n)+/, "").trimEnd();
         const source = latest.current.find(range, quote);
-        const end = [...range.getClientRects()].pop();
-        if (!source || !end) return setPick(null);
-        const off = frame?.getBoundingClientRect();
-        setPick({ source, quote, x: end.right + (off?.left ?? 0), y: end.bottom + (off?.top ?? 0) });
+        const at = spot(range);
+        setPick(source && at ? { source, quote, range, ...at } : null);
       });
     };
     const key = (e: Event) => (e as KeyboardEvent).key === "Shift" && look(e);
     const leave = (e: Event) => {
       if (!pop.current?.contains(e.target as Node) && !latest.current.text?.trim()) close();
     };
-    const moved = () => latest.current.text === null && setPick(null);
+    const moved = () => {
+      if (latest.current.text !== null) return;
+      const view = (frame ?? root.closest(".scr") ?? root).getBoundingClientRect();
+      setPick((was) => {
+        const at = was && spot(was.range);
+        return at && at.y > view.top && at.y <= view.bottom ? { ...was, ...at } : null;
+      });
+    };
     const docs = [...new Set([document, doc])];
     doc.addEventListener("pointerup", look);
     doc.addEventListener("keyup", key);
@@ -231,8 +241,9 @@ export function Commenter({ id, agent, root, find, onAdd }: {
   }, [pick, writing]);
   if (!pick) return null;
   const add = () => {
-    if (!text?.trim()) return;
-    boxes.get(id)?.({ source: pick.source, quote: pick.quote, text: text.trim() });
+    const put = boxes.get(id);
+    if (!text?.trim() || !put) return;
+    put({ source: pick.source, quote: pick.quote, text: text.trim() });
     close();
     onAdd?.();
   };

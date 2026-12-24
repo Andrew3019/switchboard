@@ -159,7 +159,12 @@ const Line = memo(function Line({
   );
 });
 
-/** What the agent has saved, newest at the bottom, and what you sent that it has not read. A new message from the agent is shown from its top. */
+function selectedIn(el: HTMLElement): boolean {
+  const selection = document.getSelection();
+  return Boolean(selection && !selection.isCollapsed && el.contains(selection.anchorNode));
+}
+
+/** What the agent has saved, newest at the bottom, and what you sent that it has not read. A new message from the agent is shown from its top, unless text is selected. */
 export function Conversation({
   repo, agent, terminal, broken, task, say = "",
 }: {
@@ -269,7 +274,7 @@ export function Conversation({
     } else if (kept.current !== null) {
       el.scrollTop += el.scrollHeight - kept.current;
       kept.current = null;
-    } else if (follow.current) place(el);
+    } else if (follow.current && !selectedIn(el)) place(el);
   }, [entries, waiting.length, agent.herdr, error]);
 
   const line = (x: Talk) => x.id === say

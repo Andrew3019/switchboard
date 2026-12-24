@@ -135,6 +135,7 @@ function colourCode(doc: Document) {
   });
 }
 
+const MARKERS = /^\s*(?:(?:[-*+]|\d+[.)])\s+)*$/;
 const height = (raw: string) => raw.split("\n").length - 1;
 
 /** Put the lines each part is written on in `data-lines`, such as "4-7". A list has them on its items too. */
@@ -146,11 +147,15 @@ function markLines(el: Element, token: Token, first: number) {
     if (!li) return;
     markLines(li, item, first);
     const lists = [...li.children].filter((x) => x.matches("ul, ol"));
-    let at = first;
-    for (const t of item.tokens) {
-      const inner = t.type === "list" && lists.shift();
-      if (inner) markLines(inner, t, at);
-      at += height(t.raw);
+    const rows = item.raw.split("\n");
+    let at = 0;
+    for (const t of item.tokens.filter((t) => t.type === "list")) {
+      const inner = lists.shift();
+      const head = t.raw.split("\n")[0].trimEnd();
+      const row = rows.findIndex((r, n) => n >= at && r.trimEnd().endsWith(head) && MARKERS.test(r.trimEnd().slice(0, -head.length)));
+      if (!inner || row < 0) break;
+      markLines(inner, t, first + row);
+      at = row + height(t.raw.trimEnd()) + 1;
     }
     first += height(item.raw);
   });
@@ -167,11 +172,14 @@ export function render(text: string, lines = false): Document {
     FORBID_ATTR: ["style", "class", "id"],
   });
   const doc = new DOMParser().parseFromString(clean, "text/html");
-  let line = 1;
+  const source = lines ? text.replace(/\r\n|\r/g, "\n") : "";
+  let from = 0;
   if (lines) tokens.forEach((t, i) => {
+    const start = source.indexOf(t.raw, from);
+    if (start < 0) return;
+    from = start + t.raw.length;
     const el = doc.querySelector(`[data-token="${i}"]`);
-    if (el) markLines(el, t, line);
-    line += height(t.raw);
+    if (el) markLines(el, t, height(source.slice(0, start)) + 1);
   });
   doc.querySelectorAll("li").forEach((li) => {
     const text = doc.createTreeWalker(li, NodeFilter.SHOW_TEXT);

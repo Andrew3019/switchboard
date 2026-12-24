@@ -1,7 +1,7 @@
 import { AgentLine } from "./Stats";
 import { RefObject, Suspense, lazy, useContext, useEffect, useRef, useState } from "react";
 import { AgentFull, FullTask, Mode, Node, RepoState, TaskName, Term, ago, enc, plural, post } from "./api";
-import { Composer, tidy } from "./comments";
+import { Composer, parse, tidy } from "./comments";
 import { Conversation } from "./Conversation";
 import { PickAgent } from "./Decide";
 import { isCommand, useDraft, usePoll, useStored } from "./hooks";
@@ -187,7 +187,7 @@ function MessageBox({ url, repo, agent, box, toTerminal, sent, changes, endChang
   useEffect(() => {
     if (changes) box.current?.focus();
   }, [changes?.url]);
-  const command = !changes && isCommand(text);
+  const command = !changes && isCommand(text) && parse(text).length === 1;
   const ready = !busy && Boolean(tidy(text)) && (!changes || Boolean(changes.to));
   async function send() {
     if (!ready) return;
@@ -196,7 +196,7 @@ function MessageBox({ url, repo, agent, box, toTerminal, sent, changes, endChang
       return setText("");
     }
     setBusy(true);
-    const failed = changes ? await sendChanges(tidy(text), changes.to)
+    const failed = changes ? await sendChanges(changes.to === agent.name ? tidy(text) : tidy(text).replace(/^<comment on="your /gm, `<comment on="${agent.name}'s `), changes.to)
       : await post(`${url}/tell`, { text: tidy(text) }).then((r) => (r.ok ? null : r.error || "It was not sent."));
     setBusy(false);
     setMsg(failed ? { ok: false, text: failed } : null);
