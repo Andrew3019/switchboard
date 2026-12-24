@@ -274,7 +274,8 @@ export function Conversation({
     } else if (kept.current !== null) {
       el.scrollTop += el.scrollHeight - kept.current;
       kept.current = null;
-    } else if (follow.current && !selectedIn(el)) place(el);
+    } else if (follow.current && selectedIn(el)) placed.current.height = el.scrollHeight;
+    else if (follow.current) place(el);
   }, [entries, waiting.length, agent.herdr, error]);
 
   const line = (x: Talk) => x.id === say
