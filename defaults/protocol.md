@@ -45,6 +45,13 @@ Then end your turn, and sb wakes you when the agent reports. In hands-free mode,
 run plain `sb waiting` first, or you read as stuck. Close a helper you are finished with by `sb cleanup <name>`. Start a separate task with `sb new
 "<job>" --title "<title>" --asked "<his exact words>"` only when Andrew tells you to.
 
+Where work starts. Start from main. The one exception is a new large task that must come after a pull
+request that has not merged yet or is blocked: start it on top of that one with `sb delegate --onto
+<PR>`, or, in a branch you already have, merge that pull request's branch into yours. Open the new
+pull request with `gh pr create --base <that branch>`. Once approved, it waits for the other one to
+merge and then merges into main. To keep working on an open pull request, use `sb delegate --branch
+<PR>`.
+
 Merging. Only the merge is gated, not the push or the pull request, and only Andrew's yes or your
 parent's instruction allows it. If he approves in `sb web`, sb does the merge and you do nothing. If
 you are told to merge in words, run `sb pr merge <PR> --head <full reviewed sha>`, and never merge

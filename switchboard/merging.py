@@ -82,15 +82,99 @@ def method(url: str, repo) -> tuple[Optional[str], Optional[str]]:
     return (None, error) if error else (METHODS[got["viewerDefaultMergeMethod"]], None)
 
 
-def _merge(url: str, head: str, how: str, repo) -> Optional[str]:
-    """Ask GitHub to merge this one commit. -> why it did not."""
+def _change(args: list[str], repo) -> Optional[str]:
+    """Run a `gh pr` command that changes a pull request. -> why it did not."""
     try:
-        p = subprocess.run(["gh", "pr", "merge", url, f"--{how}", "--match-head-commit", head],
-                           cwd=str(repo), capture_output=True, text=True,
+        p = subprocess.run(["gh", "pr", *args], cwd=str(repo), capture_output=True, text=True,
                            stdin=subprocess.DEVNULL, timeout=tasks.GH_TIMEOUT * 3)
     except (OSError, subprocess.TimeoutExpired) as e:
         return str(e)
-    return None if p.returncode == 0 else p.stderr.strip() or "gh pr merge failed"
+    return None if p.returncode == 0 else p.stderr.strip() or f"gh pr {args[0]} failed"
+
+
+def _merge(url: str, head: str, how: str, repo) -> Optional[str]:
+    """Ask GitHub to merge this one commit. -> why it did not."""
+    return _change(["merge", url, f"--{how}", "--match-head-commit", head], repo)
+
+
+# ---------------------------------------------------------------------------
+# A pull request on top of another one
+# ---------------------------------------------------------------------------
+
+
+def lower(b, url: str, base: str, created: str) -> tuple[Optional[dict], Optional[str]]:
+    """`(the pull request this one is on top of, None)`, or `(None, why GitHub did not say)`.
+
+    That is the pull request whose branch is `base`. A long-lived branch, such as a release
+    branch, can have a pull request of its own and is still a target in its own right. Unless
+    `sb` made the branch for an agent, it counts as long-lived once something has merged into
+    it, or if its own pull request had ended before this one was opened.
+    """
+    if base == stages.default_branch(b.repo):
+        return None, None
+    listing = ["pr", "list", "--repo", url.rsplit("/pull/", 1)[0], "--state"]
+    found, error = tasks._gh([*listing, "all", "--head", base, "--json",
+                              "number,title,url,state,baseRefName,mergedAt,closedAt,"
+                              "isCrossRepository"], b.repo)
+    low = max((p for p in found or [] if not p["isCrossRepository"]),
+              key=lambda p: (p["state"] == "OPEN", p["number"]), default=None)
+    if low is None or store.get_workspace(b.db, base) is not None:
+        return low, error
+    into, error = tasks._gh([*listing, "merged", "--base", base, "--limit", "1", "--json",
+                             "number"], b.repo)
+    ended = tasks._state(low)[1]
+    if error or into or (ended and ended < tasks._epoch(created)):
+        return None, error
+    return low, None
+
+
+def _note(b, row: sqlite3.Row, kind: str, text: str, low: dict) -> None:
+    store.log_event(b.db, kind=kind, task_id=row["task_id"], url=row["url"], text=text,
+                    lower=low["url"])
+
+
+def _move(b, row: sqlite3.Row, low: dict) -> Optional[str]:
+    """Aim a pull request at what the merged one under it was aimed at. -> why it did not."""
+    error = _change(["edit", row["url"], "--base", low["baseRefName"]], b.repo)
+    if error is None:
+        _note(b, row, stages.MOVED, f"Now aimed at {low['baseRefName']}, because "
+                                    f"\"{low['title']}\" merged", low)
+    return error
+
+
+def follow(b, prs: list[dict]) -> list[str]:
+    """Move each open pull request whose lower one has merged, and tell its agent if the lower
+    one was closed instead. `prs` are `tasks.pr_line`'s. -> what could not be done."""
+    heads, main = {p["branch"] for p in prs}, stages.default_branch(b.repo)
+    past, failed = stages.History(b.db), []
+    for p in prs:
+        row = past.prs.get(p["url"].lower())
+        if row is None or not stages.counts(row) or p["base"] == main or p["base"] in heads:
+            continue
+        low, error = lower(b, row["url"], p["base"], p["created_at"])
+        if low and low["state"] == "MERGED":
+            error = _move(b, row, low)
+        elif low and low["state"] == "CLOSED" and p["url"].lower() not in past.merging:
+            _closed_under(b, row, low)
+        if error:
+            failed.append(f"{row['url']} is still aimed at {p['base']}: {error}")
+    return failed
+
+
+def _closed_under(b, row: sqlite3.Row, low: dict) -> None:
+    """Tell the agent of a pull request, once, that the one under it will not merge."""
+    if b.db.execute("SELECT 1 FROM events WHERE kind=? AND json_extract(payload, '$.url')=? "
+                    "AND json_extract(payload, '$.lower')=?",
+                    (stages.UNDER_CLOSED, row["url"], low["url"])).fetchone():
+        return
+    to = pulls.receiver(stages.History(b.db), row, tasks._checked_out(b.repo))
+    out = pulls._Letters(b, row, by=tasks.BY_SB)
+    with store.mutation(b.db):
+        if to:
+            out.write(to, out.say("lower_closed", "", lower=low["url"]))
+        out.log(stages.UNDER_CLOSED, lower=low["url"],
+                text=f"\"{low['title']}\", which this is on top of, was closed without merging")
+    out.ring()
 
 
 # ---------------------------------------------------------------------------
@@ -239,6 +323,9 @@ def _clean(b, merge: sqlite3.Row) -> None:
     if row is None or task["closed_at"]:
         store.log_event(db, kind=stages.CLEANED, url=url, merge=merge["id"])
         return
+    above, _ = tasks._gh(["pr", "list", "--repo", url.rsplit("/pull/", 1)[0], "--state", "open",
+                          "--base", row["branch"], "--json", tasks._LIST_FIELDS], b.repo)
+    follow(b, [tasks.pr_line(x) for x in above or []])
     helpers = _close_helpers(b, row)
     if helpers:
         store.log_event(db, kind=stages.HELPED, task_id=task["id"], url=url, closed=helpers)
@@ -313,6 +400,19 @@ def _step(b, url: str, seen: dict) -> None:
         stop(b, url, said, f"sb could not go on for an hour: {error}")
 
 
+def _wait_for(b, row: sqlite3.Row, said: dict, low: dict) -> Optional[str]:
+    """Hold a merge until the pull request under it has merged. -> what failed."""
+    if low["state"] == "MERGED":
+        return _move(b, row, low)
+    if low["state"] == "CLOSED":
+        stop(b, row["url"], said, f"the pull request it is on top of, {low['url']}, was closed "
+                                  f"without merging")
+        _note(b, row, stages.UNDER_CLOSED, "", low)
+    elif not said["held"]:
+        _note(b, row, stages.HELD, f"Waiting for \"{low['title']}\" to merge first", low)
+    return None
+
+
 def _look(b, url: str, seen: dict) -> Optional[str]:
     """Do what can be done now for one merge. `seen` is kept between looks. -> what failed."""
     past = stages.History(b.db)
@@ -331,6 +431,13 @@ def _look(b, url: str, seen: dict) -> Optional[str]:
             return None
         return error
     what, why = judge(got, said["head"])
+    if what in ("go", "blocked"):
+        low, error = lower(b, url, got["baseRefName"], got["createdAt"])
+        if error:
+            return error
+        if low:
+            mine["blocked"] = None
+            return _wait_for(b, past.prs[url.lower()], said, low)
     if what == "blocked":
         mine["blocked"] = mine["blocked"] or store.now()
         if store.now() - mine["blocked"] >= BLOCKED_FOR:

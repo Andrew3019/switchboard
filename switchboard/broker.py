@@ -202,6 +202,8 @@ LIFECYCLE_PROMPTS = (
      "a person took that approval back, or gave it to another agent"),
     ("notify.merge_stopped",
      "`sb` could not merge a pull request it was told to, or stopped waiting for its checks"),
+    ("notify.lower_closed",
+     "the pull request that this agent's is on top of was closed without merging"),
     ("notify.merged",
      "a pull request of this agent's task merged, and the task stays open"),
     ("notify.not_yet",
@@ -2577,6 +2579,50 @@ class Broker:
                         workspace_id=ws["workspace_id"])
         return {"workspace": ws["workspace"], "branch": ws.get("branch"),
                 "workspace_id": ws["workspace_id"], "cwd": ws["path"] or None}
+
+    def _open_pr(self, pr: str) -> dict:
+        """What GitHub says of an open pull request, with its branch fetched to `origin/`."""
+        got, error = tasks._gh(["pr", "view", pr, "--json", tasks._VIEW_FIELDS], self.repo)
+        if error:
+            raise ValueError(f"GitHub did not show pull request {pr}, so nothing was started: "
+                             f"{error}")
+        if got["state"] != "OPEN":
+            raise ValueError(f"{got['url']} is already {got['state'].lower()}, so nothing was "
+                             f"started. Leave the flag out to start from main")
+        branch = got["headRefName"]
+        self._git("fetch", "origin", branch)
+        if not self._git("merge-base", "--is-ancestor", got["headRefOid"], f"origin/{branch}",
+                         check=True):
+            raise ValueError(f"the newest commit of {got['url']} could not be fetched from "
+                             f"origin's branch {branch!r}, so nothing was started")
+        return got
+
+    def join_pr(self, pr: str) -> dict:
+        """Where a child has to be placed to work on the branch of the open pull request `pr`.
+
+        It joins the worktree that has the branch, or gets one made for the branch. It never
+        works in the main checkout.
+        """
+        branch = self._open_pr(pr)["headRefName"]
+        at = self._checkout_of(branch)
+        if at and Path(at).resolve() == Path(self._primary_checkout()).resolve():
+            raise ValueError(f"the branch {branch!r} is checked out in the main checkout, where "
+                             f"no agent is started. Switch that checkout to another branch first")
+        name = next((w["name"] for w in store.all_workspaces(self.db)
+                     if at and w["checkout"] and not w["retired_at"]
+                     and Path(w["checkout"]).resolve() == Path(at).resolve()), branch)
+        self._refuse_retiring(name)
+        if not at:
+            was = self._recorded_path(branch)
+            if was and Path(was).is_dir():
+                raise ValueError(f"the worktree made for {branch!r}, {was}, is on another branch "
+                                 f"now, so nothing was started")
+            self._git("fetch", "origin", f"{branch}:{branch}")
+        ws = self._attach_workspace(name, base=f"origin/{branch}")
+        store.log_event(self.db, kind="workspace_join", workspace=name,
+                        workspace_id=ws["workspace_id"])
+        return {"workspace": name, "branch": branch, "workspace_id": ws["workspace_id"],
+                "cwd": ws["path"], "pane": ws["pane_id"] if ws["fresh"] else None}
 
     # -- the workspaces themselves, as things rather than as groups of agent rows ------
 
@@ -5373,8 +5419,7 @@ class Broker:
             default.
           - a detached HEAD, which has no branch to inherit and nothing to name.
 
-        Nothing overrides this any more: the `--base` flag went when `sb workspace new`
-        did, and the two rules above are the whole answer to what a fork starts from.
+        Only `sb delegate --onto` overrides this: it forks from a pull request's branch.
         """
         here = self._here()
         if here is None:                          # detached: no branch to inherit
@@ -5436,6 +5481,7 @@ class Broker:
         stage: Optional[str] = None,        # `--stage`: for the branch the helper works on
         needs_stage: bool = False,          # refuse an agent with its own branch that gave none
         base: Optional[str] = None,         # what its worktree forks from, else the caller's branch
+        onto: Optional[str] = None,         # `--onto`: the open pull request to start on top of
         request: Optional[tuple] = None,    # `sb new`: (request id, job number, what a person said)
     ) -> str:
         me = me or self.whoami()
@@ -5450,6 +5496,11 @@ class Broker:
             if refused:
                 store.log_event(self.db, kind="spawn_refused_memory", agent=me)
                 raise ValueError(refused)
+        if onto:
+            under = self._open_pr(onto)
+            base, isolation = f"origin/{under['headRefName']}", ISOLATION_OWN
+            handoff = " ".join(x for x in (handoff, self._say(
+                "spawn.onto", url=under["url"], branch=under["headRefName"])) if x)
         # A TASKLESS SPAWN IS AN IDLING CHILD, not a refusal (#145). A parent that is about
         # to be handed the real context — the human said "spawn it, I will tell it" — has
         # only a topic to type, and while `task` was required it typed the topic AS the

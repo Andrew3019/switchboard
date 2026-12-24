@@ -38,7 +38,9 @@ YOU_ASKED = "you_asked"         # the text a person typed to `sb new`, as it rea
 APPROVED, TAKEN_BACK = "merge_approved", "merge_taken_back"
 BEGAN, STOPPED = "merge_started", "merge_stopped"      # `sb` merging one commit, and giving up
 HELPED, CLEANED = "merge_helpers_closed", "merge_cleaned"
-_MERGE = (APPROVED, TAKEN_BACK, BEGAN, STOPPED, HELPED, CLEANED)
+HELD, MOVED = "merge_held", "merge_base_moved"         # a pull request on top of another one
+UNDER_CLOSED = "merge_lower_closed"
+_MERGE = (APPROVED, TAKEN_BACK, BEGAN, STOPPED, HELPED, CLEANED, HELD, MOVED, UNDER_CLOSED)
 _SETS = (UPDATE, SPAWNED, "question_asked", "done", "done_repeated")
 _READ = _SETS + (STARTED, "question_escalated", "question_answered", "pr_linked",
                  "pr_claimed", "pr_renamed", "pr_merged", "pr_closed", "pr_reopened",
@@ -394,6 +396,13 @@ class History:
                     self._add(self.prs[u]["task_id"], u, bare)
 
     def _decided(self, kind: str, e, p: dict, url: str, row: dict, stage_of: dict) -> None:
+        if kind in (HELD, MOVED, UNDER_CLOSED):
+            if kind == HELD and url in self.merging:
+                self.merging[url]["held"] = True
+            if p["text"] and url in self.prs:
+                self._add(self.prs[url]["task_id"], url, {**row, "text": p["text"],
+                                                          "private": True})
+            return
         if kind in (HELPED, CLEANED):
             if kind == HELPED and url in self.merging:
                 self.merging[url]["helped"] = True
@@ -412,7 +421,8 @@ class History:
             self.approvals[url] = {**said, "message": p["message"]}
         elif kind == BEGAN:
             text = f"sb is merging {commit}"
-            self.merging[url] = {**said, "id": e["id"], "by": p["by"], "helped": False}
+            self.merging[url] = {**said, "id": e["id"], "by": p["by"], "helped": False,
+                                 "held": False}
             if p["close"] is not None:
                 self.closes[url] = p["close"]
                 if p["close"] and p["by"] != tasks.HUMAN:

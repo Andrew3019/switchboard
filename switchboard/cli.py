@@ -294,6 +294,13 @@ def build_parser() -> argparse.ArgumentParser:
                    help="where this child works: 'same' (your checkout — the default), "
                         "'new' (a worktree and branch of its own, needs `fork`), or the "
                         "NAME of an existing workspace to join")
+    d.add_argument("--onto", metavar="PR",
+                   help="start the child on a new branch on top of this open pull request, for "
+                        "a new large task that must come after it. sb merges the child's pull "
+                        "request after that one")
+    d.add_argument("--branch", metavar="PR",
+                   help="put the child on this open pull request's own branch, to keep working "
+                        "on it")
     d.add_argument("--model", help=_tier_help())
     staged(d, "For the branch the helper works on: yours, or its own new one. Required if your "
               "branch was made for you")
@@ -858,6 +865,12 @@ def _validate(args) -> None:
                           else broker_mod.ISOLATION_SHARED)
         args.workspace = (None if where in (WORKTREE_SAME, WORKTREE_NEW)
                           else validate.ref_name(where, "--worktree"))
+        if len([x for x in (args.onto, args.branch, where != WORKTREE_SAME) if x]) > 1:
+            raise validate.Invalid("--onto, --branch and --worktree each say where the child "
+                                   "works, so give only one")
+        for flag in ("onto", "branch"):
+            if getattr(args, flag) is not None:
+                setattr(args, flag, validate.line(getattr(args, flag), f"--{flag}").lstrip("#"))
         # None is a taskless spawn and is legal (#145) — the broker substitutes the
         # placeholder that tells the child to wait. A file is deliberately a POINTER, not
         # an inline payload: herdr rejects newline-bearing agent arguments, and the child
@@ -1492,6 +1505,7 @@ def _task(args, b: Broker, db, h, me: str) -> int:
     verb = args.tcmd
     if verb == "sync":
         r = tasks.sync(db, b.repo)
+        r["comments"] += merging.follow(b, r["prs"])
         _emit(args, f"{len(r['prs'])} open pull request(s), {len(r['no_task'])} of yours "
                     f"with no task" + (f"; not checked: {r['error']}" if r["error"] else "")
                     + "".join(f"\n{said}" for said in r["comments"]), r)
@@ -1521,6 +1535,7 @@ def _task(args, b: Broker, db, h, me: str) -> int:
     elif verb in ("list", "show"):
         synced = tasks.sync(db, b.repo) if verb == "list" else {}
         if synced:
+            merging.follow(b, synced["prs"])
             merging.wake(db, b.repo)
         snap = status_mod.collect(db, h, repo=b.repo)
         found = tasks.view(db, {a.name: a.as_dict() for a in snap.agents},
@@ -2250,14 +2265,15 @@ def _dispatch(args, b: Broker, db, h: Herdr) -> int:
         # placement keywords `delegate` already takes, so a join spawns through exactly
         # the same call an inheriting child does. Without it, `delegate` inherits the
         # caller's workspace or forks, as it always has.
-        join = b.join_workspace(args.workspace) if args.workspace else {}
+        join = b.join_workspace(args.workspace) if args.workspace \
+            else b.join_pr(args.branch) if args.branch else {}
         name = b.delegate(args.task, role=args.role, as_prompt=args.as_prompt,
-                          topic=args.name, isolation=args.isolation,
+                          topic=args.name, isolation=args.isolation, onto=args.onto,
                           model=args.model, with_=args.with_, me=me, handoff=args.handoff,
                           about=args.about, join_task=args.join_task,
                           stage=args.stage, needs_stage=True,
                           emit_guidance=not getattr(args, "json", False), **join)
-        where = f" (joined workspace '{args.workspace}')" if args.workspace else ""
+        where = f" (joined workspace '{join['workspace']}')" if join else ""
         # A spawn can end in three places, not two: confirmed, confirmed-nowhere-but-the
         # agent is plainly running (this note), or raised. The middle one is a name plus a
         # caveat and it must arrive WITH the name — a caller that reads "delegated to w3"
