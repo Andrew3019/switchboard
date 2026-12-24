@@ -415,9 +415,11 @@ def _wait_for(b, row: sqlite3.Row, said: dict, low: dict) -> Optional[str]:
     """Hold a merge until the pull request under it has merged. -> what failed."""
     if low.get("unsure"):
         at, to = low["baseRefName"], low["url"]
-        stop(b, row["url"], said, f"it is aimed at the branch of {to}, which had ended before "
-                                  f"this one was opened. If it belongs in {at}, run `gh pr edit "
-                                  f"{row['url']} --base {at}`. If it is meant for that branch, "
+        was, first = ("merged", "") if low["state"] == "MERGED" else (
+            "closed without merging", "take that one's commits out and ")
+        stop(b, row["url"], said, f"it is aimed at the branch of {to}, which was {was} before "
+                                  f"this one was opened. If it belongs in {at}, {first}run "
+                                  f"`gh pr edit {row['url']} --base {at}`. If it is meant for that branch, "
                                   f"ask again and sb merges it there")
         _note(b, row, stages.UNDER_ENDED, "", low)
     elif low["state"] == "MERGED":
