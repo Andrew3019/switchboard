@@ -158,7 +158,7 @@ export function Grow({ box, send, ...rest }: TextareaHTMLAttributes<HTMLTextArea
     const el = ref.current!;
     el.style.height = "auto";
     el.style.height = `${el.scrollHeight + 2}px`;
-  }, [rest.value]);
+  }, [rest.value, rest.rows, rest.className]);
   return (
     <textarea
       ref={ref}

@@ -1,7 +1,8 @@
 import { Fragment, ReactNode, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AgentFull, Talk, enc, getJSON, plural } from "./api";
+import { Commenter, Sent, starting } from "./comments";
 import { render } from "./markdown";
-import { Paths, Pictures, agentHref, clip, withoutPictures } from "./parts";
+import { agentHref, clip } from "./parts";
 
 const POLL_MS = 2000;
 const NEAR_BOTTOM = 40;
@@ -79,6 +80,7 @@ function Said({ text }: { text: string }) {
   return (
     <div
       className="said"
+      data-on={`your message ${starting(text)}`}
       onClick={async (e) => {
         const button = (e.target as HTMLElement).closest<HTMLElement>(".copy");
         if (!button) return;
@@ -99,10 +101,10 @@ function Said({ text }: { text: string }) {
   );
 }
 
-function Fold({ line, failed, children }: { line: string; failed?: string; children: ReactNode }) {
+function Fold({ line, failed, on, children }: { line: string; failed?: string; on?: string; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
-    <details className="tool" onToggle={(e) => setOpen(e.currentTarget.open)}>
+    <details className="tool" data-on={on?.replace(/"/g, "'")} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary><span className="wrap">{line}</span>{failed && <span className="bad">{failed}</span>}</summary>
       {open && children}
     </details>
@@ -122,13 +124,19 @@ const Line = memo(function Line({
   if (x.kind === "agent") return <Said text={x.text || ""} />;
   if (x.kind === "user") {
     const from = x.from === null ? "You, in the terminal" : x.from === "human" ? null : <a href={agentHref(repo, x.from!, x.at, undefined, task)} className="m lnk">{x.from}</a>;
-    return <div className={`me${x.from === "human" || x.from === null ? "" : " not-you"}`}>{from && <span className="q who">{from}</span>}<Paths text={withoutPictures(x.text || "")} /><Pictures text={x.text || ""} /></div>;
+    const mine = x.from === "human" || x.from === null;
+    return (
+      <div className={`me${mine ? "" : " not-you"}`} data-on={`${mine ? "my message" : `message from ${x.from}`} ${starting(x.text || "")}`}>
+        {from && <span className="q who">{from}</span>}
+        <Sent text={x.text || ""} agent={me} />
+      </div>
+    );
   }
   if (x.kind === "step") {
     const input = x.input || {};
     const only = Object.keys(input).length === 1;
     return (
-      <Fold line={stepLine(x.tool!, input)} failed={result?.failed ? "failed" : undefined}>
+      <Fold line={stepLine(x.tool!, input)} failed={result?.failed ? "failed" : undefined} on={`your step: ${stepLine(x.tool!, input)}`}>
         {Object.entries(input).map(([k, v]) => (
           <div key={k}>
             {!only && <span className="q">{k.replace(/_/g, " ")}</span>}
@@ -141,7 +149,7 @@ const Line = memo(function Line({
     );
   }
   if (x.kind === "note") {
-    return x.text ? <Fold line={x.title!}><pre>{x.text}</pre></Fold> : <div className="q">{x.title}</div>;
+    return x.text ? <Fold line={x.title!} on={`the note: ${x.title}`}><pre>{x.text}</pre></Fold> : <div className="q">{x.title}</div>;
   }
   return (
     <div className="q">
@@ -151,7 +159,12 @@ const Line = memo(function Line({
   );
 });
 
-/** What the agent has saved, newest at the bottom, and what you sent that it has not read. A new message from the agent is shown from its top. */
+function selectedIn(el: HTMLElement): boolean {
+  const selection = document.getSelection();
+  return Boolean(selection && !selection.isCollapsed && el.contains(selection.anchorNode));
+}
+
+/** What the agent has saved, newest at the bottom, and what you sent that it has not read. A new message from the agent is shown from its top, unless text is selected. */
 export function Conversation({
   repo, agent, terminal, broken, task, say = "",
 }: {
@@ -170,6 +183,8 @@ export function Conversation({
   const [misses, setMisses] = useState(0);
   const [loading, setLoading] = useState(false);
   const box = useRef<HTMLDivElement>(null);
+  const [root, setRoot] = useState<HTMLDivElement | null>(null);
+  useLayoutEffect(() => setRoot(box.current), [!page]);
   const follow = useRef(!say);
   const shown = useRef(false);
   const kept = useRef<number | null>(null);
@@ -259,7 +274,8 @@ export function Conversation({
     } else if (kept.current !== null) {
       el.scrollTop += el.scrollHeight - kept.current;
       kept.current = null;
-    } else if (follow.current) place(el);
+    } else if (follow.current && selectedIn(el)) placed.current.height = el.scrollHeight;
+    else if (follow.current) place(el);
   }, [entries, waiting.length, agent.herdr, error]);
 
   const line = (x: Talk) => x.id === say
@@ -315,13 +331,21 @@ export function Conversation({
         );
       })}
       {waiting.map((m) => (
-        <div key={m.id} className="me">
-          {withoutPictures(m.text)}
-          <Pictures text={m.text} />
+        <div key={m.id} className="me" data-on={`my message ${starting(m.text)}`}>
+          <Sent text={m.text} agent={agent.name} />
           <span className="q who">{agent.menu ? <>Waiting. Answer the menu first. {open && <button className="lk" onClick={open}>Open the terminal</button>}</> : "Not read yet"}</span>
         </div>
       ))}
       {agent.herdr === "working" && <div className="q">Working</div>}
+      <Commenter
+        id={`${repo} ${agent.name}`}
+        agent={agent.name}
+        root={root}
+        find={(range) => {
+          const on = range.startContainer.parentElement!.closest<HTMLElement>("[data-on]")?.dataset.on;
+          return on ? { on } : null;
+        }}
+      />
     </div>
   );
 }

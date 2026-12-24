@@ -1,12 +1,12 @@
 import { AgentLine } from "./Stats";
 import { RefObject, Suspense, lazy, useContext, useEffect, useRef, useState } from "react";
 import { AgentFull, FullTask, Mode, Node, RepoState, TaskName, Term, ago, enc, plural, post } from "./api";
+import { Composer, parse, tidy } from "./comments";
 import { Conversation } from "./Conversation";
 import { PickAgent } from "./Decide";
 import { isCommand, useDraft, usePoll, useStored } from "./hooks";
 import { Glyph, Icon, Mark } from "./marks";
 import { questionHref } from "./Needs";
-import { GrowWithPictures } from "./parts";
 import { Where } from "./route";
 import { Edge, SizesContext } from "./sizes";
 import { Rename } from "./TaskWindows";
@@ -187,8 +187,8 @@ function MessageBox({ url, repo, agent, box, toTerminal, sent, changes, endChang
   useEffect(() => {
     if (changes) box.current?.focus();
   }, [changes?.url]);
-  const command = !changes && isCommand(text);
-  const ready = !busy && Boolean(text.trim()) && (!changes || Boolean(changes.to));
+  const command = !changes && isCommand(text) && parse(text).length === 1;
+  const ready = !busy && Boolean(tidy(text)) && (!changes || Boolean(changes.to));
   async function send() {
     if (!ready) return;
     if (command) {
@@ -196,8 +196,8 @@ function MessageBox({ url, repo, agent, box, toTerminal, sent, changes, endChang
       return setText("");
     }
     setBusy(true);
-    const failed = changes ? await sendChanges(text, changes.to)
-      : await post(`${url}/tell`, { text }).then((r) => (r.ok ? null : r.error || "It was not sent."));
+    const failed = changes ? await sendChanges(changes.to === agent.name ? tidy(text) : tidy(text).replace(/^<comment on="your /gm, `<comment on="${agent.name}'s `), changes.to)
+      : await post(`${url}/tell`, { text: tidy(text) }).then((r) => (r.ok ? null : r.error || "It was not sent."));
     setBusy(false);
     setMsg(failed ? { ok: false, text: failed } : null);
     if (failed) return;
@@ -238,13 +238,14 @@ function MessageBox({ url, repo, agent, box, toTerminal, sent, changes, endChang
         </div>
       )}
       {changes && (changes.pick || agent.name !== changes.to) && <PickAgent names={changes.choices} value={changes.to} onChange={pickTo} />}
-      <GrowWithPictures
+      <Composer
+        id={`${repo} ${agent.name}`}
+        agent={agent.name}
         box={box}
         value={text}
-        aria-label={changes ? "What should change" : `Message ${agent.name}`}
-        placeholder={changes ? "What should change" : `Message ${agent.name}`}
-        onChange={(e) => setText(e.target.value)}
+        onChange={setText}
         send={send}
+        label={changes ? "What should change" : `Message ${agent.name}`}
       />
       <div className="bs fixed">
         <button className="b p" disabled={!ready} onClick={send} title={command ? "This only runs in the terminal. Press Enter there." : undefined}>

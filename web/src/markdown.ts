@@ -1,5 +1,5 @@
 import DOMPurify from "dompurify";
-import { Marked } from "marked";
+import { Marked, Token, Tokens } from "marked";
 import { safeUrl } from "./api";
 import { refractor } from "./syntax";
 
@@ -135,12 +135,52 @@ function colourCode(doc: Document) {
   });
 }
 
-export function render(text: string): Document {
-  const clean = DOMPurify.sanitize(marked.parse(text, { async: false }) as string, {
+const MARKERS = /^\s*(?:(?:[-*+]|\d+[.)])\s+)*$/;
+const height = (raw: string) => raw.split("\n").length - 1;
+
+/** Put the lines each part is written on in `data-lines`, such as "4-7". A list has them on its items too. */
+function markLines(el: Element, token: Token, first: number) {
+  el.setAttribute("data-lines", `${first}-${first + height(token.raw.trimEnd())}`);
+  if (token.type !== "list") return;
+  (token as Tokens.List).items.forEach((item, i) => {
+    const li = el.children[i];
+    if (!li) return;
+    markLines(li, item, first);
+    const lists = [...li.children].filter((x) => x.matches("ul, ol"));
+    const rows = item.raw.split("\n");
+    let at = 0;
+    for (const t of item.tokens.filter((t) => t.type === "list")) {
+      const inner = lists.shift();
+      const head = t.raw.split("\n")[0].trimEnd();
+      const row = rows.findIndex((r, n) => n >= at && r.trimEnd().endsWith(head) && MARKERS.test(r.trimEnd().slice(0, -head.length)));
+      if (!inner || row < 0) break;
+      markLines(inner, t, first + row);
+      at = row + height(t.raw.trimEnd()) + 1;
+    }
+    first += height(item.raw);
+  });
+}
+
+/** Markdown as a page. With `lines`, each part says which lines of `text` it is from. */
+export function render(text: string, lines = false): Document {
+  const tokens = marked.lexer(text);
+  const html = lines
+    ? tokens.map((t, i) => marked.parser([t]).replace(/^<\w+/, `$& data-token="${i}"`)).join("")
+    : marked.parser(tokens);
+  const clean = DOMPurify.sanitize(html, {
     FORBID_TAGS: ["style", "form", "input", "button", "textarea", "select"],
     FORBID_ATTR: ["style", "class", "id"],
   });
   const doc = new DOMParser().parseFromString(clean, "text/html");
+  const source = lines ? text.replace(/\r\n|\r/g, "\n") : "";
+  let from = 0;
+  if (lines) tokens.forEach((t, i) => {
+    const start = source.indexOf(t.raw, from);
+    if (start < 0) return;
+    from = start + t.raw.length;
+    const el = doc.querySelector(`[data-token="${i}"]`);
+    if (el) markLines(el, t, height(source.slice(0, start)) + 1);
+  });
   doc.querySelectorAll("li").forEach((li) => {
     const text = doc.createTreeWalker(li, NodeFilter.SHOW_TEXT);
     while (text.nextNode() && !text.currentNode.nodeValue!.trim());
