@@ -256,32 +256,22 @@ class Search(WebTest):
 
 
 class MarkdownReader(WebTest):
-    def ask_linking(self, path: Path) -> None:
-        qid = store.create_question(self.db, asker="w", target="human", body="look?")
-        parts = {"links": [{"title": None, "target": str(path), "kind": "file"}]}
-        self.db.execute("UPDATE questions SET parts=? WHERE id=?", (json.dumps(parts), qid))
-        self.db.commit()
-
-    def test_serves_any_file_inside_the_checkout_and_nothing_outside_it_or_in_git(self):
+    def test_opens_a_file_inside_the_checkout_outside_it_through_a_link_and_in_git(self):
         notes = self.checkout / "notes"
         notes.mkdir()
         (notes / "b.html").write_text("<p>not linked</p>")
         code, body = web.read_file(self.repo, "notes/b.html")
         self.assertEqual((code, body["kind"], body["text"]), (200, "html", "<p>not linked</p>"))
 
-        outside = Path(tempfile.mkdtemp())
-        self.addCleanup(lambda: subprocess.run(["rm", "-rf", str(outside)]))
-        (outside / "c.md").write_text("secret")
+        outside = self.checkout.parent / "outside"
+        outside.mkdir()
+        (outside / "c.md").write_text("plan")
         (self.checkout / "via").symlink_to(outside)
-        through_link = self.checkout / "via" / "c.md"
-        self.ask_linking(through_link)
-        self.assertEqual(web.read_file(self.repo, str(through_link))[0], 403)
-
-        conf = self.checkout / ".git" / "x.md"
-        conf.write_text("x")
-        self.ask_linking(conf)
-        self.assertEqual(web.read_file(self.repo, str(conf))[0], 403)
-        self.assertEqual(web.read_file(self.repo, str(self.checkout / ".GIT" / "x.md"))[0], 403)
+        (self.checkout / ".git" / "x.md").write_text("plan")
+        for path in (outside / "c.md", self.checkout / "via" / "c.md",
+                     self.checkout / ".git" / "x.md"):
+            code, body = web.read_file(self.repo, str(path))
+            self.assertEqual((code, body.get("text")), (200, "plan"), path)
 
 
 if __name__ == "__main__":

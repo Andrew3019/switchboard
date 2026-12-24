@@ -725,25 +725,6 @@ def _md_roots(repo: Repo) -> list[Path]:
     return roots
 
 
-def _linked(repo: Repo, path: str) -> Optional[str]:
-    """What this exact path was linked to: `task`, `question`, or None."""
-    db = store.connect(path=repo.db_path, readonly=True)
-    try:
-        if _columns(db, "task_links") and db.execute(
-                "SELECT 1 FROM task_links WHERE kind='file' AND target=?", (path,)).fetchone():
-            return "task"
-        if "parts" not in _columns(db, "questions"):
-            return None
-        for r in db.execute("SELECT parts FROM questions WHERE parts LIKE ?",
-                            (f"%{json.dumps(path)[1:-1]}%",)):
-            for link in (_json(r["parts"]) or {}).get("links") or []:
-                if link.get("target") == path:
-                    return "question"
-    finally:
-        db.close()
-    return None
-
-
 def _agent_cwd(repo: Repo, name: str) -> Optional[Path]:
     db = store.connect(path=repo.db_path, readonly=True)
     try:
@@ -762,36 +743,22 @@ def _resolve(repo: Repo, path: str, agent: Optional[str]) -> Path:
     return next((b / p for b in bases if (b / p).exists()), bases[0] / p)
 
 
-def _in_git(p: Path) -> bool:
-    return any(part.lower() == ".git" for part in p.parts)
-
-
-def _readable(repo: Repo, p: Path) -> tuple[int, Any]:
-    """The real file behind `p` when the page may read it: anything in a checkout of the repo
-    outside `.git`, or a file a task or question linked. -> (200, real path) or (code, error)."""
-    if not p.is_absolute() or _in_git(p):
-        return 403, "only absolute paths outside .git"
+def _readable(p: Path) -> tuple[int, Any]:
+    """The real file behind `p`, wherever it is on this computer: (200, real path) or (code, error)."""
     real = p.resolve()
-    if _in_git(real):
-        return 403, "only absolute paths outside .git"
-    inside = any(real.is_relative_to(r.resolve()) for r in _md_roots(repo))
-    if not inside:
-        if _linked(repo, str(p)) != "task":
-            return 403, "outside this repo's checkouts"
-        if any(parent.is_symlink() for parent in [p, *p.parents]):
-            return 403, "a symlink in the path"
     if real.is_dir():
         return 404, "that is a folder"
     if not real.is_file():
         return 404, "no such file"
-    return 200, real
+    with real.open("rb"):
+        return 200, real
 
 
 def read_file(repo: Repo, path: str, agent: Optional[str] = None) -> tuple[int, dict]:
     """A file for the pop-up, with its text when it is text and not too long to show."""
     try:
         p = _resolve(repo, path, agent)
-        code, real = _readable(repo, p)
+        code, real = _readable(p)
     except (ValueError, RuntimeError, OSError) as e:
         return 400, {"error": str(e), "path": path}
     if code != 200:
@@ -1147,8 +1114,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         if url.path.startswith("/api/raw/"):
             rid, _, rest = url.path[len("/api/raw/"):].partition("/")
-            if repo := self._repo(urllib.parse.unquote(rid)):
-                self._raw(repo, "/" + urllib.parse.unquote(rest))
+            if self._repo(urllib.parse.unquote(rid)):
+                self._raw("/" + urllib.parse.unquote(rest))
             return
         if url.path == "/api/github":
             repo, n = self._repo(q.get("repo", [""])[0]), q.get("number", [""])[0]
@@ -1362,10 +1329,10 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             db.close()
 
-    def _raw(self, repo: Repo, path: str):
+    def _raw(self, path: str):
         """A file's own bytes, for a picture or an HTML page drawn in a frame without scripts."""
         try:
-            code, real = _readable(repo, Path(path))
+            code, real = _readable(Path(path))
         except (ValueError, RuntimeError, OSError) as e:
             code, real = 400, str(e)
         if code != 200:
