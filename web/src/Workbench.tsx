@@ -1,5 +1,5 @@
 import { ReactNode, Suspense, lazy, useContext, useEffect, useRef, useState } from "react";
-import { FullTask, GitHubRead, Pull, Question, RepoState, State, ago, enc, plural, post, pullHref, taskHref, taskName } from "./api";
+import { FullTask, GitHubRead, Pull, Question, RepoState, State, Term, ago, enc, plural, post, pullHref, taskHref, taskName } from "./api";
 import { AgentBody, AgentPanel, Changes, Sel, useAgentView } from "./Agent";
 import { MergeView, Opened, PullAct, QuestionView, lateCommits, short, mergingSay } from "./Decide";
 import { useEscape, usePoll, useStored } from "./hooks";
@@ -118,8 +118,17 @@ function TaskView({ state, where, rows, panel, setPanel, up, onTab, repo, id, ur
   const here = (to?: Tab) => (url ? pullHref(repo.id, url, to) : taskHref(repo.id, id, to));
 
   const scope = url || "task";
-  const [kept, setKept] = useStored<{ scope: string; sel: Sel } | null>(`sb:agent:${repo.id}:${id}`, null);
-  const [sels, setSels] = useState<Record<string, Sel>>(kept ? { task: kept.sel, [kept.scope]: kept.sel } : {});
+  const [kept, setKept] = useStored<{ scope: string; sel: Sel; main?: boolean } | null>(`sb:agent:${repo.id}:${id}`, null);
+  const [sels, setSels] = useState<Record<string, Sel>>(kept ? { [kept.scope]: kept.sel, ...(!kept.main && { task: kept.sel }) } : {});
+  const [restored] = useState(kept);
+  const terminal = restored && "terminal" in restored.sel ? restored.sel.terminal : null;
+  const terms = usePoll<{ terminals: Term[] }>(terminal && "/api/terminals", 5000);
+  const lost = Boolean(terminal && terms.data && !terms.data.terminals.some((t) => t.id === terminal));
+  useEffect(() => {
+    if (!lost) return;
+    setSels((was) => Object.fromEntries(Object.entries(was).filter(([, s]) => !("terminal" in s && s.terminal === terminal))));
+    setKept((was) => (was && "terminal" in was.sel && was.sel.terminal === terminal ? null : was));
+  }, [lost]);
   const asked: Sel | null = where.view === "agent" ? { agent: get("name"), at: Number(get("at")) || null }
     : where.view === "terminal" ? { terminal: get("id") } : null;
   const opener = task && (url ? pull?.agent && { agent: pull.agent.name, at: pull.agent.created_at } : null);
@@ -130,8 +139,9 @@ function TaskView({ state, where, rows, panel, setPanel, up, onTab, repo, id, ur
   const ready = Boolean(task && (!url || pull));
   const choose = (next: Sel) => {
     setSels((was) => ({ ...was, [scope]: next }));
-    const isMain = main && !main.closed && "agent" in next && next.agent === main.name;
-    if (task) setKept(isMain ? null : { scope, sel: next });
+    if (!task) return;
+    const isMain = task.mains.length === 1 && "agent" in next && next.agent === task.mains[0];
+    setKept(isMain && !url ? null : { scope, sel: next, main: isMain });
   };
   useEffect(() => {
     if (ready && sel && !sels[scope]) setSels((was) => ({ ...was, [scope]: sel }));
