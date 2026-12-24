@@ -215,6 +215,73 @@ class MergeTest(PullCase):
             self.assertIn(part, why)
         self.assertEqual(self.open(), {"lead", "second"})
 
+    def on_top_of(self, state, into=()):
+        """Base the pull request on another one's branch. `into` has merged into that branch."""
+        self.said = {"baseRefName": "zero"}
+        self.low = {"number": 9, "title": "Import", "url": URL[:-1] + "9", "state": state,
+                    "baseRefName": "main", "isCrossRepository": False, "mergedAt": None,
+                    "closedAt": None}
+        real, self.moved = tasks._gh, []
+
+        def gh(args, cwd, send=None):
+            if args[:2] == ["pr", "list"] and "--head" in args:
+                return [self.low] if args[args.index("--head") + 1] == "zero" else [], None
+            if args[:2] == ["pr", "list"] and "merged" in args:
+                return list(into), None
+            return real(args, cwd, send)
+
+        def change(args, repo):
+            self.moved.append(args)
+            self.said = {"baseRefName": args[-1]}
+
+        for name, fake in (("_gh", gh), ("_change", change)):
+            p = mock.patch.object(tasks if name == "_gh" else merging, name, fake)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def end_lower(self, state):
+        self.low.update(state=state, closedAt="2030-02-01T00:00:00Z",
+                        mergedAt="2030-02-01T00:00:00Z" if state == "MERGED" else None)
+
+    def test_one_on_top_of_another_waits_for_it_and_then_merges_into_main(self):
+        self.on_top_of("OPEN")
+        pulls.approve(self.b, URL, head=OLD)
+        self.look(3)
+        self.assertEqual((self.stage(), self.merged, self.moved), ("Merging", [], []))
+        self.end_lower("MERGED")
+        self.look()
+        self.assertEqual((self.merged, self.moved), ([], [["edit", URL, "--base", "main"]]))
+        self.look()
+        self.assertEqual((self.stage(), self.merged), ("Done", [OLD]))
+
+    def test_one_that_is_not_approved_follows_what_happens_to_the_one_under_it(self):
+        self.on_top_of("CLOSED")
+        self.end_lower("CLOSED")
+        pr = [tasks.pr_line(self.gh(["pr", "view"], None)[0] | {"baseRefName": "zero"})]
+        for _ in range(2):
+            merging.follow(self.b, pr)
+        self.assertEqual(len([m for m in self.mail("lead") if "closed without merging" in m]), 1)
+        self.end_lower("MERGED")
+        merging.follow(self.b, pr)
+        self.assertEqual(self.moved, [["edit", URL, "--base", "main"]])
+
+    def test_a_base_whose_pull_request_had_already_ended_is_asked_about_once(self):
+        self.on_top_of("MERGED")
+        self.low.update(closedAt="2029-01-01T00:00:00Z", mergedAt="2029-01-01T00:00:00Z")
+        pulls.approve(self.b, URL, head=OLD)
+        self.look()
+        self.assertEqual((self.stage(), self.merged, self.moved), ("Building", [], []))
+        self.assertIn(f"gh pr edit {URL} --base main", self.mail("lead")[-1])
+        pulls.approve(self.b, URL, head=OLD)
+        self.look()
+        self.assertEqual((self.merged, self.moved), ([OLD], []))
+
+    def test_one_aimed_at_a_release_branch_merges_there(self):
+        self.on_top_of("OPEN", into=[{"number": 3}])
+        pulls.approve(self.b, URL, head=OLD)
+        self.look()
+        self.assertEqual((self.merged, self.moved), ([OLD], []))
+
     def test_an_agent_cannot_set_or_change_merging(self):
         with self.assertRaisesRegex(stages.Refused, "only sb sets Merging"):
             stages.parse("merging")

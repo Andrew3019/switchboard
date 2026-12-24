@@ -2201,7 +2201,7 @@ class BrokerTest(unittest.TestCase):
                 cmd="delegate", task="do the thing", role="worker", as_prompt=None,
                 with_=[], name="levels", workspace=None, isolation="shared", model=None,
                 handoff=None, about=None, join_task=None, json=False, full=full,
-                stage=None)
+                stage=None, onto=None, branch=None)
             buf = io.StringIO()
             with mock.patch.object(self.b, "whoami", return_value="orch"), \
                     mock.patch.object(self.b, "delegate", side_effect=fake_delegate), \

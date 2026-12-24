@@ -119,6 +119,10 @@ start_task = "Await my instructions."
 # `Broker._first_task` seeing no task passed, never from comparing this text back.
 delegate_task = "Await further instructions. Do NOT start work, and do not invent a task from your name — the real one is coming as a tagged message. If Switchboard can only send a mail notice, run `sb inbox` to read it."
 
+# Added to the first message of a child started with `sb delegate --onto <PR>`.
+#   {url} the pull request it starts on top of    {branch} that pull request's branch
+onto = "Your branch starts on top of the open pull request {url}, so your own change is what comes after `origin/{branch}`. Open your pull request with `gh pr create --base {branch}`. sb merges it after that one, and aims it at main then."
+
 # WHAT A HUMAN READS. Every agent gets it, just before `unslop`. It is an entry of its own so
 # that a repo can reword one of the two without losing the other.
 for_people = """
@@ -301,6 +305,10 @@ approval_taken_back = "Approval taken back: sb is not merging \"{title}\" {url} 
 # `sb` gave up on a merge. Nothing was merged.
 #   {title} {url} {head} {short} as above    {why} the reason, in words
 merge_stopped = "Not merged: \"{title}\" {url} at commit {short}, because {why}. The approval is used up and the stage is Building. Fix it, have what you changed reviewed, then ask Andrew again at Merge ready. If it needs no new commit, ask again and say what happened. In discussion mode, ask in chat."
+
+# The pull request under this one, whose branch it is based on, was closed without merging.
+#   {title} {url} as above    {lower} the closed one    {base} what that one was aimed at
+lower_closed = "The pull request under yours, {lower}, was closed without merging. Yours is \"{title}\" {url}, and sb will not merge it while it is based on that branch. If your work still makes sense without it, take its commits out and aim yours at {base} with `gh pr edit {url} --base {base}`. If you cannot tell, ask Andrew."
 
 # A pull request merged and its task stays open.
 #   {title} {url} as above
