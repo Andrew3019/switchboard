@@ -444,6 +444,21 @@ p.main { flex: none; padding: 10px 14px; }
 .me .pics { margin-top: 6px; }
 .me .pics img { height: 110px; max-width: 220px; }
 .grow { min-height: 57px; max-height: 175px; overflow-y: auto; scrollbar-width: thin; }
+.mix { max-height: 45vh; border: 1px solid var(--line2); border-radius: 7px; padding: 4px 0; }
+.mix:focus-within { outline: 2px solid var(--youTx); outline-offset: -1px; border-color: transparent; }
+.mix .grow, .cmt .grow { border: 0; outline: 0; background: none; min-height: 0; max-height: none; overflow: hidden; padding-block: 5px; }
+.mix .gap { padding-block: 0; line-height: 16px; }
+.cmt { display: grid; gap: 3px; border-left: 2px solid var(--you); background: color-mix(in srgb, var(--youBg) 40%, var(--pane)); padding: 5px 10px 6px; white-space: pre-wrap; }
+.mix .cmt { margin: 2px 10px; }
+.cmt .grow { padding: 0; }
+.cmt .from { display: flex; align-items: center; }
+.cmt .from button { display: grid; place-items: center; width: 20px; height: 20px; color: var(--ink3); }
+.cmt .from button:hover { color: var(--ink); }
+.cmt .from .i { width: 12px; height: 12px; }
+.cmt .quote { color: var(--ink3); overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.me > .cmt { margin: 6px 0; }
+.cpop { position: fixed; inset: auto; margin: 0; padding: 0; border: 0; border-radius: 8px; color: var(--ink); background: var(--pane); box-shadow: 0 6px 20px #0004; font: 13.5px/1.45 var(--f); }
+.cpop:has(textarea) { display: grid; gap: 8px; width: 300px; padding: 10px; border: 1px solid var(--line3); }
 .fixed { flex-wrap: nowrap; }
 .intr:not(:disabled) .i { color: var(--bad); }
 .intr .i { width: 14px; height: 14px; }

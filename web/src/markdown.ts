@@ -1,5 +1,5 @@
 import DOMPurify from "dompurify";
-import { Marked } from "marked";
+import { Marked, Token, Tokens } from "marked";
 import { safeUrl } from "./api";
 import { refractor } from "./syntax";
 
@@ -135,12 +135,44 @@ function colourCode(doc: Document) {
   });
 }
 
-export function render(text: string): Document {
-  const clean = DOMPurify.sanitize(marked.parse(text, { async: false }) as string, {
+const height = (raw: string) => raw.split("\n").length - 1;
+
+/** Put the lines each part is written on in `data-lines`, such as "4-7". A list has them on its items too. */
+function markLines(el: Element, token: Token, first: number) {
+  el.setAttribute("data-lines", `${first}-${first + height(token.raw.trimEnd())}`);
+  if (token.type !== "list") return;
+  (token as Tokens.List).items.forEach((item, i) => {
+    const li = el.children[i];
+    if (!li) return;
+    markLines(li, item, first);
+    const lists = [...li.children].filter((x) => x.matches("ul, ol"));
+    let at = first;
+    for (const t of item.tokens) {
+      const inner = t.type === "list" && lists.shift();
+      if (inner) markLines(inner, t, at);
+      at += height(t.raw);
+    }
+    first += height(item.raw);
+  });
+}
+
+/** Markdown as a page. With `lines`, each part says which lines of `text` it is from. */
+export function render(text: string, lines = false): Document {
+  const tokens = marked.lexer(text);
+  const html = lines
+    ? tokens.map((t, i) => marked.parser([t]).replace(/^<\w+/, `$& data-token="${i}"`)).join("")
+    : marked.parser(tokens);
+  const clean = DOMPurify.sanitize(html, {
     FORBID_TAGS: ["style", "form", "input", "button", "textarea", "select"],
     FORBID_ATTR: ["style", "class", "id"],
   });
   const doc = new DOMParser().parseFromString(clean, "text/html");
+  let line = 1;
+  if (lines) tokens.forEach((t, i) => {
+    const el = doc.querySelector(`[data-token="${i}"]`);
+    if (el) markLines(el, t, line);
+    line += height(t.raw);
+  });
   doc.querySelectorAll("li").forEach((li) => {
     const text = doc.createTreeWalker(li, NodeFilter.SHOW_TEXT);
     while (text.nextNode() && !text.currentNode.nodeValue!.trim());
