@@ -85,7 +85,7 @@ class OnlyLooks(WebTest):
 
         self.assertEqual(json.loads(sb("whoami", "--json").stdout)["agent"], "w")
         for argv in (["tell", "w", "x"], ["done", "x"], ["inbox"], ["presets", "x", "--apply"],
-                     ["task", "close", "1", "--yes"], ["pr", "merge", "u", "--head", "a"]):
+                     ["task", "list"], ["pr", "merge", "u", "--head", "a"]):
             got = sb(*argv)
             self.assertEqual(got.returncode, 2, argv)
             self.assertIn("can only look", got.stderr)

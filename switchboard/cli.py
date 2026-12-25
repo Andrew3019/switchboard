@@ -1838,7 +1838,7 @@ def _usage_args(capture: dict[str, Any], args) -> None:
 
 def _only_looks(args) -> bool:
     """Whether a side chat may run this: it shows something and changes nothing."""
-    return {"task": lambda: args.tcmd in ("list", "show"),
+    return {"task": lambda: args.tcmd == "show",
             "workspace": lambda: args.wcmd == "list",
             "presets": lambda: not args.apply,
             "plugin": lambda: args.name in (None, "list"),
