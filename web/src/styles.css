@@ -406,6 +406,7 @@ p.main { flex: none; padding: 10px 14px; }
 .talking { display: flex; flex-direction: column; min-height: 0; }
 .talk { display: flex; flex: 1; min-height: 0; position: relative; }
 .talk > .talking { flex: 1; min-width: 0; }
+.talk > .talking .fixed { flex-wrap: wrap; }
 .side-chat { display: flex; flex-direction: column; flex: 0 0 min(440px, 45%); min-height: 0; border-left: 1px solid var(--line2); background: var(--pane); }
 .side-chat > p { flex: none; margin: 0; padding: 0 16px 10px; border-bottom: 1px solid var(--line); }
 .talk .side-chat .cv { padding: 16px; }
