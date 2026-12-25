@@ -256,6 +256,8 @@ export type AgentFull = {
   finished: boolean;
   waiting: { id: number; text: string; at: number }[];
   can_return: boolean;
+  side_chat: boolean;
+  can_side_chat: boolean;
   worktree_gone: boolean;
   branch_left: boolean;
 };

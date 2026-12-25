@@ -51,6 +51,7 @@ import os
 import re
 import shutil
 import subprocess
+import tomllib
 from pathlib import Path
 from typing import Mapping, Optional, Sequence
 
@@ -295,6 +296,35 @@ def write_home(
                         auto_compact_limit, hooks, cwd), name)
     _link_auth(d, model_provider)
     return d
+
+
+# What a side chat must not reach. `--strict-config` stops it from starting when Codex renames
+# one of these, which is better than having it back on.
+SIDE_OFF = ("apps", "plugins", "remote_plugin", "hooks", "browser_use", "browser_use_external",
+            "in_app_browser", "computer_use", "image_generation", "memories", "goals",
+            "tool_suggest", "skill_mcp_dependency_install", "daemon_auto_start")
+
+
+def write_side_home(home: Path, agent_home: Path) -> None:
+    """A home for a side chat of the agent in `agent_home`: the same model, and read-only."""
+    theirs = tomllib.loads((agent_home / "config.toml").read_text())
+    kept = {k: v for k, v in theirs.items()
+            if k == "model_providers" or not isinstance(v, (dict, list))}
+    kept.update(sandbox_mode="read-only", approval_policy="never", web_search="disabled",
+                features=dict.fromkeys(SIDE_OFF, False), agents={"enabled": False})
+    home.mkdir(parents=True)
+    _write(home / "config.toml", "".join(f"{_s(k)} = {_v(v)}\n" for k, v in kept.items()),
+           home.parent.name)
+    shutil.copy(agent_home / "AGENTS.md", home / "AGENTS.md")
+    _link_auth(home, theirs.get("model_provider"))
+    if tmp := private_tmp(home):
+        tmp.mkdir()
+
+
+def side_env(home: Path) -> dict[str, str]:
+    """What `codex` must be started with to use a side chat's home."""
+    tmp = private_tmp(home)
+    return {"CODEX_HOME": str(home), **({"TMPDIR": str(tmp)} if tmp else {})}
 
 
 def forget_home(name: str, cwd: Optional[Path] = None) -> None:
@@ -863,7 +893,10 @@ def newest_session_id(name: str, cwd: Optional[Path] = None,
             best, best_t = p, t
     if best is None:
         return None
-    # `rollout-2026-08-22T17-50-40-01a02c19-22e8-7641-b219-cae9025f4f06` — the id is the
-    # last five dash-separated groups, which is the one part of the name that is a UUID.
-    parts = best.stem.split("-")
+    return session_of(best)
+
+
+def session_of(rollout: Path) -> Optional[str]:
+    """The session id in a rollout's file name, its last five dash-separated groups."""
+    parts = rollout.stem.split("-")
     return "-".join(parts[-5:]) if len(parts) >= 5 else None

@@ -2,7 +2,8 @@
 
 One foreground process, started by hand. It reads each repo's store read-only and never
 writes to one: every write runs this checkout's `bin/sb` as a child, in the repo's main
-checkout, with the agent environment removed so the caller is the human. Agent states come
+checkout, with the agent environment removed so the caller is the human. The one exception is
+a side chat, which has its own folder beside the store (`sidechat`). Agent states come
 from `sb status --json` run in each repo, so no repo's plugin code is loaded in here, and
 pull requests from `sb task sync`, which is also what saves the links between them and tasks.
 
@@ -32,7 +33,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from . import (agentpage, codex, collector, config, conversation, files, limits, newtask,
-               pictures, pulls, stages, store, tasks, terminals, usage, validate, web_stats,
+               pictures, pulls, sidechat, stages, store, tasks, terminals, usage, validate, web_stats,
                websocket)
 from .herdr import EVERY_LINE, PANE_ENV, Herdr, HerdrError
 
@@ -852,6 +853,7 @@ def agent_page(repo: Repo, cache: Cache, name: str, at: Optional[int]) -> tuple[
         pending = agentpage.waiting(db, a)
     finally:
         db.close()
+    side = sidechat.SideChat(repo.db_path.parent, a, repo.checkout)
     s = {} if a["deleted"] else (cache.status.get(repo.id) or {}).get(name) or {}
     closed = a["deleted"] or tasks.pane_closed(a)
     stands = bool(a["cwd"]) and Path(a["cwd"]).is_dir()
@@ -865,6 +867,7 @@ def agent_page(repo: Repo, cache: Cache, name: str, at: Optional[int]) -> tuple[
         "finished": a.get("state") == "done", "waiting": pending,
         "can_return": bool(not a["deleted"] and a["session_id"] and stands),
         "worktree_gone": bool(a["cwd"]) and not stands,
+        "side_chat": side.exists(), "can_side_chat": side.can_start(),
         "branch_left": bool(a["branch"]) and _git(
             str(repo.checkout), "rev-parse", "--verify", "--quiet",
             f"refs/heads/{a['branch']}") is not None},
@@ -883,6 +886,28 @@ def conversation_page(repo: Repo, name: str, at: Optional[int], before: Optional
             return 404, {"error": f"no agent {name}"}
         return 200, agentpage.read(db, a, repo.checkout, before=before, since=since,
                                    around=around)
+    finally:
+        db.close()
+
+
+def side_chat(repo: Repo, name: str, at: Optional[int], do: str, arg: Any = None) -> tuple[int, dict]:
+    """The side chat of one agent: its `state`, `read` after a place, `send` a text or `close`."""
+    db = store.connect(path=repo.db_path, readonly=True)
+    try:
+        a = agentpage.life(db, name, at)
+        if a is None:
+            return 404, {"error": f"no agent {name}"}
+        chat = sidechat.SideChat(repo.db_path.parent, a, repo.checkout)
+        if do == "close":
+            return 200, chat.close()
+        if do == "state":
+            return 200, chat.state()
+        if do == "read":
+            return 200, chat.read(db, arg)
+        try:
+            return 200, chat.send(db, arg)
+        except (OSError, codex.CodexHomeError) as e:
+            return 200, {"ok": False, "error": str(e)}
     finally:
         db.close()
 
@@ -1128,9 +1153,13 @@ class Handler(BaseHTTPRequestHandler):
             return int(n) if n.isdigit() else None
 
         if len(parts) in (4, 5) and parts[:2] == ["api", "agent"] \
-                and parts[4:] in ([], ["conversation"]):
+                and parts[4:] in ([], ["conversation"], ["side"], ["side-talk"]):
             repo, name = self._repo(parts[2]), self._name(parts[3])
-            if repo and name and parts[4:]:
+            if repo and name and parts[4:] == ["side"]:
+                self._json(*side_chat(repo, name, number("at"), "state"))
+            elif repo and name and parts[4:] == ["side-talk"]:
+                self._json(*side_chat(repo, name, number("at"), "read", number("since")))
+            elif repo and name and parts[4:]:
                 self._json(*conversation_page(repo, name, number("at"), number("before"),
                                               number("since"), number("around")))
             elif repo and name:
@@ -1503,6 +1532,11 @@ class Handler(BaseHTTPRequestHandler):
             if not text or not text.strip():
                 return self._json(400, {"error": "the message is empty"})
             return self._json(200, run_sb(repo, ["tell", "--json", name, "--", text]))
+        if kind == "agent" and verb in ("side-send", "side-close"):
+            if verb == "side-send" and not (text and text.strip()):
+                return self._json(400, {"error": "the message is empty"})
+            at = body.get("at") if type(body.get("at")) is int else None
+            return self._json(*side_chat(repo, name, at, verb.removeprefix("side-"), text))
         if kind == "agent" and (done := self._agent(repo, name, verb, body)) is not None:
             return self._json(200, done)
         self._json(404, {"error": "no such call"})

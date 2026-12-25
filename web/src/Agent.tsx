@@ -1,5 +1,5 @@
 import { AgentLine } from "./Stats";
-import { RefObject, Suspense, lazy, useContext, useEffect, useRef, useState } from "react";
+import { ReactNode, RefObject, Suspense, lazy, useContext, useEffect, useRef, useState } from "react";
 import { AgentFull, FullTask, Mode, Node, RepoState, TaskName, Term, ago, enc, plural, post } from "./api";
 import { Composer, parse, tidy } from "./comments";
 import { Conversation } from "./Conversation";
@@ -7,6 +7,7 @@ import { PickAgent } from "./Decide";
 import { isCommand, useDraft, usePoll, useStored } from "./hooks";
 import { Glyph, Icon, Mark } from "./marks";
 import { questionHref } from "./Needs";
+import { SideChat } from "./SideChat";
 import { Where } from "./route";
 import { Edge, SizesContext } from "./sizes";
 import { Rename } from "./TaskWindows";
@@ -174,8 +175,8 @@ const INTERRUPT = "Stops what it is doing now, like Esc in its terminal";
 /** Asking for changes on a pull request, written in the agent's message box. */
 export type Changes = { url: string; title: string; to: string; choices: string[]; takesBack: boolean; pick: boolean };
 
-function MessageBox({ url, repo, agent, box, toTerminal, sent, changes, endChanges, sendChanges, pickTo }: {
-  url: string; repo: string; agent: AgentFull; box: RefObject<HTMLTextAreaElement>; toTerminal: (text: string) => void; sent: () => void;
+function MessageBox({ url, repo, agent, box, toTerminal, sent, side, changes, endChanges, sendChanges, pickTo }: {
+  url: string; repo: string; agent: AgentFull; box: RefObject<HTMLTextAreaElement>; side: ReactNode; toTerminal: (text: string) => void; sent: () => void;
   changes: Changes | null; endChanges: () => void; sendChanges: (text: string, to: string) => Promise<string | null>; pickTo: (name: string) => void;
 }) {
   const own = useDraft(`sb:message-agent:${repo}:${agent.name}:${agent.created_at}`);
@@ -251,6 +252,7 @@ function MessageBox({ url, repo, agent, box, toTerminal, sent, changes, endChang
         <button className="b p" disabled={!ready} onClick={send} title={command ? "This only runs in the terminal. Press Enter there." : undefined}>
           {command ? "Type it in the terminal" : "Send"}
         </button>
+        {side}
         {msg && <span className={`el small ${msg.ok ? "q" : "bad"}`} role="status" title={msg.text}>{msg.text}</span>}
         <span className="sp" />
         <span className="seg" role="group" aria-label="How it works with you">
@@ -321,69 +323,78 @@ export function AgentBody({ repo, name, at, say, view, setView, broken, full, as
   const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
   if (missing) return <div className="cv q">There is no such agent.</div>;
   if (!data) return <div className="cv q">{error ? `Cannot read this agent: ${error.message}` : "Loading"}</div>;
   const a = data.agent;
   const live = !a.closed && !a.gone;
   const asked = data.questions[0];
+  const aside = asking || a.side_chat;
+  const side = (
+    <button className="b" disabled={aside || !a.can_side_chat} title={a.can_side_chat ? "Ask a copy of this agent something. The agent carries on and does not see it" : "Its conversation or its folder is not there to copy"} onClick={() => setAsking(true)}>Side chat</button>
+  );
   return (
-    <>
-      {live && view === "terminal" ? (
-        <Suspense fallback={<Loading />}>
-          <Screen
-            key={`${repo} ${name}`}
-            kind="agent" repo={repo} id={a.name} agent take={full}
-            typed={typed || undefined} onTyped={() => setTyped("")}
-            onLeave={() => box.current?.focus()}
-          />
-        </Suspense>
-      ) : (
-        <Conversation key={`${a.created_at} ${say}`} say={say} repo={repo} agent={a} task={data.task?.id} terminal={live ? () => setView("terminal") : null} broken={live ? broken : undefined} />
-      )}
-      <div className="cmp">
-        {asksHere && asked && (
-          <a className="asks" href={questionHref(repo, asked)}>
-            <Glyph mark="you" /><span className="el">{asked.body}</span><span className="sp" /><b>Open</b>
-          </a>
-        )}
-        {live ? (
-          <MessageBox
-            key={`${a.name}:${a.created_at}:${changes?.url ?? ""}`}
-            url={url} repo={repo} agent={a} box={box} sent={load}
-            toTerminal={(text) => { setTyped(text); setView("terminal"); }}
-            changes={changes} endChanges={endChanges} sendChanges={sendChanges} pickTo={pickTo}
-          />
+    <div className={`talk${full ? "" : " narrow"}`}>
+      <div className="talking">
+        {live && view === "terminal" ? (
+          <Suspense fallback={<Loading />}>
+            <Screen
+              key={`${repo} ${name}`}
+              kind="agent" repo={repo} id={a.name} agent take={full}
+              typed={typed || undefined} onTyped={() => setTyped("")}
+              onLeave={() => box.current?.focus()}
+            />
+          </Suspense>
         ) : (
-          <>
-            {failed && <p className="bad small" role="alert">{failed}</p>}
-            <div className="bs fixed">
-              <span className="q wait">
-                {a.closed ? `Closed${a.closed_at ? ` ${ago(data.now, a.closed_at)}` : ""}. You can still read it.` : "Its pane is gone."}
-                {!a.can_return && ` ${a.worktree_gone ? "Its worktree is gone, so it cannot be brought back." : "It cannot be brought back."}`}
-                {!a.can_return && a.branch && (a.branch_left ? ` Its work is on the branch ${a.branch}.` : ` Its branch ${a.branch} is gone too.`)}
-              </span>
-              <span className="sp" />
-              {a.can_return && (
-                <button
-                  className="b"
-                  disabled={busy}
-                  onClick={async () => {
-                    setBusy(true);
-                    const r = await post(`${url}/restore`);
-                    setBusy(false);
-                    setFailed(r.ok ? null : `${r.error || "It did not come back."}${a.branch_left ? ` Its work is on the branch ${a.branch}.` : ""}`);
-                    load();
-                  }}
-                >
-                  {busy ? "Bringing it back" : "Bring back"}
-                </button>
-              )}
-              <button className="b intr" disabled><Icon name="stop" />Interrupt</button>
-            </div>
-          </>
+          <Conversation key={`${a.created_at} ${say}`} say={say} repo={repo} agent={a} task={data.task?.id} terminal={live ? () => setView("terminal") : null} broken={live ? broken : undefined} />
         )}
+        <div className="cmp">
+          {asksHere && asked && (
+            <a className="asks" href={questionHref(repo, asked)}>
+              <Glyph mark="you" /><span className="el">{asked.body}</span><span className="sp" /><b>Open</b>
+            </a>
+          )}
+          {live ? (
+            <MessageBox
+              key={`${a.name}:${a.created_at}:${changes?.url ?? ""}`}
+              url={url} repo={repo} agent={a} box={box} sent={load} side={side}
+              toTerminal={(text) => { setTyped(text); setView("terminal"); }}
+              changes={changes} endChanges={endChanges} sendChanges={sendChanges} pickTo={pickTo}
+            />
+          ) : (
+            <>
+              {failed && <p className="bad small" role="alert">{failed}</p>}
+              <div className="bs fixed">
+                <span className="q wait">
+                  {a.closed ? `Closed${a.closed_at ? ` ${ago(data.now, a.closed_at)}` : ""}. You can still read it.` : "Its pane is gone."}
+                  {!a.can_return && ` ${a.worktree_gone ? "Its worktree is gone, so it cannot be brought back." : "It cannot be brought back."}`}
+                  {!a.can_return && a.branch && (a.branch_left ? ` Its work is on the branch ${a.branch}.` : ` Its branch ${a.branch} is gone too.`)}
+                </span>
+                <span className="sp" />
+                {side}
+                {a.can_return && (
+                  <button
+                    className="b"
+                    disabled={busy}
+                    onClick={async () => {
+                      setBusy(true);
+                      const r = await post(`${url}/restore`);
+                      setBusy(false);
+                      setFailed(r.ok ? null : `${r.error || "It did not come back."}${a.branch_left ? ` Its work is on the branch ${a.branch}.` : ""}`);
+                      load();
+                    }}
+                  >
+                    {busy ? "Bringing it back" : "Bring back"}
+                  </button>
+                )}
+                <button className="b intr" disabled><Icon name="stop" />Interrupt</button>
+              </div>
+            </>
+          )}
+        </div>
       </div>
-    </>
+      {aside && <SideChat url={url} repo={repo} agent={a} onClosed={async () => { await load(); setAsking(false); }} />}
+    </div>
   );
 }
 
