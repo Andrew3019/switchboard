@@ -46,7 +46,7 @@ export function SideChat({ url, repo, agent, onClosed }: { url: string; repo: st
   }
   const wrong = failed || data?.error;
   return (
-    <aside className="side-chat" aria-label="Side chat" style={side ? { "--side": `${side}px` } as CSSProperties : undefined}>
+    <aside className="side-chat" aria-label="Side chat" style={side ? { "--chat-w": `${side}px` } as CSSProperties : undefined}>
       <Edge of="side" side="left" label="Width of the side chat" />
       <div className="ch">
         Side chat
