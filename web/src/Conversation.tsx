@@ -166,7 +166,7 @@ function selectedIn(el: HTMLElement): boolean {
 
 /** What the agent has saved, newest at the bottom, and what you sent that it has not read. A new message from the agent is shown from its top, unless text is selected. */
 export function Conversation({
-  repo, agent, terminal, broken, task, say = "",
+  repo, agent, terminal, broken, task, side, say = "",
 }: {
   repo: string;
   agent: AgentFull;
@@ -176,8 +176,10 @@ export function Conversation({
   terminal: (() => void) | null;
   /** Called when there is no conversation to show. */
   broken?: () => void;
+  /** Where to read the side chat of this agent, and the name of its message box. */
+  side?: { url: string; id: string };
 }) {
-  const base = `/api/agent/${enc(repo)}/${enc(agent.name)}/conversation?at=${agent.created_at}`;
+  const base = side?.url ?? `/api/agent/${enc(repo)}/${enc(agent.name)}/conversation?at=${agent.created_at}`;
   const [page, setPage] = useState<Page | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [misses, setMisses] = useState(0);
@@ -310,12 +312,12 @@ export function Conversation({
       className="cv scr"
       data-agent={agent.name}
       tabIndex={0}
-      aria-label={`Conversation with ${agent.name}`}
+      aria-label={side ? "Side chat messages" : `Conversation with ${agent.name}`}
       onScroll={() => stillFollows(false)}
       onClick={() => requestAnimationFrame(() => stillFollows(true))}
     >
       {error && <div className="bad">Cannot read what is new: {error}</div>}
-      {!page.file && <div className="q">There is no saved conversation for this agent{agent.closed ? "" : " yet"}.</div>}
+      {!page.file && !side && <div className="q">There is no saved conversation for this agent{agent.closed ? "" : " yet"}.</div>}
       {page.start ? <button className="lk earlier" disabled={loading} onClick={earlier}>Show earlier</button> : null}
       {runs.map((run, i) => {
         if (run.length < FOLD_FROM) return <Fragment key={run[0].id}>{run.map(line)}</Fragment>;
@@ -338,7 +340,7 @@ export function Conversation({
       ))}
       {agent.herdr === "working" && <div className="q">Working</div>}
       <Commenter
-        id={`${repo} ${agent.name}`}
+        id={side?.id ?? `${repo} ${agent.name}`}
         agent={agent.name}
         root={root}
         find={(range) => {
