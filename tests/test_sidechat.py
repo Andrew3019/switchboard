@@ -1,8 +1,9 @@
-"""The side chat: a copy that can only read, and that closing removes without touching the agent."""
+"""The side chat: a copy that acts for nobody in sb, and that closing removes without touching the agent."""
 
 import json
 import os
-import re
+import subprocess
+import sys
 import tempfile
 import time
 import tomllib
@@ -12,6 +13,8 @@ from unittest import mock
 
 from switchboard import codex, sidechat, store, web
 from tests.test_web import WebTest
+
+SB = Path(web.__file__).parents[1] / "bin" / "sb"
 
 CLAUDE = """#!/usr/bin/env python3
 import json, os, sys
@@ -63,6 +66,7 @@ class Claude(WebTest):
                              ["why?", "sure", "and then?", "sure"])
             argv, ran_in = json.loads((folder / "ran.json").read_text())
             self.assertFalse((set(env) - {"HOME", "PATH"}) & set(ran_in))
+            self.assertEqual(ran_in["SB_SIDE_CHAT"], "w")
             self.assertIn("--settings", argv)
             self.assertEqual(len(list(folder.glob("*.jsonl"))), 2)
             self.assertEqual(chat("close"), {"ok": True})
@@ -71,25 +75,34 @@ class Claude(WebTest):
         self.assertFalse(any((self.repo.db_path.parent / sidechat.DIRNAME).iterdir()))
 
 
-class OnlyReads(unittest.TestCase):
-    def test_every_tool_but_the_ones_that_read_files_is_refused(self):
-        refuse, allow = sidechat._guard()["hooks"]["PreToolUse"]
-        self.assertIn("exit 2", refuse["hooks"][0]["command"])
-        for tool in ("Bash", "Write", "Agent", "mcp__x__Read", "ReadMcpResourceTool", "Read"):
-            reads = tool == "Read"
-            self.assertEqual(bool(re.search(refuse["matcher"], tool)), not reads, tool)
-            self.assertEqual(bool(re.search(allow["matcher"], tool)), reads, tool)
+class OnlyLooks(WebTest):
+    def test_sb_shows_a_side_chat_its_agents_view_and_refuses_the_rest(self):
+        store.create_agent(self.db, name="w", role="worker", cwd=str(self.checkout))
 
-    def test_a_codex_copy_keeps_the_model_and_nothing_that_could_act(self):
+        def sb(*argv):
+            return subprocess.run([sys.executable, str(SB), *argv], cwd=self.checkout, text=True,
+                                  capture_output=True, env={**os.environ, "SB_SIDE_CHAT": "w"})
+
+        self.assertEqual(json.loads(sb("whoami", "--json").stdout)["agent"], "w")
+        for argv in (["tell", "w", "x"], ["done", "x"], ["inbox"], ["presets", "x", "--apply"],
+                     ["task", "list"], ["pr", "merge", "u", "--head", "a"]):
+            got = sb(*argv)
+            self.assertEqual(got.returncode, 2, argv)
+            self.assertIn("can only look", got.stderr)
+
+
+class CodexHome(unittest.TestCase):
+    def test_a_copy_keeps_the_agents_settings_but_not_its_hooks(self):
         with tempfile.TemporaryDirectory() as tmp:
             theirs, home = Path(tmp) / "agent", Path(tmp) / "side" / "codex-home"
             theirs.mkdir()
             (theirs / "AGENTS.md").write_text("rules")
             (theirs / "config.toml").write_text(
                 'model = "m"\nsandbox_mode = "workspace-write"\n'
-                '[mcp_servers.x]\ncommand = "x"\n[[hooks.Stop]]\nmatcher = "*"\n')
+                '[sandbox_workspace_write]\nwritable_roots = ["/a"]\nnetwork_access = true\n'
+                '[projects."/w.x"]\ntrust_level = "trusted"\n[[hooks.Stop]]\nmatcher = "*"\n')
             codex.write_side_home(home, theirs)
+            want = tomllib.loads((theirs / "config.toml").read_text())
             made = tomllib.loads((home / "config.toml").read_text())
-        self.assertEqual((made["model"], made["sandbox_mode"]), ("m", "read-only"))
-        self.assertFalse({"mcp_servers", "hooks"} & set(made))
-        self.assertFalse(made["features"]["apps"] or made["agents"]["enabled"])
+        del want["hooks"]
+        self.assertEqual(made, want)

@@ -8,7 +8,9 @@ import tempfile
 
 import pytest
 
-from switchboard import capacity, usage
+from switchboard import capacity, store, usage
+
+os.environ.pop(store.SIDE_CHAT_ENV, None)
 
 
 # The test store is disposable, so durability across a machine crash is not part of what

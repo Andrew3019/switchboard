@@ -298,22 +298,12 @@ def write_home(
     return d
 
 
-# What a side chat must not reach. `--strict-config` stops it from starting when Codex renames
-# one of these, which is better than having it back on.
-SIDE_OFF = ("apps", "plugins", "remote_plugin", "hooks", "browser_use", "browser_use_external",
-            "in_app_browser", "computer_use", "image_generation", "memories", "goals",
-            "tool_suggest", "skill_mcp_dependency_install", "daemon_auto_start")
-
-
 def write_side_home(home: Path, agent_home: Path) -> None:
-    """A home for a side chat of the agent in `agent_home`: the same model, and read-only."""
+    """A home for a side chat of the agent in `agent_home`: the same settings, without its hooks."""
     theirs = tomllib.loads((agent_home / "config.toml").read_text())
-    kept = {k: v for k, v in theirs.items()
-            if k == "model_providers" or not isinstance(v, (dict, list))}
-    kept.update(sandbox_mode="read-only", approval_policy="never", web_search="disabled",
-                features=dict.fromkeys(SIDE_OFF, False), agents={"enabled": False})
     home.mkdir(parents=True)
-    _write(home / "config.toml", "".join(f"{_s(k)} = {_v(v)}\n" for k, v in kept.items()),
+    _write(home / "config.toml", "".join(f"{_s(k)} = {_v(v)}\n" for k, v in theirs.items()
+                                         if k != "hooks"),
            home.parent.name)
     shutil.copy(agent_home / "AGENTS.md", home / "AGENTS.md")
     _link_auth(home, theirs.get("model_provider"))

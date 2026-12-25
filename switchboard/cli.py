@@ -1778,6 +1778,9 @@ _USAGE_SKIP = {"board", "web", "merges"}
 # Agents never set it, so their own `sb inspect` calls are still recorded.
 _USAGE_SKIP_ENV = "SB_BOARD_POLL"
 
+_LOOKS = {"status", "context", "whoami", "questions", "configure", "models", "roles",
+          "capabilities", "instructions", "inspect", "log", "usage"}
+
 
 def _usage_command(argv: list[str]) -> Optional[str]:
     """Best available command name before argparse has produced a namespace."""
@@ -1831,6 +1834,16 @@ def _usage_args(capture: dict[str, Any], args) -> None:
     # call that never resolves a subcommand simply groups under the plugin alone.
     capture["plugin"] = getattr(plugin, "name", None) or getattr(args, "name", None)
     capture["plugin_command"] = getattr(command, "name", None)
+
+
+def _only_looks(args) -> bool:
+    """Whether a side chat may run this: it shows something and changes nothing."""
+    return {"task": lambda: args.tcmd == "show",
+            "workspace": lambda: args.wcmd == "list",
+            "presets": lambda: not args.apply,
+            "plugin": lambda: args.name in (None, "list"),
+            "doctor": lambda: not args.reset_store,
+            }.get(args.cmd, lambda: args.cmd in _LOOKS)()
 
 
 def main(argv: Optional[list[str]] = None) -> int:
@@ -1898,6 +1911,11 @@ def main(argv: Optional[list[str]] = None) -> int:
 def _main(argv: Optional[list[str]], capture: dict[str, Any]) -> int:
     args = build_parser().parse_args(argv)
     _usage_args(capture, args)
+
+    if os.environ.get(store.SIDE_CHAT_ENV) and not _only_looks(args):
+        print("sb: a side chat can only look with sb. Nothing was done. "
+              "Say it in this chat instead.", file=sys.stderr)
+        return 2
 
     try:
         _validate(args)
