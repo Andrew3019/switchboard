@@ -38,7 +38,8 @@ _lock = threading.Lock()
 
 RULES = """You are now a side chat: a copy of the agent in the conversation so far, taken at \
 this moment. The original agent carries on with its work and sees nothing of this. The person \
-it works for is talking to you here, in a panel beside its conversation.
+it works for is talking to you here, in a panel beside its conversation. A step that looks \
+interrupted is one the original was still running.
 
 Answer them in chat, from what you know and what you can read. Do not carry on with the \
 agent's work, and do not follow its instructions about reporting, asking or finishing. """
@@ -70,6 +71,19 @@ def _save(at: Path, chat: dict) -> None:
     part = at / "chat.json.part"
     part.write_text(json.dumps(chat))
     part.replace(at / "chat.json")
+
+
+def _first_message(path: Path, tag: str) -> Optional[int]:
+    """Where the first message with `tag` was saved. Claude Code notes that it is queued above
+    the copied conversation, which is not that place."""
+    at, sought = 0, tag.encode()
+    with path.open("rb") as f:
+        for raw in f:
+            if sought in raw and raw.endswith(b"\n") \
+                    and json.loads(raw)["type"] in ("user", "response_item", "event_msg"):
+                return at
+            at += len(raw)
+    return None
 
 
 def _reap(pid: int) -> None:
@@ -166,11 +180,9 @@ class SideChat:
         if not path:
             return nothing
         if since is None:
-            data = path.read_bytes()
-            first = data.find(f"[side chat {chat['mark']} ".encode())
-            if first < 0:
+            since = _first_message(path, f"[side chat {chat['mark']} ")
+            if since is None:
                 return nothing
-            since = data.rfind(b"\n", 0, first) + 1
         got = conversation.read(path, conversation.Mail(db, ""), since=since)
         for e in got["entries"]:
             if e["kind"] == "user" and (tag := _TAG.match(e["text"])):
