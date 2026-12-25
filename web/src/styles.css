@@ -407,11 +407,13 @@ p.main { flex: none; padding: 10px 14px; }
 .talk { display: flex; flex: 1; min-height: 0; position: relative; }
 .talk > .talking { flex: 1; min-width: 0; }
 .talk > .talking .fixed { flex-wrap: wrap; }
-.side-chat { display: flex; flex-direction: column; flex: 0 0 min(440px, 45%); min-height: 0; border-left: 1px solid var(--line2); background: var(--pane); }
+.side-chat { display: flex; flex-direction: column; position: relative; flex: 0 0 var(--side, min(440px, 45%)); max-width: calc(100% - 300px); min-height: 0; border-left: 1px solid var(--line2); background: var(--pane); }
+.side-chat > .edge { left: -5px; }
+.phone .side-chat > .edge { display: none; }
 .side-chat > p { flex: none; margin: 0; padding: 0 16px 10px; border-bottom: 1px solid var(--line); }
 .talk .side-chat .cv { padding: 16px; }
 .talk .side-chat .cmp { padding: 10px 12px 12px; }
-.talk.narrow > .side-chat { position: absolute; z-index: 4; inset: -80px calc(100% + 9px) 0 auto; width: 420px; max-width: calc(100vw - 100% - 26px); border: 1px solid var(--line2); border-radius: 8px; box-shadow: 0 6px 20px #0004; }
+.talk.narrow > .side-chat { position: absolute; z-index: 4; inset: -80px calc(100% + 9px) 0 auto; width: var(--side, 420px); max-width: calc(100vw - 100% - 26px); border: 1px solid var(--line2); border-radius: 8px; box-shadow: 0 6px 20px #0004; }
 .phone .talk > .side-chat { position: absolute; z-index: 4; inset: 0; width: auto; max-width: none; border: 0; }
 .cv { padding: 16px 16px 20px; display: grid; gap: 15px; align-content: start; flex: 1; font-family: var(--rf); font-size: var(--rs); line-height: 1.6; min-height: 0; overflow-wrap: anywhere; }
 .cv:focus-visible { outline-offset: -2px; }

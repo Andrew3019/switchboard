@@ -10,10 +10,10 @@ const ARROW = 16;
 const CLEAR = 16;
 
 /** Widths and heights a person has dragged. `null` is the one the page picks. */
-export type Sizes = { left: number; agent: number; list: number | null; needs: number | null; pulls: number; pull: number | null };
-const NORMAL: Sizes = { left: 296, agent: 384, list: null, needs: null, pulls: 190, pull: null };
+export type Sizes = { left: number; agent: number; side: number | null; list: number | null; needs: number | null; pulls: number; pull: number | null };
+const NORMAL: Sizes = { left: 296, agent: 384, side: null, list: null, needs: null, pulls: 190, pull: null };
 const LIMITS: Record<keyof Sizes, [number, number]> = {
-  left: [240, 420], agent: [AGENT, Infinity], list: [180, 480], needs: [112, 640], pulls: [90, 560], pull: [140, 700],
+  left: [240, 420], agent: [AGENT, Infinity], side: [300, Infinity], list: [180, 480], needs: [112, 640], pulls: [90, 560], pull: [140, 700],
 };
 
 export function useWidth(): number {

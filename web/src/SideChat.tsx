@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { CSSProperties, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { AgentFull, post } from "./api";
 import { Composer, tidy } from "./comments";
 import { Conversation } from "./Conversation";
 import { useDraft, usePoll } from "./hooks";
 import { Icon } from "./marks";
+import { Edge, SizesContext } from "./sizes";
 
 type State = { copied_at: number | null; working: boolean; error: string | null; waiting: AgentFull["waiting"] };
 
@@ -14,6 +15,7 @@ export function SideChat({ url, repo, agent, onClosed }: { url: string; repo: st
   const { data, load } = usePoll<State>(`${url}/side?at=${agent.created_at}`, 1500);
   const [text, setText] = useDraft(`sb:side-chat:${repo}:${agent.name}:${agent.created_at}`);
   const [busy, setBusy] = useState(false);
+  const { side } = useContext(SizesContext).sizes;
   const [failed, setFailed] = useState<string | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const id = `${repo} ${agent.name} side chat`;
@@ -44,7 +46,8 @@ export function SideChat({ url, repo, agent, onClosed }: { url: string; repo: st
   }
   const wrong = failed || data?.error;
   return (
-    <aside className="side-chat" aria-label="Side chat">
+    <aside className="side-chat" aria-label="Side chat" style={side ? { "--side": `${side}px` } as CSSProperties : undefined}>
+      <Edge of="side" side="left" label="Width of the side chat" />
       <div className="ch">
         Side chat
         <span className="sp" />
