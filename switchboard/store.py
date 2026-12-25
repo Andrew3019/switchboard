@@ -42,6 +42,7 @@ _SUBPROCESS_TIMEOUT = config.setting("timeouts.subprocess")
 #
 # Resolved by the tool, never by an agent (P0).
 
+SIDE_CHAT_ENV = "SB_SIDE_CHAT"
 _STORE_DIRNAME = config.setting("paths.store_dirname")
 
 

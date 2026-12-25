@@ -51,7 +51,7 @@ export function SideChat({ url, repo, agent, onClosed }: { url: string; repo: st
         <button className="ex" disabled={busy} onClick={close} aria-label="Close and delete the side chat" title="Close and delete the side chat"><Icon name="close" /></button>
       </div>
       <p className="q small">
-        {data?.copied_at ? `A copy of ${agent.name} from ${time(data.copied_at)}.` : `Your first message copies ${agent.name} as it is then.`} It can only read files and answer.
+        {data?.copied_at ? `A copy of ${agent.name} from ${time(data.copied_at)}.` : `Your first message copies ${agent.name} as it is then.`} It works in the same folder.
       </p>
       <Conversation repo={repo} agent={copy} terminal={null} side={{ url: `${url}/side-talk?at=${agent.created_at}`, id }} />
       <div className="cmp">

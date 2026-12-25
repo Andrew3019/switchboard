@@ -4,9 +4,9 @@ The copy is made with the first message and lives in `<store>/side-chats/<agent>
 until it is closed, which deletes it. Each message is one headless run of the agent's own
 tool, resumed for the next one. The agent's session is only read.
 
-`sb` would take a copy for the human, because its session belongs to no agent. So a copy may
-only read: a hook refuses every other tool of Claude Code, and Codex runs in its read-only
-sandbox, in a home of its own without MCP servers, apps or hooks.
+A copy works in the agent's folder with the agent's tools and permissions, without its hooks.
+`store.SIDE_CHAT_ENV` names the agent, and makes `sb` refuse everything but looking.
+Claude Code's background commands are off, because a run lasts until they end.
 """
 
 from __future__ import annotations
@@ -25,39 +25,18 @@ import uuid
 from pathlib import Path
 from typing import Optional
 
-from . import agentpage, codex, conversation
+from . import agentpage, codex, conversation, store
+from .herdr import PERMISSION_MODE
 
 DIRNAME = "side-chats"
 STOP_WAIT = 5
-READS = "Read|Grep|Glob"
-REFUSED = "This side chat can only read files and answer."
 _OURS = re.compile(r"CLAUDE|SB_|HERDR|CODEX_")
 _TAG = re.compile(r"^.*?\[side chat [0-9a-f]{16} (\d+)\]\n", re.S)
 _RUN = 'at=$1; { cd "$2" && shift 2 && "$@"; } <"$at/in" >"$at/out" 2>"$at/err"; echo $? >"$at/code"'
 _lock = threading.Lock()
 
-RULES = """You are now a side chat: a copy of the agent in the conversation so far, taken at \
-this moment. The original agent carries on with its work and sees nothing of this. The person \
-it works for is talking to you here, in a panel beside its conversation. A step that looks \
-interrupted is one the original was still running.
-
-Answer them in chat, from what you know and what you can read. Do not carry on with the \
-agent's work, and do not follow its instructions about reporting, asking or finishing. """
-CAN = {"claude": "You can read files. Every other tool is refused, so do not try to edit, run "
-                 "commands, use MCP tools or message anyone.",
-       "codex": "Run commands only to read files. The sandbox refuses writes and the network, so "
-                "do not try to edit or message anyone."}
-
-
-def _guard() -> dict:
-    """Claude Code settings that refuse every tool but the ones that read files."""
-    allow = json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse",
-                                               "permissionDecision": "allow"}})
-    return {"disableAllHooks": False, "hooks": {"PreToolUse": [
-        {"matcher": f"^(?!({READS})$).*", "hooks": [
-            {"type": "command", "command": f"echo '{REFUSED}' >&2; exit 2"}]},
-        {"matcher": f"^({READS})$", "hooks": [
-            {"type": "command", "command": f"echo '{allow}'"}]}]}}
+NOTE = ("You are now a fork of the main agent. It may still be working in this same folder, so ask "
+        "me before doing anything that could conflict with it. Reply to me here.")
 
 
 def _load(at: Path) -> Optional[dict]:
@@ -209,7 +188,8 @@ class SideChat:
         else:
             chat.update(session=str(uuid.uuid4()), folder=str(original.parent),
                         flags=_launched_with(db, self.a))
-            (self.at / "settings.json").write_text(json.dumps(_guard()))
+            (self.at / "settings.json").write_text(json.dumps(
+                {"permissions": {"additionalDirectories": store.agent_roots(Path(self.a["cwd"]))}}))
         return chat
 
     def _argv(self, chat: dict, saved: Optional[Path]) -> list[str]:
@@ -220,7 +200,7 @@ class SideChat:
         how = ["--resume", chat["session"]] if saved else \
             ["--resume", chat["copied"], "--fork-session", "--session-id", chat["session"]]
         return ["claude", "-p", *how, *chat["flags"], "--settings", str(self.at / "settings.json"),
-                "--permission-mode", "dontAsk", "--output-format", "json"]
+                "--permission-mode", PERMISSION_MODE, "--output-format", "json"]
 
     def send(self, db: sqlite3.Connection, text: str) -> dict:
         with _lock:
@@ -242,11 +222,14 @@ class SideChat:
             tool = chat["tool"]
             chat.update(sent=chat["sent"] + 1, text=text, sent_at=int(time.time()))
             tag = f"[side chat {chat['mark']} {chat['sent']}]\n"
-            (self.at / "in").write_text(("" if saved else f"{RULES}{CAN[tool]}\n\n") + tag + text)
+            (self.at / "in").write_text(("" if saved else f"{NOTE}\n\n") + tag + text)
             (self.at / "code").unlink(missing_ok=True)
             env = {k: v for k, v in os.environ.items() if not _OURS.match(k)}
+            env[store.SIDE_CHAT_ENV] = self.a["name"]
             if tool == codex.PROVIDER:
                 env.update(codex.side_env(self.home))
+            else:
+                env["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"] = "1"
             chat["pid"] = subprocess.Popen(
                 ["/bin/sh", "-c", _RUN, "side-chat", str(self.at), self.a["cwd"],
                  *self._argv(chat, saved)],

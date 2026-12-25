@@ -1049,7 +1049,14 @@ class Broker:
         also proof of WHICH session, and still checked against the store rather than
         trusted — an env var naming an agent this store has never heard of is a clone's
         agent, not this one's (`cli._agent_caller` is where that case is caught).
+
+        A side chat is asked for first and changes nothing: it sees what its agent sees, and
+        its commands say nothing about the agent's own turn or session.
         """
+        copied = os.environ.get(store.SIDE_CHAT_ENV)
+        if copied and store.get_agent(self.db, copied) is not None:
+            return copied
+
         sid = os.environ.get("CLAUDE_CODE_SESSION_ID")
         if sid:
             row = self.db.execute(
