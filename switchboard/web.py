@@ -351,6 +351,8 @@ class Cache:
             if fresh or time.time() - at >= TERMINALS_EVERY:
                 found = terminals.listing(self.herdr, [
                     _known(r) for r in self.discovery.repos.values()])
+                for t in found:
+                    t["last"] = [] if t["tasks"] else terminals.last_lines(self.herdr, t["pane"])
                 self.terminals = (time.time(), found)
             return found
 

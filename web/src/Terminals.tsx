@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { State, Term, enc, plural, post, taskHref, taskName } from "./api";
-import { AgentBody, ClosedTalk, StartHerdr, TerminalBody, ViewSwitch, nodeMark, runs, useAgentView, useTerminals } from "./Agent";
+import { AgentBody, CloseX, ClosedTalk, StartHerdr, TerminalBody, ViewSwitch, nodeMark, runs, useAgentView, useCloseTerminal, useTerminals } from "./Agent";
 import { useEscape, usePoll } from "./hooks";
 import { Glyph, Icon } from "./marks";
 import { NotThere, agentHref, terminalHref } from "./parts";
@@ -9,14 +9,53 @@ import { Dialog } from "./Window";
 
 const home = (folder: string) => folder.replace(/^\/Users\/[^/]+/, "~");
 
-function TerminalRow({ t }: { t: Term }) {
+const idle = (t: Term) => !t.running && !t.agent;
+
+function Tiles({ terminals, close }: { terminals: Term[]; close: (t: Term) => void }) {
   return (
-    <a className="trow" href={terminalHref(t)} title={t.folder}>
-      <Icon name="terminal" />
-      <span className="el"><b>{t.name}</b>{t.finished && <span className="q"> from {taskName(t.finished)}, finished</span>}</span>
-      <span className="q el">{home(t.folder)}</span>
-      <span className={`el${t.running || t.agent ? "" : " q"}`}>{runs(t)}</span>
-    </a>
+    <div className="tiles">
+      {terminals.map((t) => (
+        <div key={t.id} className="tile">
+          <div className="tt">
+            <Icon name="terminal" />
+            <a className="el" href={terminalHref(t)}>{t.name}</a>
+            <span className="sp" />
+            <span className={`el${idle(t) ? " q" : ""}`} title={runs(t)}>{runs(t)}</span>
+            <CloseX t={t} close={close} />
+          </div>
+          <div className="q at">{home(t.folder)}{t.finished && <> from {taskName(t.finished)}, finished</>}</div>
+          <pre>{t.last.join("\n")}</pre>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function CloseIdle({ terminals, onClose, after }: { terminals: Term[]; onClose: () => void; after: (problem: string | null) => void }) {
+  const [busy, setBusy] = useState(false);
+  async function close() {
+    setBusy(true);
+    const stayed: string[] = [];
+    for (const t of terminals) {
+      const r = await post(`/api/terminal/-/${enc(t.id)}/close`, { running: null });
+      if (!r.ok) stayed.push(`${t.name} stayed open. ${r.running ? `${r.running} is running in it now.` : r.error || "It did not close."}`);
+    }
+    after(stayed.join(" ") || null);
+    onClose();
+  }
+  return (
+    <Dialog
+      title={`Close ${plural(terminals.length, "idle terminal")}?`}
+      onClose={onClose}
+      foot={
+        <>
+          <button className="b del" disabled={busy} onClick={close}>{busy ? "Closing" : `Close ${plural(terminals.length, "terminal")}`}</button>
+          <button className="b" onClick={onClose}>Cancel</button>
+        </>
+      }
+    >
+      <p>Nothing is running in them. What they printed goes with them.</p>
+    </Dialog>
   );
 }
 
@@ -60,10 +99,20 @@ export function OpenRepo({ onClose }: { onClose: () => void }) {
 
 /** Terminals and agents that belong to no open task, by repo. */
 export function TerminalsView({ state, openRepo }: { state: State; openRepo: () => void }) {
-  const { data, error } = useTerminals();
+  const { data, error, load } = useTerminals();
   const [failed, setFailed] = useState<string | null>(null);
+  const [closing, setClosing] = useState<Term[] | null>(null);
+  const after = (problem: string | null) => {
+    setFailed(problem);
+    load();
+  };
+  const { close, asking } = useCloseTerminal(() => after(null), after);
   const free = (data?.terminals ?? []).filter((t) => t.tasks.length === 0);
   const other = free.filter((t) => !t.repo);
+  const closeIdle = (group: Term[]) => {
+    const some = group.filter(idle);
+    return some.length > 1 && <button className="lk" onClick={() => setClosing(some)}>Close {some.length} idle</button>;
+  };
   return (
     <div className="right plain">
       <header className="hdr">
@@ -83,6 +132,7 @@ export function TerminalsView({ state, openRepo }: { state: State; openRepo: () 
               <div key={r.id}>
                 <div className="trg" title={r.checkout}>
                   <span>{r.name}</span><span className="sp" />
+                  {closeIdle(mine)}
                   <button
                     className="lk"
                     disabled={!state.herdr.running}
@@ -100,15 +150,21 @@ export function TerminalsView({ state, openRepo }: { state: State; openRepo: () 
                     <Glyph mark={nodeMark(n)} /><span className="m el">{n.name}</span><span className="q el">{n.role}, in no task</span><span />
                   </a>
                 ))}
-                {mine.map((t) => <TerminalRow key={t.id} t={t} />)}
+                {mine.length > 0 && <Tiles terminals={mine} close={close} />}
                 {!mine.length && !r.dispatchers.length && <div className="trow q">None</div>}
               </div>
             );
           })}
-          {other.length > 0 && <div className="trg">Elsewhere</div>}
-          {other.map((t) => <TerminalRow key={t.id} t={t} />)}
+          {other.length > 0 && (
+            <>
+              <div className="trg"><span>Elsewhere</span><span className="sp" />{closeIdle(other)}</div>
+              <Tiles terminals={other} close={close} />
+            </>
+          )}
         </div>
       </section>
+      {asking}
+      {closing && <CloseIdle terminals={closing} onClose={() => setClosing(null)} after={after} />}
     </div>
   );
 }

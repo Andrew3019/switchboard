@@ -70,6 +70,15 @@ def running_in(h: Herdr, pane: str) -> Optional[str]:
     return command(lead) if lead else None
 
 
+def last_lines(h: Herdr, pane: str, count: int = 7) -> list[str]:
+    """The last lines this pane printed that are not blank, or none when it cannot be read."""
+    try:
+        text = h.read_pane(pane, lines=60, source="recent-unwrapped")
+    except HerdrError:
+        return []
+    return [line.rstrip() for line in text.splitlines() if line.strip()][-count:]
+
+
 def _tasks_on(k: Known, where: Path) -> list[dict]:
     """The tasks that had an agent in this worktree, newest first."""
     branch, names = k.branches.get(where), k.spaces.get(where, ())
