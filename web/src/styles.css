@@ -503,7 +503,7 @@ a.trow:hover { background: var(--hover); }
 .tile { position: relative; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .tile:hover { border-color: var(--line2); }
 .tt { display: flex; align-items: center; gap: 8px; padding: 3px 4px 0 10px; }
-.tt a { font-weight: 550; flex: 0 1 auto; }
+.tt a { font-weight: 550; flex: none; max-width: 60%; }
 .tt a::after { content: ""; position: absolute; inset: 0; }
 .tt .ex { position: relative; }
 .tile .at { padding: 0 10px 7px 34px; overflow-wrap: anywhere; }
