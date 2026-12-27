@@ -8,7 +8,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from switchboard import store, tasks
+from switchboard import store, tasks, web
+from switchboard.herdr import HerdrError
 
 
 class Shells:
@@ -79,6 +80,22 @@ class ClosingATask(unittest.TestCase):
         self.assertEqual([p["terminal_id"] for p in self.h.panes], ["main", "shared"])
         tasks.close(self.b, two, me="human")
         self.assertEqual([p["terminal_id"] for p in self.h.panes], ["main"])
+
+
+class ClosingATerminal(unittest.TestCase):
+    def test_what_runs_is_read_again_at_the_close_and_an_unreadable_one_stays_open(self):
+        h = mock.Mock()
+        cache = mock.Mock(herdr=h)
+        cache.list_terminals.return_value = [{"id": "t", "pane": "p", "agent": None, "running": None}]
+        page = SimpleNamespace(server=SimpleNamespace(cache=cache))
+        close = lambda: web.Handler._terminal(page, "t", "close", {"running": None})
+
+        h.pane_process.return_value = {"shell_pid": 1, "foreground_process_group_id": 2,
+                                       "foreground_processes": [{"pid": 2, "argv": ["sleep", "9"]}]}
+        self.assertEqual(close()["running"], "sleep 9")
+        h.pane_process.side_effect = HerdrError("timeout", "herdr did not answer")
+        self.assertFalse(close()["ok"])
+        h.close_pane.assert_not_called()
 
 
 if __name__ == "__main__":

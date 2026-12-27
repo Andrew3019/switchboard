@@ -33,10 +33,43 @@ type Preview = {
   codex: boolean;
 };
 
-export const useTerminals = () => usePoll<{ terminals: Term[] }>("/api/terminals", 5000);
+export const useTerminals = (last = false) => usePoll<{ terminals: Term[] }>(`/api/terminals${last ? "?last=1" : ""}`, 5000);
 
 export const runs = (t: Term) =>
   t.agent ? `${t.agent}, started by hand, ${t.state === "working" ? "working" : t.state === "blocked" ? "waiting for you" : "idle"}` : t.running || "idle";
+
+/** Closes a terminal, and asks first when something runs in it. Draw `asking` where it is used. */
+export function useCloseTerminal(onClosed: (t: Term) => void, onError: (text: string) => void) {
+  const [sure, setSure] = useState<{ t: Term; running: string } | null>(null);
+  const [busy, setBusy] = useState<string[]>([]);
+  async function close(t: Term, running: string | null = null) {
+    setBusy((was) => [...was, t.id]);
+    const r = await post(`/api/terminal/-/${enc(t.id)}/close`, { running });
+    if (!r.ok) setBusy((was) => was.filter((id) => id !== t.id));
+    setSure(r.running ? { t, running: r.running } : null);
+    if (r.ok) onClosed(t);
+    else if (!r.running) onError(r.error || "It did not close.");
+  }
+  const asking = sure && (
+    <Dialog
+      title={`Close ${sure.t.name}?`}
+      onClose={() => setSure(null)}
+      foot={
+        <>
+          <button className="b del" disabled={busy.includes(sure.t.id)} onClick={() => close(sure.t, sure.running)}>Close terminal</button>
+          <button className="b" onClick={() => setSure(null)}>Cancel</button>
+        </>
+      }
+    >
+      <p><b>{sure.running}</b> is running in it and will stop.</p>
+    </Dialog>
+  );
+  return { close, busy, asking };
+}
+
+export const CloseX = ({ t, close, busy }: { t: Term; close: (t: Term) => void; busy: string[] }) => (
+  <button className="ex" disabled={busy.includes(t.id)} aria-label={`Close ${t.name}`} title="Close" onClick={() => close(t)}><Icon name="close" /></button>
+);
 
 export function nodeMark(n: Pick<Node, "closed" | "deleted" | "menu" | "gone" | "derived" | "finished" | "herdr" | "your_turn"> & { question?: Node["question"] }): Mark {
   if (n.closed || n.deleted) return "done";
@@ -59,8 +92,9 @@ function say(n: Node, now: number): string {
 export const shut = (n: Node) => Boolean(n.closed || n.deleted);
 
 /** The task's agents as a tree, then its terminals. Closed agents are folded. */
-export function Picker({ repo, task, nodes, now, sel, terminals, onSel }: {
+export function Picker({ repo, task, nodes, now, sel, terminals, onSel, close, busy, problem }: {
   repo: string; task: FullTask; nodes: Node[]; now: number; sel: Sel | null; terminals: Term[]; onSel: (sel: Sel) => void;
+  close: (t: Term) => void; busy: string[]; problem: string | null;
 }) {
   const [all, setAll] = useState(false);
   const [choosing, setChoosing] = useState(false);
@@ -97,9 +131,12 @@ export function Picker({ repo, task, nodes, now, sel, terminals, onSel }: {
       {all && closed.map(row)}
       <div className="lab">Terminals</div>
       {terminals.map((t) => (
-        <button key={t.id} className={`agr${sel && "terminal" in sel && sel.terminal === t.id ? " on" : ""}`} title={t.folder} onClick={() => onSel({ terminal: t.id })}>
-          <Icon name="terminal" /><span className="el">{t.name}</span><span className="sp" /><span className="q el">{runs(t)}</span>
-        </button>
+        <div key={t.id} className="agx">
+          <button className={`agr${sel && "terminal" in sel && sel.terminal === t.id ? " on" : ""}`} title={t.folder} onClick={() => onSel({ terminal: t.id })}>
+            <Icon name="terminal" /><span className="el">{t.name}</span><span className="sp" /><span className="q el">{runs(t)}</span>
+          </button>
+          <CloseX t={t} close={close} busy={busy} />
+        </div>
       ))}
       <button
         className="agr"
@@ -111,7 +148,7 @@ export function Picker({ repo, task, nodes, now, sel, terminals, onSel }: {
       {choosing && folders.map((f) => (
         <button key={f} className="agr" title={f} onClick={() => add(f)}><span className="gap" /><span className="el">in {f.split("/").pop()}</span></button>
       ))}
-      {error && <p className="lab err" role="alert">{error}</p>}
+      {(error || problem) && <p className="lab err" role="alert">{error || problem}</p>}
       {!task.nodes.length && !nodes.length && <p className="lab">No agent has worked on this yet.</p>}
     </>
   );
@@ -402,19 +439,13 @@ export function AgentBody({ repo, name, at, say, view, setView, broken, full, as
 export function TerminalBody({ t, full, inTask, after, onClosed }: { t: Term; full: boolean; inTask?: boolean; after: () => void; onClosed: () => void }) {
   const url = `/api/terminal/-/${enc(t.id)}`;
   const [naming, setNaming] = useState(false);
-  const [running, setRunning] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const first = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     const gone = msg?.ok ? setTimeout(() => setMsg(null), 4000) : 0;
     return () => clearTimeout(gone);
   }, [msg]);
-  async function close(sure: string | null) {
-    const r = await post(`${url}/close`, { running: sure });
-    setRunning(r.running ?? null);
-    if (r.ok) return onClosed();
-    if (!r.running) setMsg({ ok: false, text: r.error || "It did not close." });
-  }
+  const { close, busy, asking } = useCloseTerminal(onClosed, (text) => setMsg({ ok: false, text }));
   async function copy() {
     const r = await post(`${url}/copy`);
     if (r.ok) await navigator.clipboard.writeText(r.text!);
@@ -437,7 +468,7 @@ export function TerminalBody({ t, full, inTask, after, onClosed }: { t: Term; fu
           {!t.agent && <button ref={first} className="b" onClick={copy}>Copy all</button>}
           <button ref={t.agent ? first : undefined} className="tb" onClick={() => setNaming(true)}>Rename</button>
           <span className="sp" />
-          <button className="tb" onClick={() => close(null)}>Close{full ? " terminal" : ""}</button>
+          <button className="tb" disabled={busy.includes(t.id)} onClick={() => close(t)}>Close{full ? " terminal" : ""}</button>
           <button className="b intr" disabled={!t.running && !t.agent} title="Sends Control and C" onClick={interrupt}><Icon name="stop" />Interrupt</button>
         </div>
       </div>
@@ -453,20 +484,7 @@ export function TerminalBody({ t, full, inTask, after, onClosed }: { t: Term; fu
           onClose={() => setNaming(false)}
         />
       )}
-      {running && (
-        <Dialog
-          title={`Close ${t.name}?`}
-          onClose={() => setRunning(null)}
-          foot={
-            <>
-              <button className="b del" onClick={() => close(running)}>Close terminal</button>
-              <button className="b" onClick={() => setRunning(null)}>Cancel</button>
-            </>
-          }
-        >
-          <p><b>{running}</b> is running in it and will stop.</p>
-        </Dialog>
-      )}
+      {asking}
     </>
   );
 }
@@ -521,8 +539,21 @@ export function AgentPanel({ repo, task, now, sel, onSel, running, body, full, e
     onSel(next);
     terms.load();
   };
+  const leave = () => task.nodes[0] && pick({ agent: (task.nodes.find((n) => !shut(n)) ?? task.nodes[0]).name, at: null });
+  const shown = useRef(sel);
+  shown.current = sel;
+  const [problem, setProblem] = useState<string | null>(null);
+  const { close: closeTerm, busy, asking } = useCloseTerminal((t) => {
+    setProblem(null);
+    if (shown.current && "terminal" in shown.current && shown.current.terminal === t.id) leave();
+    else terms.load();
+  }, setProblem);
   const list = (close?: () => void) => (
-    <Picker repo={repo} task={task} nodes={task.nodes} now={now} sel={sel} terminals={terminals} onSel={(next) => { pick(next); close?.(); }} />
+    <Picker
+      repo={repo} task={task} nodes={task.nodes} now={now} sel={sel} terminals={terminals}
+      onSel={(next) => { pick(next); close?.(); }}
+      close={closeTerm} busy={busy} problem={problem}
+    />
   );
   const isTerm = Boolean(sel && "terminal" in sel);
   const content = !running ? (
@@ -531,7 +562,7 @@ export function AgentPanel({ repo, task, now, sel, onSel, running, body, full, e
       <StartHerdr />
     </>
   ) : isTerm ? (
-    term ? <TerminalBody t={term} full={full} inTask after={terms.load} onClosed={() => task.nodes[0] && pick({ agent: (task.nodes.find((n) => !shut(n)) ?? task.nodes[0]).name, at: null })} />
+    term ? <TerminalBody t={term} full={full} inTask after={terms.load} onClosed={leave} />
       : <div className="cv q">{terms.data ? "That terminal is closed." : terms.error ? terms.error.message : "Loading"}</div>
   ) : sel && "agent" in sel ? (
     <AgentBody key={`${sel.agent} ${sel.at}`} {...body} repo={repo} name={sel.agent} at={sel.at} full={full} asksHere={full} />
@@ -545,6 +576,7 @@ export function AgentPanel({ repo, task, now, sel, onSel, running, body, full, e
           <Edge of="list" side="right" label="Width of the agent list" />
         </div>
         <div className="talking">{content}</div>
+        {asking}
       </section>
     );
   }
@@ -572,6 +604,7 @@ export function AgentPanel({ repo, task, now, sel, onSel, running, body, full, e
       </Popup>
       {!isTerm && node && <AgentLine repo={repo} name={node.name} at={node.created_at} />}
       {content}
+      {asking}
       {!phone && <Edge of="agent" side="left" label="Width of the agent" />}
     </section>
   );

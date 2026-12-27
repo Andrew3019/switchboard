@@ -289,6 +289,8 @@ export type Term = {
   agent: string | null;
   state: string | null;
   running: string | null;
+  /** What it printed last. Only the Terminals page asks for it. */
+  last?: string[];
 };
 
 export type Herdr = {

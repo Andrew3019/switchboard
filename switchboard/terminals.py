@@ -57,17 +57,31 @@ def command(process: dict) -> str:
     return " ".join([os.path.basename(argv[0]), *argv[1:]])
 
 
-def running_in(h: Herdr, pane: str) -> Optional[str]:
+def in_front(h: Herdr, pane: str) -> Optional[str]:
     """What runs in front of this pane's shell, or None when nothing does."""
-    try:
-        info = h.pane_process(pane)
-    except HerdrError:
-        return None
+    info = h.pane_process(pane)
     front = [p for p in info.get("foreground_processes") or []
              if p.get("pid") != info.get("shell_pid")]
     lead = next((p for p in front if p["pid"] == info.get("foreground_process_group_id")),
                 front[0] if front else None)
     return command(lead) if lead else None
+
+
+def running_in(h: Herdr, pane: str) -> Optional[str]:
+    """`in_front`, or None as well when herdr cannot say."""
+    try:
+        return in_front(h, pane)
+    except HerdrError:
+        return None
+
+
+def last_lines(h: Herdr, pane: str, count: int = 7) -> list[str]:
+    """The last lines this pane printed that are not blank, or none when it cannot be read."""
+    try:
+        text = h.read_pane(pane, lines=60, source="recent-unwrapped")
+    except HerdrError:
+        return []
+    return [line.rstrip() for line in text.splitlines() if line.strip()][-count:]
 
 
 def _tasks_on(k: Known, where: Path) -> list[dict]:

@@ -354,6 +354,19 @@ class Cache:
                 self.terminals = (time.time(), found)
             return found
 
+    def last_lines(self) -> list[dict]:
+        """`list_terminals`, with what each one in no open task printed last."""
+        found = self.list_terminals()
+        free = [t["pane"] for t in found if not t["tasks"]]
+        with ThreadPoolExecutor(8) as pool:
+            last = dict(zip(free, pool.map(lambda p: terminals.last_lines(self.herdr, p), free)))
+        return [{**t, "last": last.get(t["pane"], [])} for t in found]
+
+    def closed(self, tid: str) -> None:
+        with self.terminal_lock:
+            at, found = self.terminals
+            self.terminals = (at, [t for t in found if t["id"] != tid])
+
     def _status(self, repo: Repo) -> None:
         r = run_sb(repo, ["status", "--json", "--all"], poll=True)
         if r["ok"] and isinstance(r["result"], dict):
@@ -1167,7 +1180,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if url.path == "/api/terminals":
             try:
-                return self._json(200, {"terminals": self.server.cache.list_terminals()})
+                cache = self.server.cache
+                return self._json(200, {"terminals": cache.last_lines() if "last" in q
+                                        else cache.list_terminals()})
             except HerdrError as e:
                 return self._json(503, {"error": e.message})
         if url.path == "/api/computer":
@@ -1261,7 +1276,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             t = next((t for t in cache.list_terminals(fresh=True) if t["id"] == key), None)
             if t is None:
-                return {"ok": False, "error": "That terminal is already closed."}
+                return {"ok": verb == "close", "error": "That terminal is already closed."}
             if verb == "copy":
                 return {"ok": True, "text": h.read_pane(t["pane"], lines=EVERY_LINE,
                                                         source="recent-unwrapped")}
@@ -1272,10 +1287,12 @@ class Handler(BaseHTTPRequestHandler):
             if verb == "rename" and isinstance(body.get("name"), str) and body["name"].strip():
                 h.rename_pane(t["pane"], validate.line(body["name"], "the name", max_len=80))
             elif verb == "close":
-                running = t["running"] if not t["agent"] else t["agent"]
+                running = t["agent"] or terminals.in_front(h, t["pane"])
                 if running and body.get("running") != running:
                     return {"ok": False, "running": running, "error": None}
                 h.close_pane(t["pane"])
+                cache.closed(key)
+                return {"ok": True}
             else:
                 return {"ok": False, "error": "no such call"}
             cache.list_terminals(fresh=True)
