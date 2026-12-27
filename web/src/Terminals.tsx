@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { State, Term, enc, plural, post, taskHref, taskName } from "./api";
 import { AgentBody, CloseX, ClosedTalk, StartHerdr, TerminalBody, ViewSwitch, nodeMark, runs, useAgentView, useCloseTerminal, useTerminals } from "./Agent";
 import { useEscape, usePoll } from "./hooks";
@@ -11,20 +11,20 @@ const home = (folder: string) => folder.replace(/^\/Users\/[^/]+/, "~");
 
 const idle = (t: Term) => !t.running && !t.agent;
 
-function Tiles({ terminals, close }: { terminals: Term[]; close: (t: Term) => void }) {
+function Tiles({ terminals, close, busy }: { terminals: Term[]; close: (t: Term) => void; busy: string[] }) {
   return (
     <div className="tiles">
       {terminals.map((t) => (
         <div key={t.id} className="tile">
           <div className="tt">
             <Icon name="terminal" />
-            <a className="el" href={terminalHref(t)}>{t.name}</a>
+            <a className="el" href={terminalHref(t)} title={runs(t)}>{t.name}</a>
             <span className="sp" />
-            <span className={`el${idle(t) ? " q" : ""}`} title={runs(t)}>{runs(t)}</span>
-            <CloseX t={t} close={close} />
+            <span className={`el${idle(t) ? " q" : ""}`}>{runs(t)}</span>
+            <CloseX t={t} close={close} busy={busy} />
           </div>
           <div className="q at">{home(t.folder)}{t.finished && <> from {taskName(t.finished)}, finished</>}</div>
-          <pre>{t.last.join("\n")}</pre>
+          <pre>{t.last?.join("\n")}</pre>
         </div>
       ))}
     </div>
@@ -33,24 +33,30 @@ function Tiles({ terminals, close }: { terminals: Term[]; close: (t: Term) => vo
 
 function CloseIdle({ terminals, onClose, after }: { terminals: Term[]; onClose: () => void; after: (problem: string | null) => void }) {
   const [busy, setBusy] = useState(false);
+  const stopped = useRef(false);
+  const stop = () => {
+    stopped.current = true;
+    onClose();
+  };
   async function close() {
     setBusy(true);
     const stayed: string[] = [];
     for (const t of terminals) {
+      if (stopped.current) break;
       const r = await post(`/api/terminal/-/${enc(t.id)}/close`, { running: null });
       if (!r.ok) stayed.push(`${t.name} stayed open. ${r.running ? `${r.running} is running in it now.` : r.error || "It did not close."}`);
     }
     after(stayed.join(" ") || null);
-    onClose();
+    if (!stopped.current) onClose();
   }
   return (
     <Dialog
       title={`Close ${plural(terminals.length, "idle terminal")}?`}
-      onClose={onClose}
+      onClose={stop}
       foot={
         <>
           <button className="b del" disabled={busy} onClick={close}>{busy ? "Closing" : `Close ${plural(terminals.length, "terminal")}`}</button>
-          <button className="b" onClick={onClose}>Cancel</button>
+          <button className="b" onClick={stop}>{busy ? "Stop" : "Cancel"}</button>
         </>
       }
     >
@@ -99,14 +105,14 @@ export function OpenRepo({ onClose }: { onClose: () => void }) {
 
 /** Terminals and agents that belong to no open task, by repo. */
 export function TerminalsView({ state, openRepo }: { state: State; openRepo: () => void }) {
-  const { data, error, load } = useTerminals();
+  const { data, error, load } = useTerminals(true);
   const [failed, setFailed] = useState<string | null>(null);
   const [closing, setClosing] = useState<Term[] | null>(null);
   const after = (problem: string | null) => {
     setFailed(problem);
     load();
   };
-  const { close, asking } = useCloseTerminal(() => after(null), after);
+  const { close, busy, asking } = useCloseTerminal(() => after(null), after);
   const free = (data?.terminals ?? []).filter((t) => t.tasks.length === 0);
   const other = free.filter((t) => !t.repo);
   const closeIdle = (group: Term[]) => {
@@ -150,7 +156,7 @@ export function TerminalsView({ state, openRepo }: { state: State; openRepo: () 
                     <Glyph mark={nodeMark(n)} /><span className="m el">{n.name}</span><span className="q el">{n.role}, in no task</span><span />
                   </a>
                 ))}
-                {mine.length > 0 && <Tiles terminals={mine} close={close} />}
+                {mine.length > 0 && <Tiles terminals={mine} close={close} busy={busy} />}
                 {!mine.length && !r.dispatchers.length && <div className="trow q">None</div>}
               </div>
             );
@@ -158,7 +164,7 @@ export function TerminalsView({ state, openRepo }: { state: State; openRepo: () 
           {other.length > 0 && (
             <>
               <div className="trg"><span>Elsewhere</span><span className="sp" />{closeIdle(other)}</div>
-              <Tiles terminals={other} close={close} />
+              <Tiles terminals={other} close={close} busy={busy} />
             </>
           )}
         </div>
