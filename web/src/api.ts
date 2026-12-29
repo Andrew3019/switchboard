@@ -291,7 +291,7 @@ export type Refresh = {
   round: number;
   outdated: boolean;
   preparing: boolean;
-  /** Its turn ended and it handed nothing in. */
+  /** Its turn ended and it handed nothing in, or closing the children stopped half way. */
   stopped: boolean;
   lines: HandoffLine[];
   closing: string[];
@@ -369,7 +369,7 @@ export type RepoState = {
   menus: { name: string; created_at: number; last_activity: number | null; task: { id: string; title: string | null } | null }[];
   contexts: {
     name: string; created_at: number; last_activity: number | null; task: { id: string; title: string | null } | null;
-    state: "review" | "unconfirmed" | null; tokens: number | null; limit: number | null;
+    state: "review" | "unconfirmed" | "stopped" | null; tokens: number | null; limit: number | null;
   }[];
   dispatchers: Node[];
 };

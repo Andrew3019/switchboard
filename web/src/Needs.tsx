@@ -60,7 +60,7 @@ export function needs(state: State): Need[] {
   }));
   const contexts = all((r) => r.contexts ?? []).map(({ x, r }): Need => ({
     key: `context ${r.id} ${x.name}`, kind: "context", title: x.name, at: x.last_activity, task: x.task && `${r.id} ${x.task.id}`,
-    where: `${x.state === "review" ? "Its handoff is ready to check" : x.state ? "Its fresh start is not confirmed" : `Context is filling up, ${thousands(x.tokens!)} of ${thousands(x.limit!)}`}, ${inTask(x.task, r)}`,
+    where: `${x.state === "review" ? "Its handoff is ready to check" : x.state === "stopped" ? "Its refresh stopped" : x.state ? "Its fresh start is not confirmed" : `Context is filling up, ${thousands(x.tokens!)} of ${thousands(x.limit!)}`}, ${inTask(x.task, r)}`,
     href: agentHref(r.id, x.name, x.created_at, "conversation", x.task?.id),
   }));
   return [...waiting, ...asked, ...turns, ...merges, ...stuck, ...contexts];

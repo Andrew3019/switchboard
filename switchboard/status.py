@@ -703,7 +703,8 @@ class AgentStatus:
     # and nothing else explains the idleness. None otherwise.
     your_turn: Optional[str] = None
     mode: Optional[str] = None
-    # The state of the refresh of its context that is still going, one of `store.REFRESH_OPEN`.
+    # The state of the refresh of its context that is still going, one of `store.REFRESH_OPEN`,
+    # or "stopped" when it ended its turn without handing in its handoff.
     refresh: Optional[str] = None
 
     @property
@@ -1115,7 +1116,7 @@ class AgentStatus:
     def refresh_needs_human(self) -> bool:
         """The refresh of its context stopped at something only Andrew can do."""
         from . import store
-        return self.refresh in (store.REVIEW, store.UNCONFIRMED)
+        return self.refresh in (store.REVIEW, store.UNCONFIRMED, "stopped")
 
     @property
     def needs_human(self) -> bool:
@@ -1982,6 +1983,8 @@ def collect(
         # falls back to herdr for it.
         turn = row["turn"] if "turn" in row.keys() else None
         refresh = refreshing.get(name)
+        if refresh == store.WRITING and store.refresh_stopped(row, store.refresh_of(db, name)):
+            refresh = "stopped"
         your_turn = (row["your_turn"] if "your_turn" in row.keys()
                      and (row["role"] != MAIN_ROLE or refresh == store.WAITING) else None)
         dismissed = bool(your_turn is not None and row["your_turn_dismissed"])
@@ -2043,7 +2046,7 @@ def collect(
             # The open human Question, read off the same map `blocked_why` is filled from
             # so the two cannot say different things about one row.
             asking_human=(name in why or refresh in (
-                store.REVIEW, store.WAITING, store.UNCONFIRMED)),
+                store.REVIEW, store.WAITING, store.UNCONFIRMED, "stopped")),
             # `wait_is_fresh` and not `wait_mode`, and the distinction is the whole of a
             # bug this had: `wait_mode` is the DECLARATION, and only `sb reconcile` ever
             # clears it (`Broker.wake_expired_waits`). A declaration that outlived

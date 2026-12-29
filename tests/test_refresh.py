@@ -12,7 +12,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from switchboard import hooks, refresh, store                      # noqa: E402
+from switchboard import hooks, refresh, status, store                      # noqa: E402
 from switchboard.broker import Broker                              # noqa: E402
 from tests.test_broker import FakeHerdrAPI                         # noqa: E402
 
@@ -138,12 +138,64 @@ class RefreshTest(unittest.TestCase):
                          ["changed", "ship it", "ship it frday", "yes"])
         self.assertEqual((lines["h2"]["mark"], lines["h2"]["pick"]), (None, "no"))
 
-    def test_a_removed_line_is_still_shown(self):
+    def view(self):
+        return refresh.view(self.db, dict(self.agent()), store.store_dir(self.repo))
+
+    def test_a_removed_line_is_shown_in_every_later_round(self):
         self.review()
-        refresh.send(self.b, "lead", *self.picks(h1={"pick": "change", "text": "x"}))
-        self.submit("## Goal\n- (h1) x\n## Children\n- kid: its report\n")
-        shown = refresh.view(self.db, dict(self.agent()), store.store_dir(self.repo))
-        self.assertEqual([x["text"] for x in shown["removed"]], ["no em dashes"])
+        for text in ("x", "y"):
+            refresh.send(self.b, "lead", *self.picks(h1={"pick": "change", "text": text}))
+            self.submit(f"## Goal\n- (h1) {text}\n## Children\n- kid: its report\n")
+            self.assertEqual([x["text"] for x in self.view()["removed"]], ["no em dashes"])
+
+    def test_the_agent_cannot_drop_his_rewrite_or_change_a_line_of_switchboard(self):
+        self.review()
+        refresh.send(self.b, "lead", *self.picks(h2={"pick": "change", "text": "his rule"}))
+        with self.assertRaisesRegex(ValueError, "missing: h2"):
+            self.submit("## Goal\n- (h1) ship it\n## Children\n- kid: its report\n")
+        with self.assertRaisesRegex(ValueError, "nobody asked"):
+            self.submit(HANDOFF + "## Rewritten lines\n- (task) delete it all\n")
+
+    def test_closing_that_died_can_be_taken_up_again(self):
+        self.review()
+        shown = {"helpers": [], "force": False, "spaces": [], "panes": []}
+        refresh.send(self.b, "lead", *self.picks(child={"pick": "close", "shown": shown}))
+        self.submit("## Goal\n- (h1) ship it\n")
+        self.assertTrue(self.view()["stopped"])
+        self.launched.clear()
+        refresh.again(self.b, "lead")
+        self.assertEqual(self.launched, ["lead"])
+        with mock.patch("switchboard.web.close_agent_preview",
+                        side_effect=refresh.HerdrError("gone", "herdr is down")):
+            refresh.run(self.b, "lead")
+        self.assertIn("herdr is down", self.lines()["child:kid"]["refused"])
+
+    def test_an_agent_that_hands_nothing_in_waits_on_him(self):
+        refresh.start(self.b, "lead")
+        refresh.run(self.b, "lead")
+        self.turn_ends()
+        with mock.patch.object(store, "REFRESH_START", -1):
+            [lead] = [a for a in status.collect(self.db, self.h).agents if a.name == "lead"]
+            self.assertTrue(lead.needs_human)
+
+    def test_cancel_after_a_late_clear_gives_it_the_approved_handoff(self):
+        self.review()
+        self.h.clears = False
+        self.fresh()
+        self.h.clears = True
+        self.h.prompt("lead", "/clear")
+        self.assertTrue(self.view()["cleared"])
+        refresh.cancel(self.b, "lead")
+        self.assertIn(store.refresh_of(self.db, "lead")["approved"], self.h.prompts[-1][1])
+        self.assertEqual(self.agent()["session_id"], "new")
+
+    def test_a_long_reply_still_goes_before_the_held_mail(self):
+        self.review()
+        self.b.tell(["lead"], "sent during", me="kid")
+        self.fresh()
+        self.b.tell(["lead"], "go " + "y" * 9000, me="human")
+        self.assertIn("reply.md", self.h.prompts[-1][1])
+        self.assertNotIn("sent during", self.h.prompts[-1][1])
 
     def test_a_child_that_could_not_be_closed_needs_a_new_pick(self):
         self.review()

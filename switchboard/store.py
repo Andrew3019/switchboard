@@ -1898,6 +1898,8 @@ def get_agent(db: sqlite3.Connection, name: str) -> Optional[sqlite3.Row]:
 
 REFRESH_OPEN = (WRITING, REVIEW, SWAPPING, WAITING, UNCONFIRMED) = (
     "writing", "review", "swapping", "waiting", "unconfirmed")
+# Seconds an agent that was asked for its handoff has to start its turn.
+REFRESH_START = 30
 
 
 def refreshing(db: sqlite3.Connection) -> dict[str, str]:
@@ -1908,6 +1910,12 @@ def refreshing(db: sqlite3.Connection) -> dict[str, str]:
             REFRESH_OPEN).fetchall())
     except sqlite3.OperationalError:            # a readonly reader of a store older than the table
         return {}
+
+
+def refresh_stopped(agent: sqlite3.Row, record: dict) -> bool:
+    """Did the agent end its turn without handing in the handoff it was asked for?"""
+    return (record["state"] == WRITING and not record["preparing"]
+            and agent["turn"] != TURN_WORKING and now() - record["at"] > REFRESH_START)
 
 
 def refresh_of(db: sqlite3.Connection, name: str) -> Optional[dict]:

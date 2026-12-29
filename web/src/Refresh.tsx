@@ -80,7 +80,7 @@ export function RefreshPanel({ url, repo, agent, refresh: r, after }: {
   };
   const sections = [...new Set(r.lines.map((x) => x.section))];
   const cancel = <button className="b" disabled={busy} onClick={() => go("cancel").then((ok) => ok && setPicked({}))}>Cancel</button>;
-  const says = r.preparing ? "Collecting what you told it." : r.stopped ? "It ended its turn without handing one in." : r.closing.length ? `Closing ${r.closing.join(", ")}.` : SAYS[r.state];
+  const says = r.preparing ? "Collecting what you told it." : r.closing.length ? `Closing ${r.closing.join(", ")}${r.stopped ? " stopped half way" : ""}.` : r.stopped ? "It ended its turn without handing in its handoff." : SAYS[r.state];
   return (
     <section className="rf" aria-label="Refresh context">
       <p><b>{says}</b></p>
@@ -113,7 +113,7 @@ export function RefreshPanel({ url, repo, agent, refresh: r, after }: {
       {!["swapping", "waiting", "failed"].includes(r.state) && (
         <div className="bs">
           {r.state === "review" && <button className="b p" disabled={off} onClick={submit}>{sending ? "Send to the agent" : "Start fresh"}</button>}
-          {r.stopped && <button className="b p" disabled={busy} onClick={() => go("again")}>Ask again</button>}
+          {r.stopped && <button className="b p" disabled={busy} onClick={() => go("again")}>{r.closing.length ? "Try again" : "Ask again"}</button>}
           {r.state === "unconfirmed" && <button className="b p" disabled={busy} onClick={() => go(r.cleared ? "resend" : "check")}>{r.cleared ? "Send again" : "Check again"}</button>}
           {cancel}
           {r.state === "review" && (
@@ -137,7 +137,7 @@ function Row({ x, repo, agent, now, set }: { x: HandoffLine; repo: string; agent
   const [error, setError] = useState<string | null>(null);
   async function pick(to: LinePick) {
     setError(null);
-    if (to !== "close") return set({ pick: to, text: now?.text ?? (to === "change" ? x.text : undefined) });
+    if (to !== "close") return set({ pick: to, text: now?.text ?? (to === "change" ? x.own : undefined) });
     const r = await post(`/api/agent/${enc(repo)}/${enc(x.id.slice("child:".length))}/preview`);
     const shown = r.result as Preview | undefined;
     if (!r.ok) return setError(r.error || "The check failed.");
@@ -148,9 +148,8 @@ function Row({ x, repo, agent, now, set }: { x: HandoffLine; repo: string; agent
   return (
     <div className={`ln${dropped ? " no" : ""}`}>
       <div>
-        {now?.pick === "change"
-          ? <Grow aria-label={`What this line should say: ${x.text}`} value={now.text ?? ""} onChange={(e) => set({ pick: "change", text: e.target.value })} />
-          : <span className="t"><Paths text={x.text} agent={agent} /></span>}
+        {(now?.pick !== "change" || x.kind === "child") && <span className="t"><Paths text={x.text} agent={agent} /></span>}
+        {now?.pick === "change" && <Grow aria-label={`What this line should say: ${x.text}`} value={now.text ?? ""} onChange={(e) => set({ pick: "change", text: e.target.value })} />}
         {x.mark && <span className="q">{x.mark === "new" ? "New" : `Changed. It said: ${x.was}`}</span>}
         {x.asked && <span className="q">You wrote: {x.asked}</span>}
         {x.refused && <p className="bad small">It was not closed. {x.refused}</p>}

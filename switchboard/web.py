@@ -476,6 +476,8 @@ def _read_repo(repo: Repo, cache: Cache, pull: Optional[str] = None,
                 t["timeline"] = past.tree(task)
         requests = newtask.recent(db, repo.id) if past else []
         refreshing = store.refreshing(db)
+        refreshing |= {n: "stopped" for n in refreshing if (a := store.get_agent(db, n))
+                       and refresh.stopped(dict(a), store.refresh_of(db, n), repo.db_path.parent)}
         typed = [{**dict(r), "parts": _json(r["parts"]), "escalated_from": None,
                   "last_reply_at": None, "prs": [], "task_title": None, "tree": [],
                   "request": newtask.bare(r["asker"])} for r in db.execute(
@@ -599,7 +601,7 @@ def _read_repo(repo: Repo, cache: Cache, pull: Optional[str] = None,
                  "tokens": c and c["tokens"], "limit": c and c["limit"]}
                 for name, a in agents.items() if a["visible"]
                 for c, now in [(full.get(name), refreshing.get(name))]
-                if now in (store.REVIEW, store.UNCONFIRMED) or (not now and name in warned)]
+                if now in (store.REVIEW, store.UNCONFIRMED, "stopped") or (not now and name in warned)]
 
     return {
         "id": repo.id, "name": repo.checkout.name, "checkout": str(repo.checkout),

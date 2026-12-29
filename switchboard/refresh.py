@@ -170,12 +170,19 @@ def submit(b: "Broker", me: str, path: Path) -> dict:
     for x in items:
         if x["section"] == CHILDREN and x["id"][6:] not in children:
             raise ValueError(f"{x['id'][6:]} is not an open child of yours")
+    before = {x["id"]: x for x in [*r["removed"], *(r["base"] or []), *r["lines"]]}
+    for x in items:
+        if x["section"] == REWRITTEN and x["id"] not in {*before, *r["asked"]}:
+            raise ValueError(f"{x['id']} is switchboard's own line, and nobody asked you to change it")
+        if x["section"] not in (CHILDREN, REWRITTEN) and x["id"] not in before:
+            x["id"] = None
     ids, last = {x["id"] for x in items}, r["last_id"]
     wanted = {f"child:{c}" for c in children - set(r["close"])} | {
-        i for i in r["asked"] if not re.fullmatch(r"h\d+|child:.*", i)}
+        i for i in r["asked"] if not i.startswith("child:")}
     if missing := sorted(wanted - ids):
         raise ValueError("still missing: " + ", ".join(missing) + f". A child goes under `## "
-                         f"{CHILDREN}`, anything else under `## {REWRITTEN}` with its id")
+                         f"{CHILDREN}`, a line whose id starts with h under its own heading as "
+                         f"`- (<id>) <text>`, and any other under `## {REWRITTEN}`")
     for x in items:
         if x["id"] is None:
             last += 1
@@ -183,7 +190,8 @@ def submit(b: "Broker", me: str, path: Path) -> dict:
     got = store.change_refresh(
         b.db, me, (WRITING, REVIEW), state=REVIEW, last_id=last, outdated=False, error=None,
         lines=items, base=r["base"] if r["base"] is not None else items, round=r["round"] + 1,
-        closing=r["close"], close={},
+        closing=r["close"], close={}, at=int(time.time()),
+        removed=[x for x in before.values() if x["id"] not in ids and x["section"] != CHILDREN],
         no=[i for i in r["no"] if i not in r["asked"]
             and _text(items, i) in (None, _text(r["base"], i))])
     if got is None:
@@ -322,27 +330,29 @@ def blockers(a: dict, r: dict) -> list[str]:
     return out
 
 
+def stopped(a: dict, r: dict, store_dir: Path) -> bool:
+    """Does this refresh wait for something that is no longer going on?"""
+    if r["preparing"] or (r["state"] == REVIEW and r["closing"]):
+        return not _alive(store_dir, a["name"], r)
+    return store.refresh_stopped(a, r)
+
+
 def view(db: sqlite3.Connection, a: dict, store_dir: Path) -> Optional[dict]:
     """The refresh of this agent as its page shows it, or None when there is nothing to show."""
     r = store.refresh_of(db, a["name"])
     if r is None or r["state"] not in (*store.REFRESH_OPEN, FAILED):
         return None
     alive = _alive(store_dir, a["name"], r)
-    state, cleared = r["state"], bool(r["cleared"])
-    if state == SWAPPING and not alive:
-        state, cleared = UNCONFIRMED, bool(r["cleared"] or _cleared(r))
+    state = UNCONFIRMED if r["state"] == SWAPPING and not alive else r["state"]
+    cleared = bool(r["cleared"] or (state == UNCONFIRMED and _cleared(r)))
     lines = _lines(db, a, r) if state == REVIEW else []
-    now = {x["id"] for x in r["lines"]}
-    shut = {x["id"] for x in r["base"] or () if x["section"] == CHILDREN}
     return {
         "state": state, "error": r["error"], "round": r["round"], "outdated": r["outdated"],
         "preparing": r["preparing"] and alive,
-        "stopped": state == WRITING and a["turn"] != store.TURN_WORKING and not (
-            r["preparing"] and alive) and time.time() - r["at"] > LAUNCH_WAIT,
+        "stopped": stopped(a, r, store_dir),
         "lines": lines, "closing": list(r["closing"]),
         "removed": [{"text": x["text"], "pick": "no" if x["id"] in r["no"] else "yes"}
-                    for x in r["base"] or () if x["id"] not in now | shut]
-        if state == REVIEW else [],
+                    for x in r["removed"]] if state == REVIEW else [],
         "blockers": blockers(a, r) if state == REVIEW else [],
         "cleared": cleared, "resume": f"/resume {r['old']}" if r["old"] else None}
 
@@ -425,7 +435,7 @@ def _prepare(b: "Broker", name: str) -> None:
                                 at=int(time.time())):
             _tell(b, name, text)
     except (ValueError, OSError, HerdrError) as e:
-        store.change_refresh(b.db, name, (WRITING,), state=FAILED, error=str(e))
+        store.change_refresh(b.db, name, (WRITING,), state=FAILED, preparing=False, error=str(e))
 
 
 def _close_children(b: "Broker", name: str, closing: dict) -> None:
@@ -439,12 +449,17 @@ def _close_children(b: "Broker", name: str, closing: dict) -> None:
         if store.refresh_of(b.db, name)["state"] != REVIEW:
             return
         says = {f["id"]: f["text"] for f in _facts(b.db, dict(store.get_agent(b.db, name)))}
-        if says.get(f"child:{child}", saw["says"]) != saw["says"]:
+        if f"child:{child}" not in says:
+            continue
+        if says[f"child:{child}"] != saw["says"]:
             refused[child] = "It did something since you picked this. Look again, then pick."
             continue
         shown = saw["shown"]
-        r = web.changed(web.close_agent_preview(repo, cache, child), shown, web.CLOSE_KEYS) \
-            or web.close_agent(repo, child, shown["force"])
+        try:
+            r = web.changed(web.close_agent_preview(repo, cache, child), shown, web.CLOSE_KEYS) \
+                or web.close_agent(repo, child, shown["force"])
+        except (HerdrError, OSError) as e:
+            r = {"ok": False, "error": str(e)}
         if not r["ok"]:
             refused[child] = r["error"]
     store.change_refresh(b.db, name, (REVIEW,), closing={}, refused=refused)
@@ -535,7 +550,9 @@ def _swap(b: "Broker", name: str, r: dict) -> None:
         try:
             r = _clear(b, name, r)
         except (HerdrError, OSError) as e:
-            r = store.change_refresh(b.db, name, (SWAPPING,), state=UNCONFIRMED, error=str(e))
+            sent = store.refresh_of(b.db, name)["old"]
+            r = store.change_refresh(b.db, name, (SWAPPING,), error=str(e),
+                                     state=UNCONFIRMED if sent else REVIEW)
         if r is None or r["state"] != SWAPPING:
             return
     _begin(b, name, r)
@@ -549,6 +566,8 @@ def _clear(b: "Broker", name: str, r: dict) -> Optional[dict]:
         return store.change_refresh(b.db, name, (SWAPPING,), state=REVIEW, error=why)
 
     lines = _lines(b.db, a, r)
+    if r["round"] != r["go"]:
+        return back("The handoff changed while you started. Read it again.")
     if _membership(lines) != set(r["members"]):
         return back("A child or a question was added or removed. Look at the lines again.")
     if why := next(iter(blockers(a, r)), None) or _pane_blocker(b, a):
@@ -559,11 +578,11 @@ def _clear(b: "Broker", name: str, r: dict) -> Optional[dict]:
     approved = _folder(b, name) / f"{stamp}.md"
     approved.write_text(_approved(name, lines, r["no"]))
     b.release_rings(name)
-    store.leave_session(b.db, store.get_agent(b.db, name))
     r = store.change_refresh(b.db, name, (SWAPPING,), old=old, folder=str(folder),
                              before=sorted(_derived(folder, old)), approved=str(approved))
     if r is None:
         return None
+    store.leave_session(b.db, store.get_agent(b.db, name))
     try:
         b.h.prompt(name, "/clear")
     except HerdrError as e:
@@ -643,7 +662,7 @@ def start(b: "Broker", name: str) -> None:
     if not store.begin_refresh(b.db, name, {
             "state": WRITING, "at": int(time.time()), "preparing": True, "said": None, "round": 0,
             "last_id": 0, "lines": [], "base": None, "asked": {}, "close": {}, "closing": {},
-            "refused": {}, "no": [], "members": [], "outdated": False, "error": None, "old": None,
+            "refused": {}, "removed": [], "no": [], "members": [], "go": 0, "outdated": False, "error": None, "old": None,
             "folder": None, "before": [], "cleared": None, "approved": None, "first": None,
             "sent_at": 0}):
         raise ValueError(f"{name}'s context is already being refreshed")
@@ -699,7 +718,7 @@ def send(b: "Broker", name: str, round_: Any, picks: Any) -> None:
     if not change and not close:
         raise ValueError("There is nothing to send. Start fresh instead.")
     folder = _folder(b, name)
-    asked = {x["id"]: {"text": x["to"], "was": x["text"]} for x in change}
+    asked = {x["id"]: {"text": x["to"], "was": x["own"]} for x in change}
     out = [f"## {x['id']}\n\nThe line: {x['text']}\n\nWhat Andrew wrote instead: {x['to']}\n"
            for x in change]
     out += [f"## child:{c}\n\nThis child will be closed after you hand in.\n" for c in close]
@@ -720,9 +739,15 @@ def _ask(b: "Broker", name: str, text: str, **fields: Any) -> None:
 
 
 def again(b: "Broker", name: str) -> None:
-    """Repeat what was asked to an agent that stopped, or ask for an update of a handoff that is
-    out of date."""
+    """Repeat what was asked to an agent that stopped, take up closing children again, or ask for
+    an update of a handoff that is out of date."""
     a, r = _open_agent(b, name), _in(b, name, WRITING, REVIEW)
+    if r["closing"]:
+        if _alive(store.store_dir(b.repo), name, r):
+            raise ValueError(f"{', '.join(r['closing'])} is still being closed")
+        store.change_refresh(b.db, name, (REVIEW,), at=int(time.time()))
+        launch(b, name)
+        return
     if r["state"] == REVIEW:
         _ask(b, name, config.prompt("refresh.update", b.repo,
                                     handoff=str(_folder(b, name) / "handoff.md")),
@@ -747,7 +772,7 @@ def fresh(b: "Broker", name: str, round_: Any, picks: Any) -> None:
         raise ValueError(why)
     if store.change_refresh(b.db, name, (REVIEW,), state=SWAPPING, at=int(time.time()), error=None,
                             no=[x["id"] for x in lines if x["pick"] == "no"],
-                            members=sorted(_membership(lines))) is None:
+                            members=sorted(_membership(lines)), go=round_) is None:
         raise ValueError("the refresh ended")
     launch(b, name)
 
@@ -780,14 +805,14 @@ def resend(b: "Broker", name: str) -> None:
 
 def cancel(b: "Broker", name: str) -> None:
     """End the refresh, and let everything held for the agent go."""
-    r = store.refresh_of(b.db, name)
-    if r and r["state"] in (UNCONFIRMED, SWAPPING):
+    r = _in(b, name, WRITING, REVIEW, UNCONFIRMED, SWAPPING)
+    if r["state"] in (UNCONFIRMED, SWAPPING):
         _stuck(b, name)
-    r = store.change_refresh(b.db, name, (WRITING, REVIEW, UNCONFIRMED, SWAPPING), state=CANCELLED)
-    if r is None:
-        raise ValueError(f"no refresh of {name} is open")
-    if r["cleared"]:
-        store.move_session(b.db, name, r["cleared"])
+    if store.change_refresh(b.db, name, (r["state"],), state=CANCELLED) is None:
+        raise ValueError(f"the refresh of {name} moved on. Look at it again")
+    if new := r["cleared"] or _cleared(r):
+        store.move_session(b.db, name, new)
+        _tell(b, name, config.prompt("refresh.cancelled_empty", b.repo, file=r["approved"]))
     else:
         if r["old"] and store.get_agent(b.db, name)["session_id"] == r["old"]:
             store.return_to_session(b.db, r["old"])

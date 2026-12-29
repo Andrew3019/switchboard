@@ -7595,6 +7595,11 @@ class Broker:
                 or not store.change_refresh(self.db, who, (store.WAITING,), state="done"):
             return False
         text = self._inline_mail(mine[-1:])
+        if text is None and mine[-1]["kind"] == "tell":
+            path = Path(store.main_checkout(self.repo)) / ".switchboard/handoffs" / who / "reply.md"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(mine[-1]["body"])
+            text = f"{self.tag_for(by, who)} {self._say('refresh.reply', file=str(path))}"
         return text is not None and self._ring(who, text, mode=mode, answer=True,
                                                only=mine[-1]["id"])
 
