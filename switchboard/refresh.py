@@ -808,11 +808,13 @@ def cancel(b: "Broker", name: str) -> None:
     r = _in(b, name, WRITING, REVIEW, UNCONFIRMED, SWAPPING)
     if r["state"] in (UNCONFIRMED, SWAPPING):
         _stuck(b, name)
+    new = r["cleared"] or _cleared(r)
+    if new:
+        _tell(b, name, config.prompt("refresh.cancelled_empty", b.repo, file=r["approved"]))
     if store.change_refresh(b.db, name, (r["state"],), state=CANCELLED) is None:
         raise ValueError(f"the refresh of {name} moved on. Look at it again")
-    if new := r["cleared"] or _cleared(r):
+    if new:
         store.move_session(b.db, name, new)
-        _tell(b, name, config.prompt("refresh.cancelled_empty", b.repo, file=r["approved"]))
     else:
         if r["old"] and store.get_agent(b.db, name)["session_id"] == r["old"]:
             store.return_to_session(b.db, r["old"])

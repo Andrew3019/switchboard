@@ -427,7 +427,7 @@ update = "Your handoff is out of date, because you did something after you hande
 cancelled = "Andrew cancelled the refresh of your context. Nothing changes for you. Messages reach you again, so carry on with what you were doing."
 
 # He cancelled after the conversation was emptied. `{file}` is the handoff he approved.
-cancelled_empty = "Your conversation was emptied, and Andrew then cancelled the rest of the refresh. Read {file}, the handoff he approved, and then the files it lists under Read first. Messages reach you again."
+cancelled_empty = "Your conversation was emptied, and Andrew then cancelled the rest of the refresh. Read {file}, the handoff he approved, and then the files it lists under Read first. Then say in a few lines what you will do, and end your turn. Start nothing until Andrew replies. Other messages reach you again, but do not act on them before that."
 
 # His reply to a refreshed agent when it is too long to type in. `{file}` holds it.
 reply = "Andrew replied to your plan. His message is long, so read it in {file} and go on from it."
