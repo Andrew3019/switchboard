@@ -40,6 +40,7 @@ HELPERS = {"caffeinate", "codex-code-mode-host", "git"}
 TAKES_A_SCRIPT = re.compile(r"(python|node|ruby|perl|deno|bun|tsx|sh|bash|zsh)[\d.]*$", re.I)
 WEB_SERVERS = {"node", "next-server", "npm", "pnpm", "yarn", "npx", "bun", "deno"}
 STOP_WAIT = 6
+APP = re.compile(r"(/System)?/Applications/(Utilities/)?[^/]+\.app/Contents/MacOS/")
 TAKES_A_COMMAND = {"npm", "pnpm", "yarn", "npx", "cargo", "go", "make", "uv", "docker"}
 
 
@@ -188,7 +189,7 @@ def _identity(path: str, argv: list[str], env: Iterable[bytes]) -> Identity:
         name = "iOS Simulator"
     return Identity(name or "?", _label(argv), kept.get(b"SB_AGENT") or None,
                     kept.get(b"HERDR_PANE_ID") or None, kept.get(b"HERDR_SOCKET_PATH") or None,
-                    bool(re.match(r"(/System)?/Applications/", path)))
+                    bool(APP.match(path)))
 
 
 # ---------------------------------------------------------------------------
@@ -449,6 +450,10 @@ def owners(procs: dict[int, Proc]) -> dict[int, Optional[tuple]]:
         while out[pid] and up and not out[up.pid] and up.who.name in SHELLS:
             out[up.pid] = out[pid]
             up = procs.get(up.parent)
+    for pid in [pid for pid, o in out.items() if not o]:
+        del out[pid]
+    for pid in procs:
+        owner(pid)
     for pid, p in procs.items():
         up = procs.get(p.parent)
         if not out[pid] and up and up.who.name == "herdr" and p.who.name in SHELLS:
@@ -610,7 +615,7 @@ class Machine:
                 seen.add(up)
                 same = same and owned[up] == owned[pid]
                 if same and (procs[up].who.agent or procs[up].who.name in SHELLS
-                             and procs[up].parent not in procs):
+                             and procs[up].parent == 1):
                     found = up
                 up = procs[up].parent
             return found

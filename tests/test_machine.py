@@ -36,6 +36,10 @@ def test_only_three_values_are_kept_of_an_environment_and_no_argument_that_can_b
         "/Library/Developer/CoreSimulator/Volumes/iOS_22A/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 18.0.simruntime/Contents/Resources/RuntimeRoot/usr/libexec/launchd_sim",
         ["launchd_sim"], [])
     assert simulator.name == "iOS Simulator"
+    docker, python = (machine._identity(p, [p], []) for p in (
+        "/Applications/Docker.app/Contents/MacOS/com.docker.backend",
+        "/Applications/Xcode.app/Contents/Developer/Library/Python.app/Contents/MacOS/Python"))
+    assert (docker.app, python.app) == (True, False)
     assert machine._label(["curl", "https://x?key=hunter2"]) == "curl"
     assert machine._label(["npm", "run", "dev"]) == "npm run dev"
     assert machine._label(["/usr/bin/python3.11", "-m", "pytest", "-k", "x"]) == \
@@ -143,13 +147,18 @@ def test_stop_ends_only_what_a_closed_agent_left_running(fleet):
 
 
 def test_a_script_that_restarts_its_program_is_one_row_and_is_stopped_first(fleet):
-    """macOS hides a script's environment, so only what it runs names the agent."""
+    """macOS hides a script's environment, so only what it runs names the agent.
+
+    A person's own shell, which is not an orphan, is never part of a row.
+    """
     m, repos, killed = fleet
     m.os.processes().extend([
         proc(102, 101, agent="closed", pane="p5", socket=HERE), proc(101, name="bash"),
-        proc(112, 111, agent="swept", pane="p6", socket=HERE), proc(111, name="bash")])
+        proc(103, 101, name="tail"),
+        proc(112, 111, agent="swept", pane="p6", socket=HERE), proc(111, name="bash"),
+        proc(121, 9, name="zsh"), proc(122, 121, agent="closed", pane="p5", socket=HERE)])
     left = m.read(repos)["left"]
     assert [(x["pid"], x["agent"], x["processes"], x["closed_at"]) for x in left] == [
-        (20, "closed", 2, 50), (101, "closed", 2, 50), (111, "swept", 2, 70)]
+        (101, "closed", 3, 50), (20, "closed", 2, 50), (111, "swept", 2, 70), (122, "closed", 1, 50)]
     assert m.stop(repos, [(101, 101), (111, 111)])["ok"]
-    assert [pid for pid, _ in killed] == [101, 102, 111, 112]
+    assert [pid for pid, _ in killed] == [101, 102, 103, 111, 112]
