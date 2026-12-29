@@ -38,6 +38,9 @@ NO_AGENT, OTHER_SESSION, NO_PANE = (
 SHELLS = {"sh", "bash", "zsh", "dash", "fish", "login", "env"}
 HELPERS = {"caffeinate", "codex-code-mode-host", "git"}
 TAKES_A_SCRIPT = re.compile(r"(python|node|ruby|perl|deno|bun|tsx|sh|bash|zsh)[\d.]*$", re.I)
+WEB_SERVERS = {"node", "next-server", "npm", "pnpm", "yarn", "npx", "bun", "deno"}
+STOP_WAIT = 6
+APP = re.compile(r"(/System)?/Applications/(?!.*/Contents/Developer/(?!Applications/))")
 TAKES_A_COMMAND = {"npm", "pnpm", "yarn", "npx", "cargo", "go", "make", "uv", "docker"}
 
 
@@ -138,6 +141,7 @@ class Identity(NamedTuple):
     agent: Optional[str]
     pane: Optional[str]
     socket: Optional[str]
+    app: bool = False
 
 
 class Proc(NamedTuple):
@@ -184,7 +188,8 @@ def _identity(path: str, argv: list[str], env: Iterable[bytes]) -> Identity:
     if "CoreSimulator" in path or "iPhoneOS.SimulatorRuntime" in path:
         name = "iOS Simulator"
     return Identity(name or "?", _label(argv), kept.get(b"SB_AGENT") or None,
-                    kept.get(b"HERDR_PANE_ID") or None, kept.get(b"HERDR_SOCKET_PATH") or None)
+                    kept.get(b"HERDR_PANE_ID") or None, kept.get(b"HERDR_SOCKET_PATH") or None,
+                    bool(APP.match(path)))
 
 
 # ---------------------------------------------------------------------------
@@ -291,6 +296,16 @@ class _Mac:
         return _identity(os.fsdecode(path), [os.fsdecode(w) for w in words[:count]],
                          words[count:])
 
+    def began(self, start: int) -> float:
+        return start / 1e6
+
+    def folder(self, pid: int) -> Optional[str]:
+        """The folder a process works in."""
+        out = ctypes.create_string_buffer(2352)
+        if self.lib.proc_pidinfo(pid, 9, ctypes.c_uint64(0), out, 2352) != 2352:
+            return None
+        return os.fsdecode(out[152:1176].split(b"\0")[0]) or None
+
     def system_times(self) -> Optional[dict[int, tuple[str, float]]]:
         """{pid: (name, seconds of processor time)} of every other user's process."""
         said, found = _said("ps", "-Ao", "pid=,uid=,time=,comm="), {}
@@ -361,6 +376,17 @@ class _Linux:
                               (int(n[13]) + int(n[14])) / tick, int(n[21]) * page, who))
         return found
 
+    def began(self, start: int) -> float:
+        up = float(Path("/proc/uptime").read_text().split()[0])
+        return time.time() - up + start / os.sysconf("SC_CLK_TCK")
+
+    def folder(self, pid: int) -> Optional[str]:
+        """The folder a process works in."""
+        try:
+            return os.readlink(f"/proc/{pid}/cwd")
+        except OSError:
+            return None
+
     def system_times(self) -> None:
         return None
 
@@ -421,8 +447,13 @@ def owners(procs: dict[int, Proc]) -> dict[int, Optional[tuple]]:
         owner(pid)
     for pid, p in procs.items():
         up = procs.get(p.parent)
-        if out[pid] and up and not out[up.pid] and up.who.name in SHELLS:
+        while out[pid] and up and not out[up.pid] and up.who.name in SHELLS:
             out[up.pid] = out[pid]
+            up = procs.get(up.parent)
+    for pid in [pid for pid, o in out.items() if not o]:
+        del out[pid]
+    for pid in procs:
+        owner(pid)
     for pid, p in procs.items():
         up = procs.get(p.parent)
         if not out[pid] and up and up.who.name == "herdr" and p.who.name in SHELLS:
@@ -438,6 +469,7 @@ def _closed(repos: Iterable[Any], names: set[str]) -> tuple[dict, dict]:
     """-> ({(name, pane): repo id}, {name: (repo id, when it closed)}) from the stores.
 
     Two repos can each have an agent of one name. Then it counts as closed only when both are.
+    An agent whose row was cleaned up is known by the event that says so.
     """
     at, rows = {}, defaultdict(list)
     for repo in repos:
@@ -450,6 +482,11 @@ def _closed(repos: Iterable[Any], names: set[str]) -> tuple[dict, dict]:
                 if r["name"] in names:
                     at[r["name"], r["pane_id"]] = repo.id
                     rows[r["name"]].append((r["ended_at"] or 0, repo.id, tasks.pane_closed(r)))
+            for r in db.execute("SELECT payload, created_at FROM events WHERE kind=?",
+                                (store.FORGOTTEN,)):
+                name = json.loads(r["payload"])["name"]
+                if name in names:
+                    rows[name].append((r["created_at"], repo.id, True))
         except sqlite3.Error:
             continue
         finally:
@@ -497,26 +534,46 @@ class Machine:
                 out.update(self._processes(repos, out["processor"], system))
             return out
 
-    def stop(self, repos: Iterable[Any], pid: int, start: int) -> dict:
-        """Ask a process a closed agent left running to end, if it still is one.
+    def stop(self, repos: Iterable[Any], programs: Iterable[tuple[int, int]]) -> dict:
+        """Ask programs closed agents left running to end, each with everything under it.
 
-        herdr can take seconds to answer, so the process is read again right before the signal.
+        A program is the (pid, start) of its topmost process, which gets its signal first so that
+        a script cannot start the rest again. herdr can take seconds to answer, so the processes
+        are read after it has.
         """
         with self.lock:
-            procs = {p.pid: p for p in self.os.processes(fresh=True)}
-            _, left = self._sort(repos, procs)
-            if left is None:
+            panes = self._panes()
+            if panes is None:
                 return {"ok": False, "error": "herdr did not answer, so nothing was stopped"}
-            still = next((p for p in self.os.processes(fresh=True) if p.pid == pid), None)
-            if pid not in left or not still or still.start != start \
-                    or still.who != procs[pid].who:
-                return {"ok": False, "error": "That process is no longer one a closed agent "
-                                              "left running, so nothing was stopped"}
-            try:
-                os.kill(pid, signal.SIGTERM)
-            except OSError as e:
-                return {"ok": False, "error": f"It could not be stopped: {e.strerror}"}
-            return {"ok": True, "error": None}
+            procs = {p.pid: p for p in self.os.processes(fresh=True)}
+            _, left = self._sort(repos, procs, panes)
+            asked, gone, failed = set(), 0, None
+            for pid, start in programs:
+                if pid not in left or procs[pid].start != start:
+                    gone += 1
+                    continue
+                for p in sorted(left[pid][3], key=lambda p: p.pid != pid):
+                    try:
+                        os.kill(p.pid, signal.SIGTERM)
+                    except ProcessLookupError:
+                        continue
+                    except OSError as e:
+                        failed = e.strerror
+                    asked.add((p.pid, p.start))
+        until = time.monotonic() + STOP_WAIT
+        while asked and time.monotonic() < until:
+            with self.lock:
+                asked &= {(p.pid, p.start) for p in self.os.processes()}
+            if asked:
+                time.sleep(0.2)
+        said = []
+        if gone:
+            said.append(f"{gone} had already changed or ended, so nothing was done to "
+                        f"{'it' if gone == 1 else 'them'}.")
+        if asked:
+            said.append(f"{len(asked)} {'process' if len(asked) == 1 else 'processes'} did not "
+                        f"stop{f': {failed}' if failed else ''}.")
+        return {"ok": not said, "error": " ".join(said) or None}
 
     def _swap(self, now: float) -> Optional[dict]:
         swap = self.os.swap()
@@ -538,12 +595,12 @@ class Machine:
         except (HerdrError, ValueError):
             return None
 
-    def _sort(self, repos: Iterable[Any], procs: dict[int, Proc]) -> tuple[dict, Optional[dict]]:
+    def _sort(self, repos: Iterable[Any], procs: dict[int, Proc],
+              panes: Optional[set[str]]) -> tuple[dict, Optional[dict]]:
         """-> (processes by row, what closed agents left running by pid), or None for the last.
 
         A row is keyed by ("agent", name, pane, repo id) or ("other", name).
         """
-        panes = self._panes()
         owned = owners(procs)
         at, closed = _closed(repos, {o[0] for o in owned.values() if o and o[0]})
         rows, left = defaultdict(list), {}
@@ -557,7 +614,8 @@ class Machine:
                     return None
                 seen.add(up)
                 same = same and owned[up] == owned[pid]
-                if same and procs[up].who.agent:
+                if same and (procs[up].who.agent or procs[up].who.name in SHELLS
+                             and procs[up].parent == 1):
                     found = up
                 up = procs[up].parent
             return found
@@ -608,14 +666,27 @@ class Machine:
             return max(under, key=lambda p: (spent.get(p.pid, 0), p.memory)).who.runs \
                 if under else None
 
-        rows, left = self._sort(repos, procs)
+        rows, left = self._sort(repos, procs, self._panes())
         agents = [{"name": k[1], "repo": k[3], "pane": k[2], "runs": runs(v), **row(v)}
                   for k, v in rows.items() if k[0] == "agent"]
         others = [{"name": k[1], **row(v)} for k, v in rows.items() if k[0] == "other"]
-        gone = None if left is None else [
-            {"pid": pid, "start": procs[pid].start, "runs": procs[pid].who.runs, "agent": agent,
-             "repo": repo, "closed_at": when, **row(found)}
-            for pid, (agent, repo, when, found) in left.items()]
+        ports = _ports([p.pid for x in left.values() for p in x[3]]) if left and with_system \
+            else {}
+
+        def program(pid: int, agent: str, repo: str, when: float, found: list[Proc]) -> dict:
+            top, app = procs[pid], procs[pid].who.app
+            port = min((ports[p.pid] for p in found if p.pid in ports), default=None)
+            main = max((p for p in found if p.who.name not in SHELLS), default=top,
+                       key=lambda p: p.memory)
+            web = port and any(p.who.name in WEB_SERVERS for p in found)
+            return {"pid": pid, "start": top.start, "agent": agent, "repo": repo,
+                    "closed_at": when, "started": self.os.began(top.start), "app": app,
+                    "name": top.who.name if app else "Website" if web else main.who.runs,
+                    "port": None if app else port, "folder": _checkout(self.os.folder(pid)),
+                    **row(found)}
+
+        gone = None if left is None else sorted(
+            (program(pid, *x) for pid, x in left.items()), key=lambda x: -x["memory"])
         system = windows = worktrees = None
         if with_system:
             system, _ = self.system.get(self._system)
@@ -679,6 +750,28 @@ def _said(*argv: str) -> Optional[str]:
     except (OSError, subprocess.SubprocessError):
         return None
     return p.stdout
+
+
+def _ports(pids: list[int]) -> dict[int, int]:
+    """The lowest port each process answers on."""
+    said = _said("lsof", "-nP", "-a", "-iTCP", "-sTCP:LISTEN", "-Fn", "-p",
+                 ",".join(map(str, pids)))
+    out, pid = {}, 0
+    for line in (said or "").splitlines():
+        if line[0] == "p":
+            pid = int(line[1:])
+        elif line[0] == "n":
+            port = int(line.rpartition(":")[2])
+            out[pid] = min(port, out.get(pid, port))
+    return out
+
+
+def _checkout(folder: Optional[str]) -> Optional[str]:
+    """The name of the checkout a folder is in, or of the folder itself."""
+    if not folder:
+        return None
+    at = Path(folder)
+    return next((p for p in (at, *at.parents) if (p / ".git").exists()), at).name
 
 
 def _worktrees() -> Optional[dict]:

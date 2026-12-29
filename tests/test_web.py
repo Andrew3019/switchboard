@@ -141,10 +141,10 @@ class Guard(WebTest):
                    "Content-Type": "application/json"}
         for missing in headers:
             sent = {k: v for k, v in headers.items() if k != missing}
-            r = self.req("POST", path, headers=sent, body='{"pid":2,"start":3}')
+            r = self.req("POST", path, headers=sent, body='{"programs":[[2,3]]}')
             self.assertIn(r.status, (403, 415))
         for pid in (True, -1, 0, 1, "2"):
-            r = self.req("POST", path, headers=headers, body=json.dumps({"pid": pid, "start": 3}))
+            r = self.req("POST", path, headers=headers, body=json.dumps({"programs": [[2, 3], [pid, 3]]}))
             self.assertEqual(r.status, 400)
 
     def test_a_terminal_needs_the_cookie_and_this_origin(self):

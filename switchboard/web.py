@@ -1556,11 +1556,13 @@ class Handler(BaseHTTPRequestHandler):
         _, kind, rid, key, verb = parts
         cache = self.server.cache
         if parts == ["api", "computer", "local", "process", "stop"]:
-            pid, start = body.get("pid"), body.get("start")
-            if type(pid) is not int or not 1 < pid < 2**31 or type(start) is not int or start <= 0:
+            programs = body.get("programs")
+            if type(programs) is not list or not programs or not all(
+                    type(p) is list and len(p) == 2 and type(p[0]) is int and 1 < p[0] < 2**31
+                    and type(p[1]) is int and p[1] > 0 for p in programs):
                 return self._json(400, {"error": "Invalid process identity"})
             repos = list(cache.discovery.repos.values())
-            return self._json(200, cache.computer.machine.stop(repos, pid, start))
+            return self._json(200, cache.computer.machine.stop(repos, programs))
         if kind == "herdr" and verb == "start":
             try:
                 cache.herdr.start_server(child_env())
