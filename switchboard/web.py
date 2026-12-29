@@ -33,7 +33,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from . import (agentpage, codex, collector, config, conversation, files, limits, newtask,
-               pictures, pulls, sidechat, stages, store, tasks, terminals, usage, validate, web_stats,
+               pictures, pulls, refresh, sidechat, stages, store, tasks, terminals, usage, validate, web_stats,
                websocket)
 from .herdr import EVERY_LINE, PANE_ENV, Herdr, HerdrError
 
@@ -265,11 +265,13 @@ class Cache:
         self.limits = limits.Limits(_own_env)
         self.computer = web_stats.Computer(self)
         self.work = web_stats.Work()
+        self.contexts: dict[str, dict[str, dict]] = {}
 
     def tick(self) -> None:
         self._boot()
         repos = list(self.discovery.refresh().values())
         list(self.pool.map(self._status, repos))
+        list(self.pool.map(self._contexts, repos))
         self._lost(repos)
         now = time.time()
         for repo in repos:
@@ -375,6 +377,21 @@ class Cache:
         else:
             self.status_error[repo.id] = r["error"] or "sb status gave no JSON"
 
+    def _contexts(self, repo: Repo) -> None:
+        """How full the conversation of every open Claude agent is."""
+        try:
+            db = store.connect(path=repo.db_path, readonly=True)
+        except (sqlite3.Error, OSError):
+            return
+        try:
+            rows = [dict(r) for r in db.execute("SELECT * FROM agents WHERE pane_id IS NOT NULL")]
+        finally:
+            db.close()
+        self.contexts[repo.id] = {
+            a["name"]: {**_limits(a, repo), "tokens": got[0], "compactions": got[1],
+                        "session": a["session_id"]}
+            for a in rows if (got := self.work.usage.context(a))}
+
     def _sync(self, repo: Repo) -> None:
         r = run_sb(repo, ["task", "sync", "--json"], timeout=SYNC_TIMEOUT, poll=True)
         if not (r["ok"] and isinstance(r["result"], dict)):
@@ -393,6 +410,15 @@ class Cache:
             except Exception as e:                      # noqa: BLE001 — keep serving
                 print(f"sb web: refresh failed: {e}", file=sys.stderr)
             time.sleep(STATUS_EVERY)
+
+
+def _limits(a: dict, repo: Repo) -> dict:
+    """When this agent's conversation is summed up, and when to warn before that."""
+    said = a.get("compact_at") or config.setting("refresh.compact_at_tokens", repo=repo.checkout)
+    warn = config.setting("refresh.warn_at_tokens", repo=repo.checkout)
+    window = a.get("context_window")
+    return {"limit": min(said, window or said), "warn_at": min(warn, (window or warn) * 0.7)
+            if window and window < said else warn, "estimate": a.get("compact_at") is None}
 
 
 def _known(repo: Repo) -> terminals.Known:
@@ -449,6 +475,9 @@ def _read_repo(repo: Repo, cache: Cache, pull: Optional[str] = None,
             if t["id"] == task and past:
                 t["timeline"] = past.tree(task)
         requests = newtask.recent(db, repo.id) if past else []
+        refreshing = store.refreshing(db)
+        refreshing |= {n: "stopped" for n in refreshing if (a := store.get_agent(db, n))
+                       and refresh.stopped(dict(a), store.refresh_of(db, n), repo.db_path.parent)}
         typed = [{**dict(r), "parts": _json(r["parts"]), "escalated_from": None,
                   "last_reply_at": None, "prs": [], "task_title": None, "tree": [],
                   "request": newtask.bare(r["asker"])} for r in db.execute(
@@ -562,6 +591,18 @@ def _read_repo(repo: Repo, cache: Cache, pull: Optional[str] = None,
               "last_activity": a["status"].get("last_activity")}
              for n, a in agents.items() if (a["status"] or {}).get("at_prompt")]
 
+    mains = {n for t in shown for n in t["mains"]}
+    full = cache.contexts.get(repo.id, {})
+    warned = [name for name, c in full.items() if (a := agents.get(name))
+              and c["tokens"] >= c["warn_at"] and c["session"] == a["session_id"]
+              and (a["parent"] is None or name in mains or store.mode_of(a) == store.DISCUSSION)]
+    contexts = [{"name": name, "created_at": a["created_at"], "task": task_of(a), "state": now,
+                 "last_activity": (a["status"] or {}).get("last_activity"),
+                 "tokens": c and c["tokens"], "limit": c and c["limit"]}
+                for name, a in agents.items() if a["visible"]
+                for c, now in [(full.get(name), refreshing.get(name))]
+                if now in (store.REVIEW, store.UNCONFIRMED, "stopped") or (not now and name in warned)]
+
     return {
         "id": repo.id, "name": repo.checkout.name, "checkout": str(repo.checkout),
         "working": sum(a["visible"] and not s.get("gone") and s.get("derived_state") == "working"
@@ -575,6 +616,7 @@ def _read_repo(repo: Repo, cache: Cache, pull: Optional[str] = None,
         "requests": requests, "between": [q for q in questions if q["target"] != HUMAN
                     and agents.get(q["target"], {}).get("ended_at") is None],
         "stuck": stuck, "turns": turns, "pull": known, "menus": menus, "dispatchers": tops,
+        "contexts": contexts, "warned": warned,
     }
 
 
@@ -587,7 +629,7 @@ def state(cache: Cache, agents: Optional[str] = None) -> dict:
     for repo in cache.discovery.refresh().values():
         try:
             r = _read_repo(repo, cache)
-            del r["pull"]
+            del r["pull"], r["warned"]
             if agents == repo.id:
                 r["trees"] = {t["id"]: t["nodes"] for t in r["tasks"] if not t["finished"]}
             r["tasks"] = [{
@@ -864,11 +906,14 @@ def agent_page(repo: Repo, cache: Cache, name: str, at: Optional[int]) -> tuple[
     db = store.connect(path=repo.db_path, readonly=True)
     try:
         pending = agentpage.waiting(db, a)
+        past = store.past_sessions(db, name, a["created_at"])
+        going = None if a["deleted"] else refresh.view(db, a, repo.db_path.parent)
     finally:
         db.close()
     side = sidechat.SideChat(repo.db_path.parent, a, repo.checkout)
     s = {} if a["deleted"] else (cache.status.get(repo.id) or {}).get(name) or {}
     closed = a["deleted"] or tasks.pane_closed(a)
+    full = None if closed else cache.contexts.get(repo.id, {}).get(name)
     stands = bool(a["cwd"]) and Path(a["cwd"]).is_dir()
     return 200, {"now": int(time.time()), "agent": {
         "name": name, "created_at": a["created_at"], "role": a["role"], "parent": a["parent"],
@@ -880,6 +925,13 @@ def agent_page(repo: Repo, cache: Cache, name: str, at: Optional[int]) -> tuple[
         "finished": a.get("state") == "done", "waiting": pending,
         "can_return": bool(not a["deleted"] and a["session_id"] and stands),
         "worktree_gone": bool(a["cwd"]) and not stands,
+        "context": full and full["session"] == a["session_id"] and {
+            **{k: full[k] for k in ("tokens", "limit", "compactions", "estimate")},
+            "warn": name in r["warned"]} or None,
+        "refresh": None if closed else going,
+        "can_refresh": not closed and bool(a["session_id"])
+        and not codex.is_codex_agent(name, repo.checkout),
+        "earlier": [{"id": p["session_id"], "at": p["ended_at"]} for p in past],
         "side_chat": side.exists(), "can_side_chat": side.can_start(),
         "branch_left": bool(a["branch"]) and _git(
             str(repo.checkout), "rev-parse", "--verify", "--quiet",
@@ -891,12 +943,19 @@ def agent_page(repo: Repo, cache: Cache, name: str, at: Optional[int]) -> tuple[
 
 def conversation_page(repo: Repo, name: str, at: Optional[int], before: Optional[int],
                       since: Optional[int],
-                      around: Optional[int] = None) -> tuple[int, dict]:
+                      around: Optional[int] = None,
+                      session: Optional[str] = None) -> tuple[int, dict]:
     db = store.connect(path=repo.db_path, readonly=True)
     try:
         a = agentpage.life(db, name, at)
         if a is None:
             return 404, {"error": f"no agent {name}"}
+        if session:
+            past = next((p for p in store.past_sessions(db, name, a["created_at"])
+                         if p["session_id"] == session), None)
+            if past is None:
+                return 404, {"error": f"{name} has no such earlier conversation"}
+            a.update(past)
         return 200, agentpage.read(db, a, repo.checkout, before=before, since=since,
                                    around=around)
     finally:
@@ -959,6 +1018,9 @@ def close_agent_preview(repo: Repo, cache: Cache, name: str) -> dict:
         "terminals": [names.get(p, p) for p in took["terminals"]],
         "panes": took["terminals"],
         "codex": codex.is_codex_agent(name, repo.checkout)}}
+
+
+CLOSE_KEYS = ("helpers", "force", "spaces", "panes")
 
 
 def _matters(found: Any) -> Any:
@@ -1174,7 +1236,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(*side_chat(repo, name, number("at"), "read", number("since")))
             elif repo and name and parts[4:]:
                 self._json(*conversation_page(repo, name, number("at"), number("before"),
-                                              number("since"), number("around")))
+                                              number("since"), number("around"),
+                                              q.get("session", [None])[0]))
             elif repo and name:
                 self._json(*agent_page(repo, self.server.cache, name, number("at")))
             return
@@ -1323,8 +1386,7 @@ class Handler(BaseHTTPRequestHandler):
         if verb == "preview":
             return close_agent_preview(repo, cache, name)
         if verb == "close":
-            keys = ("helpers", "force", "spaces", "panes")
-            return changed(close_agent_preview(repo, cache, name), body.get("shown"), keys) \
+            return changed(close_agent_preview(repo, cache, name), body.get("shown"), CLOSE_KEYS) \
                 or close_agent(repo, name, body.get("shown")["force"])
         if verb == "restore":
             return run_sb(repo, ["restore", "--json", name], timeout=CLOSE_TIMEOUT)
@@ -1332,6 +1394,10 @@ class Handler(BaseHTTPRequestHandler):
             return run_sb(repo, ["dismiss", "--json", name])
         if verb == "mode" and body.get("mode") in store.MODES:
             return run_sb(repo, ["mode", "--json", name, body["mode"]])
+        if verb == "refresh" and body.get("do") in ("start", "send", "fresh", "again", "check",
+                                                    "resend", "cancel"):
+            return run_sb(repo, ["refresh", "--json", f"--picks={json.dumps(body.get('picks') or {})}",
+                                 body["do"], name])
         if verb not in ("stop", "focus"):
             return None
         try:

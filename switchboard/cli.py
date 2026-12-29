@@ -39,6 +39,7 @@ from . import plugins as plugins_mod
 from . import pr_comment
 from . import presets as presets_mod
 from . import pulls
+from . import refresh
 from . import roles as roles_mod
 from . import stages
 from . import status as status_mod
@@ -504,6 +505,17 @@ def build_parser() -> argparse.ArgumentParser:
                          "and reports when done. An agent runs this only when he asks for it.")
     md.add_argument("agent")
     md.add_argument("mode", choices=store.MODES)
+
+    ho = cmd("handoff", hidden=True, help="hand in the handoff for a refresh of your context")
+    ho.add_argument("hcmd", choices=["submit"])
+    ho.add_argument("file")
+
+    rf = cmd("refresh", hidden=True, help="refresh an agent's context, from its page in sb web")
+    rf.add_argument("rcmd", choices=["start", "send", "fresh", "again", "check", "resend",
+                                     "cancel", "run"])
+    rf.add_argument("agent")
+    rf.add_argument("--picks", type=json.loads, default={}, metavar="JSON",
+                    help=argparse.SUPPRESS)
 
     es = cmd("escalate", help="re-ask the human a question nobody else answered",
              description="The question keeps its id, its asker and its text, and now "
@@ -2594,6 +2606,24 @@ def _dispatch(args, b: Broker, db, h: Herdr) -> int:
             raise ValueError(f"{args.agent} is not waiting on your turn")
         store.set_your_turn(db, args.agent, row["your_turn"], dismissed=True)
         _emit(args, f"{args.agent} no longer shows as your turn", {"agent": args.agent})
+        return 0
+
+    if cmd == "handoff":
+        if me == HUMAN:
+            raise ValueError("only an agent hands in its handoff")
+        got = refresh.submit(b, me, Path(args.file))
+        _emit(args, f"handed in {got['items']} lines. End your turn: Andrew checks them now", got)
+        return 0
+
+    if cmd == "refresh":
+        if who := _agent_caller(me):
+            raise ValueError(f"{who}, and only Andrew refreshes an agent's context")
+        if args.rcmd in ("send", "fresh"):
+            getattr(refresh, args.rcmd)(b, args.agent, args.picks.get("round"),
+                                        args.picks.get("lines"))
+        else:
+            getattr(refresh, args.rcmd)(b, args.agent)
+        _emit(args, f"{args.agent}: ok", {"agent": args.agent})
         return 0
 
     if cmd == "mode":

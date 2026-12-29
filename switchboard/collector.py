@@ -102,6 +102,7 @@ from . import config
 from . import panel
 from . import stats as stats_mod
 from . import status as status_mod
+from . import store
 from .store import USAGE_RESUME_MESSAGE
 
 INTERVAL = config.setting("display.board_refresh")
@@ -565,12 +566,13 @@ def run_usage_resume(snap, state: State, db_path: Optional[Path]) -> bool:
         db = sqlite3.connect(f"file:{db_path}?mode=rw", uri=True)
         db.row_factory = sqlite3.Row
         now = int(panel.now())
-        due = db.execute(
+        held = store.refreshing(db)
+        due = [row for row in db.execute(
             "SELECT name, usage_limit_reset_at FROM agents "
             "WHERE usage_limit_reset_at IS NOT NULL "
             "AND ? >= usage_limit_reset_at + ? ORDER BY name",
             (now, USAGE_RESUME_BUFFER),
-        ).fetchall()
+        ) if row["name"] not in held]
         if not due:
             return False
         sb = doorbell_sb()

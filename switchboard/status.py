@@ -703,6 +703,9 @@ class AgentStatus:
     # and nothing else explains the idleness. None otherwise.
     your_turn: Optional[str] = None
     mode: Optional[str] = None
+    # The state of the refresh of its context that is still going, one of `store.REFRESH_OPEN`,
+    # or "stopped" when it ended its turn without handing in its handoff.
+    refresh: Optional[str] = None
 
     @property
     def restorable(self) -> bool:
@@ -1107,7 +1110,13 @@ class AgentStatus:
         and read by the collector, and because the two questions are still different
         questions — this one is about the doorbell, that one about the mailbox.
         """
-        return self.undelivered > 0
+        return self.undelivered > 0 and self.refresh is None
+
+    @property
+    def refresh_needs_human(self) -> bool:
+        """The refresh of its context stopped at something only Andrew can do."""
+        from . import store
+        return self.refresh in (store.REVIEW, store.UNCONFIRMED, "stopped")
 
     @property
     def needs_human(self) -> bool:
@@ -1136,7 +1145,7 @@ class AgentStatus:
         """
         return (self.blocked or self.at_prompt or self.unread > 0
                 or self.your_turn is not None or self.waiting_to_be_rung or self.stalled or self.signal_drift
-                or self.not_restorable)
+                or self.not_restorable or self.refresh_needs_human)
 
     @property
     def inferred_summons(self) -> bool:
@@ -1231,7 +1240,7 @@ class AgentStatus:
             # Derived in `collect` and carried for the same reason `liveness` is: a
             # renderer reading a published envelope cannot recompute it: `derived_state`
             # needs the whole fleet's obligations.
-            "derived_state", "your_turn", "mode",
+            "derived_state", "your_turn", "mode", "refresh",
         )}
         # Derived, but part of the contract: a consumer must not have to re-derive drift
         # from a rule that lives in this file.
@@ -1807,6 +1816,7 @@ def collect(
     activity = _last_activity(db, only)
     awaiting_reply = _awaiting_reply(db, only)
     why = _human_questions(db, only)
+    refreshing = store.refreshing(db)
     # The agent-targeted half of the same object — see `_agent_questions`.
     asked_agents = _agent_questions(db, only)
     summaries = _last_summaries(db, only)
@@ -1972,8 +1982,11 @@ def collect(
         # anyway — no turn edge has ever been recorded here — and every predicate below
         # falls back to herdr for it.
         turn = row["turn"] if "turn" in row.keys() else None
+        refresh = refreshing.get(name)
+        if refresh == store.WRITING and store.refresh_stopped(row, store.refresh_of(db, name)):
+            refresh = "stopped"
         your_turn = (row["your_turn"] if "your_turn" in row.keys()
-                     and row["role"] != MAIN_ROLE else None)
+                     and (row["role"] != MAIN_ROLE or refresh == store.WAITING) else None)
         dismissed = bool(your_turn is not None and row["your_turn_dismissed"])
         discussing = store.mode_of(row) == store.DISCUSSION
         # Whether this agent's turn is OVER. The one question `stalled` actually asks,
@@ -2000,7 +2013,10 @@ def collect(
                   # — STALLED — which is exactly what the old `blocked` state kept it out
                   # of, and the phrase has to exist here because `stalled` is "idle and no
                   # excuse" and nothing else.
-                  "waiting on an answer from a person" if name in why
+                  "waiting on you, dismissed" if refresh == store.WAITING and dismissed
+                  else "waiting on you" if refresh == store.WAITING
+                  else "its context is being refreshed" if refresh
+                  else "waiting on an answer from a person" if name in why
                   else "awaiting first task" if awaiting
                   else wait_excuse if wait_excuse
                   else "waiting on children" if name in live_parent
@@ -2029,7 +2045,8 @@ def collect(
             row, idle=idle, excuse=excuse, turn=turn, alive=alive,
             # The open human Question, read off the same map `blocked_why` is filled from
             # so the two cannot say different things about one row.
-            asking_human=(name in why),
+            asking_human=(name in why or refresh in (
+                store.REVIEW, store.WAITING, store.UNCONFIRMED, "stopped")),
             # `wait_is_fresh` and not `wait_mode`, and the distinction is the whole of a
             # bug this had: `wait_mode` is the DECLARATION, and only `sb reconcile` ever
             # clears it (`Broker.wake_expired_waits`). A declaration that outlived
@@ -2092,6 +2109,7 @@ def collect(
             your_turn=(your_turn if idle and excuse == "waiting on you"
                        and derived == WAITING_ON_HUMAN else None),
             mode=store.mode_of(row),
+            refresh=refresh,
             wait_expired=wait_expired and idle and excuse is None,
             wait_excuse=wait_excuse,
             # `unended` and not `running`, so a row carrying the legacy `blocked` state,
@@ -3602,6 +3620,9 @@ def _attention(snap: Snapshot) -> list[str]:
                 said = a.your_turn.splitlines()[0][:70] if a.your_turn else "it replied to you"
                 out.append(f"  {a.name:<{w}}  your turn: {said}"
                            f"  →  reply: sb tell {a.name} \"...\"")
+            elif a.refresh_needs_human:
+                out.append(f"  {a.name:<{w}}  the refresh of its context waits on you"
+                           f"  →  its page in sb web")
             elif a.at_prompt:
                 out.append(f"  {a.name:<{w}}  waiting at a prompt in its own TUI"
                            f"  →  sb inspect {a.name}")

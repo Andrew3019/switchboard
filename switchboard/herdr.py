@@ -1256,7 +1256,7 @@ class Herdr:
         self._call("agent", "focus", name)
 
     def read_pane(self, pane_id: str, *, lines: int = READ_LINES,
-                  source: str = "recent") -> str:
+                  source: str = "recent", ansi: bool = False) -> str:
         """`--source recent` is required: the default read of an alt-screen agent shows
         only the empty prompt frame, which looks exactly like 'it did nothing'.
 
@@ -1267,7 +1267,7 @@ class Herdr:
         Callers fall back to the transcript on this (see output.py).
         """
         argv = [self.binary, "pane", "read", pane_id, "--source", source,
-                "--lines", str(lines)]
+                "--lines", str(lines), *(["--ansi"] if ansi else [])]
         t0 = time.time()
         p = self._spawn(argv, SUBPROCESS_TIMEOUT)
         text = p.stdout or ""

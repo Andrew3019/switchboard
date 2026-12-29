@@ -1337,7 +1337,7 @@ class Broker:
             if a["session_id"] and not self._session_reported(name):
                 self._report_session(name, a["pane_id"], a["session_id"])
             return
-        if a["session_id"] == sid:
+        if a["session_id"] == sid or store.is_past_session(self.db, name, sid):
             return
         store.update_agent(self.db, name, session_id=sid, cwd=str(Path.cwd()))
         self._report_session(name, a["pane_id"], sid)
@@ -4586,6 +4586,9 @@ class Broker:
         env = {"SB_AGENT": name}
         if getattr(spec, "provider", "") == codex_mod.PROVIDER:
             env.update(codex_mod.spawn_env(name, codex_mod.home_path(name, self.repo)))
+        else:
+            env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] = str(
+                config.setting("refresh.compact_at_tokens", repo=self.repo))
         return env
 
     def _tab_for(self, workspace_id: str, cwd, *,
@@ -6518,6 +6521,8 @@ class Broker:
         """
         me = me or self.whoami()
         self._collect_landed(me)
+        if self.held(me):
+            return []
         with store.mutation(self.db):
             in_flight = self._in_flight(me)
             rows = [m for m in store.unread_for(self.db, me, mark=False)
@@ -6665,6 +6670,8 @@ class Broker:
         """
         woken = []
         for who in names:
+            if self.held(who):
+                continue
             wait = store.wait_for(self.db, who)
             started = wait.get("started_at") if wait else None
             if started is None or store.now() - started <= WAIT_EXCUSE_GRACE:
@@ -7566,8 +7573,40 @@ class Broker:
         body = " ".join(q["body"].split())[:EVENT_CLIP]
         return f'question {q["id"]} ("{body}")'
 
+    def held(self, who: str) -> bool:
+        """Is everything sent to this agent held, because its context is being refreshed?"""
+        return who in store.refreshing(self.db)
+
+    def release_rings(self, who: str) -> None:
+        """Forget every announcement this agent has not acted on, so that its mail is rung again."""
+        self._collect_landed(who)
+        with store.mutation(self.db):
+            for ring in self._rings(who):
+                if not ring["closed"]:
+                    store.log_event(self.db, kind="ring_unconfirmed", agent=who, ring=ring["id"],
+                                    reason="context_refreshed", repairs=ring["tries"], commit=False)
+            store.release_delivery(self.db, [
+                m["id"] for m in store.unread_for(self.db, who, mark=False)])
+
+    def _go_ahead(self, who: str, by: str, mode: str) -> bool:
+        """Send Andrew's reply to a refreshed agent ahead of the mail held for it, and end the hold."""
+        mine = [m for m in store.unseen_for(self.db, who) if m["from_agent"] == by]
+        if by != HUMAN or not mine or self._say("notify.hands_free") in mine[-1]["body"] \
+                or not store.change_refresh(self.db, who, (store.WAITING,), state="done"):
+            return False
+        text = self._inline_mail(mine[-1:])
+        if text is None and mine[-1]["kind"] == "tell":
+            path = Path(store.main_checkout(self.repo)) / ".switchboard/handoffs" / who / "reply.md"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(mine[-1]["body"])
+            text = f"{self.tag_for(by, who)} {self._say('refresh.reply', file=str(path))}"
+        return text is not None and self._ring(who, text, mode=mode, answer=True,
+                                               only=mine[-1]["id"])
+
     def ring_mail(self, who: str, *, by: str, answer: bool, mode: str = NORMAL) -> None:
         """Ring `who` for mail from `by` that is already in the store."""
+        if self._go_ahead(who, by, mode):
+            return
         self._ring(who, f"{self.tag_for(by, who)} {self._say('notify.mail')}", mode=mode,
                    answer=answer)
 
@@ -8012,6 +8051,9 @@ class Broker:
                 refuse(a, "still working underneath: " + ", ".join(held[a["name"]]),
                        log=False)
                 continue                      # the invariant; see the docstring
+            if not names and self.held(a["name"]):
+                refuse(a, "its context is being refreshed", expected=True)
+                continue
             gave_up = False        # per candidate; only ever asked of an unfinished row
             if not force:
                 gave_up = a["state"] not in FINISHED and given_up_on(a)
@@ -8205,6 +8247,7 @@ class Broker:
             # agent that holds a question no longer needs a separate `sb withdraw` first.
             # See `_drop_questions`.
             self._drop_questions(a["name"], by=me)
+            store.change_refresh(self.db, a["name"], store.REFRESH_OPEN, state="cancelled")
             store.log_event(self.db, kind="cleanup", agent=a["name"], forced=force)
             # This close just created the shape the board draws as a dead parent over
             # live children: the row's pane is gone and a descendant's is not, so the
@@ -9582,6 +9625,9 @@ class Broker:
                 f"Use `sb tell {name} \"...\"` to leave it a message, or "
                 f"`sb restore {name}` to bring it back first."
             )
+        if self.held(name):
+            raise ValueError(f"{name}'s context is being refreshed, so it cannot be interrupted. "
+                             f"`sb tell {name} \"...\"` holds a message for it until it is done")
         # Always lands now — deferring an interrupt would defeat it entirely.
         if stop:
             try:
@@ -9917,6 +9963,8 @@ class Broker:
         pending = store.unseen(self.db, exclude=(HUMAN,))
         rung = []
         for who in dict.fromkeys(m["to_agent"] for m in pending):
+            if self.held(who):
+                continue
             mine = [m for m in pending if m["to_agent"] == who]
             if self._finished_and_unreachable(who):
                 self._clear_unreadable_mail(who, mine)
@@ -10078,7 +10126,7 @@ class Broker:
         now = store.now()
         for row in outstanding:
             who = row["to_agent"]
-            if who == HUMAN or who in skip:
+            if who == HUMAN or who in skip or self.held(who):
                 continue
             self._collect_landed(who, open_only=True)
             # Aged from the LAST thing we did about each ring, not from the first. Every
@@ -10585,7 +10633,7 @@ class Broker:
         """
         mode = normalize_tell_mode(mode)
         force = mode == INTERRUPT
-        if who == HUMAN:
+        if who == HUMAN or self.held(who):
             return False
         pending = store.unseen_for(self.db, who)
         wait_ready, wait = self._wait_ready(who, pending)

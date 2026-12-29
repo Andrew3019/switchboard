@@ -283,7 +283,7 @@ def _agent_row(db: sqlite3.Connection, payload: dict) -> Optional[sqlite3.Row]:
     if me:
         row = db.execute("SELECT * FROM agents WHERE name=?", (me,)).fetchone()
         if row is not None:
-            return _claim_session(db, row, sid)
+            return _claim_session(db, row, payload)
     pane = os.environ.get("HERDR_PANE_ID")
     if pane:
         row = db.execute(
@@ -291,13 +291,12 @@ def _agent_row(db: sqlite3.Connection, payload: dict) -> Optional[sqlite3.Row]:
             (pane,),
         ).fetchone()
         if row is not None:
-            return _claim_session(db, row, sid)
+            return _claim_session(db, row, payload)
     return None
 
 
-def _claim_session(db: sqlite3.Connection, row: sqlite3.Row,
-                   sid: Optional[str]) -> sqlite3.Row:
-    """Record the session id the payload carried, if this row has none yet.
+def _claim_session(db: sqlite3.Connection, row: sqlite3.Row, payload: dict) -> sqlite3.Row:
+    """Record the session id the payload carried, if it is not the one on the row.
 
     THE CODEX SESSION-ID CAPTURE, and it lives here because this is the earliest moment
     the id exists at all. Codex allocates no thread id at `agent start` — nothing is
@@ -307,17 +306,21 @@ def _claim_session(db: sqlite3.Connection, row: sqlite3.Row,
     `CODEX_THREAD_ID` exactly), and this hook fires before the agent has run a single `sb`
     command, which is precisely the window in which an agent used to be unrestorable.
 
-    Only when the row has none. An id already on the row was written by something that
-    knew more than a hook payload does, and a hook that overwrote it could re-point
-    `sb restore` at a session belonging to a different life of the same name.
+    A Claude row that has an id moves to the payload's, a past one included: `/clear` and
+    `/resume` both change the conversation, and the payload is from the one that is running.
+    A codex row keeps the id it has, because a `codex exec` the agent runs fires these hooks
+    too, in the same home and with a thread of its own.
 
     Never raises and never blocks: a failed write here costs restorability, and the gate
     it shares a process with must still decide.
     """
-    if not sid or row["session_id"]:
+    sid = str(payload.get("session_id") or "")
+    if not sid or row["session_id"] == sid:
+        return row
+    if row["session_id"] and Path(str(payload.get("transcript_path"))).name != f"{sid}.jsonl":
         return row
     try:
-        store.update_agent(db, row["name"], session_id=str(sid))
+        store.move_session(db, row["name"], sid)
         store.log_event(db, kind="session_captured", agent=row["name"])
         return db.execute("SELECT * FROM agents WHERE name=?", (row["name"],)).fetchone() or row
     except Exception:                            # noqa: BLE001 — never trap an agent
@@ -390,6 +393,9 @@ def from_human(row: sqlite3.Row, prompt: str) -> Optional[bool]:
 def _hear(db: sqlite3.Connection, row: sqlite3.Row, payload: dict) -> None:
     """A turn starts: it is no longer Andrew's turn, and note who this prompt is from."""
     human = from_human(row, str(payload.get("prompt") or ""))
+    store.change_refresh(db, row["name"], (store.REVIEW,), outdated=True)
+    if human:
+        store.change_refresh(db, row["name"], (store.WAITING,), state="done")
     if store.mode_of(row) == store.DISCUSSION and row["ended_at"] is not None:
         db.execute("UPDATE agents SET state=?, ended_at=NULL WHERE name=?",
                    (store.TURN_WORKING, row["name"]))
@@ -416,11 +422,19 @@ def _end_turn(db: sqlite3.Connection, row: sqlite3.Row, payload: dict) -> None:
         wakes = [" ".join(str(c.get("prompt") or "").split())
                  for c in payload.get("session_crons") or () if isinstance(c, dict)]
         try:
-            db.execute("UPDATE agents SET wakes=? WHERE name=?",
-                       (json.dumps(wakes) if wakes else None, row["name"]))
+            db.execute("UPDATE agents SET wakes=?, background=?, context_window=?, compact_at=? "
+                       "WHERE name=?",
+                       (json.dumps(wakes) if wakes else None,
+                        json.dumps([str(t.get("description") or t.get("command") or "")
+                                    for t in payload.get("background_tasks") or ()]),
+                        (payload.get("context_window") or {}).get("context_window_size"),
+                        os.environ.get("CLAUDE_CODE_AUTO_COMPACT_WINDOW"), row["name"]))
             db.commit()
         except sqlite3.OperationalError:
             pass
+    if store.refreshing(db).get(row["name"]) in (store.SWAPPING, store.WAITING):
+        store.set_your_turn(db, row["name"], _last_said(payload))
+        return
     heard = "heard_human" in keys and row["heard_human"]
     if (not (heard or store.mode_of(row) == store.DISCUSSION) or row["role"] == MAIN_ROLE
             or payload.get("background_tasks") or payload.get("session_crons")):

@@ -412,6 +412,33 @@ for-people = "WHAT A HUMAN READS"
 unslop = "HOW YOU WRITE"
 
 
+[refresh]
+# Refreshing an agent's context (`switchboard/refresh.py`): what it is told on the way.
+
+# The button was pressed. `{sections}` are the headings, `{messages}` and `{handoff}` are files.
+start = "Andrew is refreshing your context. Your conversation will be emptied, and you will start again in this same terminal with your files, your children and your mail, and with only a handoff to go on. Do this in order. 1. Finish or detach every background command and monitor you have running. Remove your scheduled wakes, and list each one under Next steps with its prompt and its schedule so that you can set it up again. 2. Move every file you still need out of your scratchpad folder, because you get another one. 3. Read {messages}, which holds what Andrew and your parent told you, or the rules taken from it when it was long. 4. Write the handoff to {handoff}. Its headings are {sections}. Leave out a heading you have nothing for. Under a heading, every item is one line that starts with `- `, and nothing else may be in the file. Under Rules from Andrew put the rules he gave in chat that no file holds, each with his words, and under Rules from its parent the same for your parent. Put long history in a project file and list it under Read first, one path to an item and why to read it. Under Children write `- <child>: <what you wait for from it>` for each open child, in one sentence. Do not repeat what CLAUDE.md, your memory or your standing instructions say. Switchboard adds your task, your children's state, open questions, unread mail, pull requests and presets by itself. 5. Run `sb handoff submit {handoff}`, and end your turn. Andrew then checks every line. Messages to you are held until this is over, so do not wait for any, and start no other work."
+
+# He picked Change on a line, or closed a child. `{changes}` holds each of those lines.
+change = "Andrew read your handoff and wants changes. Read {changes}. For each line in it, write the line again in {handoff} from what he wrote and from what you know. His text may be a rough transcription of his voice, so clear it up. If you cannot tell what he meant, keep his words and say in the line that you could not tell. Keep the id in brackets at the start of each line. A line whose id starts with child: is under `## {children}`. Any other line whose id does not start with h goes under `## {rewritten}` as `- (<id>) <text>`. If a child will be closed, take anything worth keeping from its work into the handoff now, and drop its line. Then run `sb handoff submit {handoff}` again, and end your turn."
+
+# It took a turn after it handed in, and Andrew asked for an update.
+update = "Your handoff is out of date, because you did something after you handed it in. Bring {handoff} up to date, keep the id in brackets of every line that stays, run `sb handoff submit {handoff}` again, and end your turn."
+
+cancelled = "Andrew cancelled the refresh of your context. Nothing changes for you. Messages reach you again, so carry on with what you were doing."
+
+# He cancelled after the conversation was emptied. `{file}` is the handoff he approved.
+cancelled_empty = "Your conversation was emptied, and Andrew then cancelled the rest of the refresh. Read {file}, the handoff he approved, and then the files it lists under Read first. Then say in a few lines what you will do, and end your turn. Start nothing until Andrew replies. Other messages reach you again, but do not act on them before that."
+
+# His reply to a refreshed agent when it is too long to type in. `{file}` holds it.
+reply = "Andrew replied to your plan. His message is long, so read it in {file} and go on from it."
+
+# The first message of the emptied conversation. `{mail}` is a sentence, or nothing.
+first = "Your context was refreshed: this is the same work, in a new conversation. Andrew approved every line of your handoff. Read {file}, then the files it lists under Read first. Then say in a few lines what you will do, and end your turn. Start nothing until Andrew replies. {mail}"
+
+# For the one read of messages that are too long to hand over. The messages follow it.
+read = "Below is everything a person called Andrew, and an agent's parent, wrote to that agent. List every standing rule, preference and decision in it that still holds and that the agent must keep to. Write one line for each: the rule, then the exact words it comes from in quotes, then who said it. Leave out what was only about a step that is finished, and what a later message took back. Write nothing else."
+
+
 [request]
 # What `sb new` says to the agents it starts and writes to. The person's own text is never in
 # these: it is saved word for word in a file, and `{path}` is that file.

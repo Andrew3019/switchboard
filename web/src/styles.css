@@ -475,6 +475,20 @@ p.main { flex: none; padding: 10px 14px; }
 .fixed { flex-wrap: nowrap; }
 .intr:not(:disabled) .i { color: var(--bad); }
 .intr .i { width: 14px; height: 14px; }
+.fill { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; flex: none; min-height: 36px; padding: 4px 12px; border-bottom: 1px solid var(--line); }
+.fill.full { background: var(--youBg); border-bottom-color: var(--you); padding-block: 7px; }
+.fill > p { flex-basis: 100%; }
+.fill .mtr { flex: 0 0 90px; height: 5px; border-radius: 3px; background: var(--line2); overflow: hidden; }
+.fill .mtr i { display: block; height: 100%; background: var(--ink3); }
+.fill.full .mtr i { background: var(--you); }
+.rf { display: flex; flex-direction: column; gap: 8px; flex: 0 1 auto; max-height: 70%; padding: 12px; border-bottom: 1px solid var(--line2); }
+.rf > .scr { flex: 1 1 auto; margin-inline: -12px; padding-inline: 12px; }
+.rf h4 { margin: 14px 0 4px; font-size: 11px; letter-spacing: 0.05em; text-transform: uppercase; color: var(--ink3); }
+.rf .ln { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px 14px; padding: 7px 0; border-top: 1px solid var(--line); }
+.rf .ln > div { flex: 1 1 260px; display: grid; gap: 4px; }
+.rf .ln .t, .rf .ln .q { overflow-wrap: anywhere; }
+.rf .ln.no .t, .rf .ln.no > span:first-child { color: var(--ink3); text-decoration: line-through; }
+.rf .bs { flex: none; align-items: center; }
 .asks { display: flex; gap: 9px; align-items: center; height: 38px; padding: 0 6px 0 12px; border: 1px solid var(--you); background: var(--youBg); border-radius: 7px; white-space: nowrap; }
 .asks b { padding-right: 6px; }
 
