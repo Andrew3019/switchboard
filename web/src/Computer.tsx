@@ -1,10 +1,13 @@
 import { createContext, useContext, useState } from "react";
-import { ago, plural, post } from "./api";
+import { ago, plural, post, span } from "./api";
 import { agentHref } from "./parts";
 import { Popup } from "./Window";
 
 type Program = { name: string; memory: number; processor: number | null; processes: number };
-type Process = Program & { repo: string; pid: number; start: number; agent: string; runs: string; closed_at: number };
+type Process = Program & {
+  repo: string; pid: number; start: number; agent: string; closed_at: number; started: number;
+  app: boolean; port: number | null; folder: string | null;
+};
 export type Computer = {
   name: string; at: number; memory_total: number; memory_used: number; pressure: string; processor: number; cores: number;
   disk?: { free: number; total: number }; worktrees?: { count: number; bytes: number };
@@ -18,30 +21,50 @@ export const Machine = createContext<Computer | null>(null);
 export const percent = (v?: number | null) => v == null ? "" : Math.round(v) + "%";
 export const memory = (v?: number | null) => v == null ? "" : v >= 2 ** 30 ? (v / 2 ** 30).toFixed(1) + " GB" : Math.round(v / 2 ** 20) + " MB";
 
-function LeftRow({ p }: { p: Process }) {
-  const [message, setMessage] = useState("");
-  const [busy, setBusy] = useState(false);
-  const stop = async () => {
-    setBusy(true);
-    setMessage("Stopping…");
-    const result = await post("/api/computer/local/process/stop", { pid: p.pid, start: p.start });
-    setBusy(result.ok);
-    setMessage(result.ok ? "Stop requested" : result.error || "Could not stop");
-  };
-  return <div className="lf">
-    <span className="el"><span className="m">{p.runs}</span><br />
-      <span className="q">From {p.agent}, closed {ago(Date.now() / 1000, p.closed_at)}. {memory(p.memory)}</span>
-    </span>
-    {message && <span role="status">{message}</span>}
-    {!busy && <button className="b" onClick={stop}>Stop it</button>}
-  </div>;
-}
+const keyOf = (p: Process) => p.pid + "-" + p.start;
 
+/** What closed agents left running, with ticks to stop several together. The top tick skips apps such as Docker. */
 export function LeftRunning({ repo }: { repo?: string }) {
-  const left = useContext(Machine)?.left?.filter(p => !repo || p.repo === repo);
-  return left?.length ? <section className="left-running"><h4>Left running by closed agents</h4>
-    {left.map(p => <LeftRow key={p.pid + "-" + p.start} p={p} />)}
-  </section> : null;
+  const m = useContext(Machine);
+  const [ticked, setTicked] = useState<string[]>([]);
+  const [stopping, setStopping] = useState<string[]>([]);
+  const [stopped, setStopped] = useState<string[]>([]);
+  const [message, setMessage] = useState("");
+  const left = m?.left?.filter(p => (!repo || p.repo === repo) && !stopped.includes(keyOf(p))) ?? [];
+  const usual = left.filter(p => !p.app);
+  const chosen = left.filter(p => ticked.includes(keyOf(p)));
+  const all = usual.length > 0 && usual.every(p => chosen.includes(p));
+  const total = (list: Process[]) => memory(list.reduce((s, p) => s + p.memory, 0));
+  const busy = stopping.length > 0;
+  const stop = async () => {
+    setStopping(chosen.map(keyOf));
+    setMessage("");
+    const result = await post("/api/computer/local/process/stop", { programs: chosen.map(p => [p.pid, p.start]) });
+    setStopping([]);
+    setTicked([]);
+    if (result.ok) setStopped([...stopped, ...chosen.map(keyOf)]);
+    setMessage(result.ok ? "Stopped " + chosen.length : result.error || "Could not stop");
+  };
+  if (!left.length) return message ? <p className="q left-running" role="status">{message}</p> : null;
+  return <section className="left-running"><h4>Left running by closed agents</h4>
+    <label className="lf">
+      <input type="checkbox" checked={all} disabled={busy || !usual.length} ref={el => { if (el) el.indeterminate = chosen.length > 0 && !all; }}
+        onChange={() => setTicked(all ? [] : usual.map(keyOf))} />
+      <b>{plural(left.length, "program")}</b><b>{total(left)}</b><span className="q">Running</span>
+    </label>
+    {left.map(p => <label className="lf" key={keyOf(p)}>
+      <input type="checkbox" checked={chosen.includes(p)} disabled={busy}
+        onChange={() => setTicked(chosen.includes(p) ? ticked.filter(k => k !== keyOf(p)) : [...ticked, keyOf(p)])} />
+      <span>{p.name}{p.port && <> <a className="lk" href={"http://localhost:" + p.port} target="_blank" rel="noreferrer">localhost:{p.port}</a></>}
+        <span className="q">{p.app ? "Opened by " + p.agent : [p.folder, "from " + p.agent].filter(Boolean).join(", ")}, closed {ago(Date.now() / 1000, p.closed_at)}</span>
+      </span>
+      <span>{memory(p.memory)}</span>
+      <span className="q">{stopping.includes(keyOf(p)) ? "Stopping" : span(Date.now() / 1000 - p.started)}</span>
+    </label>)}
+    <div className="bs"><button className="b del" disabled={busy || !chosen.length} onClick={stop}>
+      {busy ? "Stopping" : chosen.length ? `Stop ${chosen.length}, frees ${total(chosen)}` : "Stop selected"}
+    </button><span className="q" role="status">{message}</span></div>
+  </section>;
 }
 
 function Spark({ m, index, tone }: { m: Computer; index: 1 | 2; tone: string }) {
