@@ -27,7 +27,7 @@ PRICES_URL = ("https://raw.githubusercontent.com/BerriAI/litellm/main/"
 PRICES_EVERY = 24 * 3600
 RECENT = 5 * 3600
 UNKNOWN = "unknown model"
-CLAUDE_LINES = (b'"usage"', b'"turn_duration"')
+CLAUDE_LINES = (b'"usage"', b'"turn_duration"', b'"isCompactSummary"')
 CODEX_LINES = tuple(f'"{k}"'.encode() for k in (
     "session_meta", "turn_context", "thread_settings_applied", "token_count", "task_complete",
     "web_search_call"))
@@ -160,6 +160,7 @@ class _Log:
         self.calls: dict[Any, Call] = {}
         self.turns: list[tuple[float, float]] = []
         self.context: Optional[int] = None
+        self.compactions = 0
         self.owner: Optional[str] = None
         self.model, self.tier = UNKNOWN, ""
         self.total: Optional[dict] = None
@@ -211,6 +212,9 @@ class _ClaudeLog(_Log):
             return
         if rec.get("subtype") == "turn_duration":
             self.turns.append((at, rec["durationMs"] / 1000))
+            return
+        if rec.get("isCompactSummary"):
+            self.compactions += 1
             return
         m = rec.get("message") or {}
         u = m.get("usage")
@@ -283,12 +287,22 @@ class Usage:
         `tool`, `context` and `recent` are None for an agent with no saved conversation. A day
         has `tokens`, `seconds` and `cost`, each None when that day has no record of it, and
         `missing`, the models that have no list price. `seconds` is the agent's own turns only:
-        its subagents work during those.
+        its subagents work during those. `past` on an agent, the conversations it has left, counts
+        in its totals.
         """
         homes = repo.db_path.parent / codex.HOMES_DIRNAME
         with self.lock:
             self.prices.refresh()
             return {(a["name"], a["created_at"]): self._agent(homes, a) for a in agents}
+
+    def context(self, a: dict) -> Optional[tuple[int, int]]:
+        """How full a Claude agent's conversation is, in tokens, and how often it was summed up."""
+        folder = store.transcript_dir(a["cwd"])
+        if not a["session_id"] or folder is None:
+            return None
+        with self.lock:
+            log = self._log(_ClaudeLog, folder / f"{a['session_id']}.jsonl")
+        return (log.context, log.compactions) if log and log.context is not None else None
 
     def _log(self, kind: type[_Log], path: Path) -> Optional[_Log]:
         log = self.logs.get(path) or kind(path)
@@ -319,6 +333,11 @@ class Usage:
 
     def _agent(self, homes: Path, a: dict) -> dict:
         tool, main, logs = self._find(homes, a)
+        turns = list(main.turns) if main else []
+        for past in a.get("past", ()):
+            _, left, found = self._find(homes, {**a, **past})
+            turns += left.turns if left else []
+            logs = [*logs, *found]
         days: dict[str, dict] = {}
 
         def on(day: str) -> dict:
@@ -332,7 +351,7 @@ class Usage:
                 d["missing"] |= x["missing"]
                 if x["cost"] is not None:
                     d["cost"] = (d["cost"] or 0) + x["cost"]
-        for end, seconds in main.turns if main else []:
+        for end, seconds in turns:
             for day, part in _split_by_day(end, seconds):
                 on(day)["seconds"] = (on(day)["seconds"] or 0) + part
         since = time.time() - RECENT

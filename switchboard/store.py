@@ -388,6 +388,11 @@ CREATE TABLE agents (
     your_turn_dismissed INTEGER NOT NULL DEFAULT 0,  -- 1 = Andrew dismissed that item:
                                       -- still waiting on him, but not listed. Cleared by
                                       -- the next prompt.
+    background    TEXT,               -- JSON list of what ran in the background at its last
+                                      -- Stop hook. NULL = no Stop hook has said yet.
+    context_window INTEGER,           -- tokens its model can hold, from the Stop hook.
+    compact_at    INTEGER,            -- tokens it was started to compact at. NULL = it was
+                                      -- started without that setting.
     mode          TEXT,               -- 'discussion' or 'hands-free', one of `MODES`. NULL
                                       -- reads as hands-free. Read it with `mode_of`.
     request_id    TEXT,               -- the `sb new` request that started this agent, and
@@ -683,6 +688,21 @@ CREATE TABLE capabilities (
                                       -- says who, this says why.
 );
 CREATE UNIQUE INDEX idx_caps_agent_cap ON capabilities(agent, cap);
+
+CREATE TABLE refreshes (
+    agent         TEXT PRIMARY KEY,   -- one refresh of its context per agent, the last one
+    state         TEXT,               -- see `REFRESH_OPEN` for the ones still going
+    record        TEXT,               -- JSON: the handoff's lines and what was picked
+    updated_at    INTEGER
+);
+
+CREATE TABLE past_sessions (
+    session_id    TEXT PRIMARY KEY,   -- a conversation its agent has left
+    agent         TEXT,
+    created_at    INTEGER,            -- the agent's `created_at`: names are used again
+    cwd           TEXT,
+    ended_at      INTEGER
+);
 
 CREATE TABLE guidance (
     agent         TEXT,               -- who was told. Keyed by NAME, like `capabilities`
@@ -1440,7 +1460,8 @@ def _reset(db: sqlite3.Connection, *, force: bool = False) -> None:
 
 # What a rebuild keeps, each with the columns a row is no use without.
 _KEPT_TABLES = {"events": ("kind", "created_at"), "tasks": ("id",),
-                "task_prs": ("url",), "task_links": ("task_id", "target")}
+                "task_prs": ("url",), "task_links": ("task_id", "target"),
+                "past_sessions": ("session_id",)}
 
 
 def _kept_rows(db: sqlite3.Connection, table: str) -> Optional[tuple[list, list]]:
@@ -1867,11 +1888,104 @@ def drop_agent(db: sqlite3.Connection, name: str) -> None:
     # about to be handed to a different agent must not hand it rules already marked as
     # delivered, or the next holder is silently born having "already been told".
     db.execute("DELETE FROM guidance WHERE agent=?", (name,))
+    db.execute("DELETE FROM refreshes WHERE agent=?", (name,))
     db.commit()
 
 
 def get_agent(db: sqlite3.Connection, name: str) -> Optional[sqlite3.Row]:
     return db.execute("SELECT * FROM agents WHERE name=?", (name,)).fetchone()
+
+
+REFRESH_OPEN = (WRITING, REVIEW, SWAPPING, WAITING, UNCONFIRMED) = (
+    "writing", "review", "swapping", "waiting", "unconfirmed")
+
+
+def refreshing(db: sqlite3.Connection) -> dict[str, str]:
+    """`{agent: state}` for every refresh of an agent's context that is still going."""
+    try:
+        return dict(db.execute(
+            f"SELECT agent, state FROM refreshes WHERE state IN ({','.join('?' * 5)})",
+            REFRESH_OPEN).fetchall())
+    except sqlite3.OperationalError:            # a readonly reader of a store older than the table
+        return {}
+
+
+def refresh_of(db: sqlite3.Connection, name: str) -> Optional[dict]:
+    """The last refresh of this agent's context, with its `state`."""
+    try:
+        row = db.execute("SELECT state, record FROM refreshes WHERE agent=?", (name,)).fetchone()
+    except sqlite3.OperationalError:            # a readonly reader of a store older than the table
+        return None
+    return {**json.loads(row["record"]), "state": row["state"]} if row else None
+
+
+def _write_refresh(db: sqlite3.Connection, name: str, record: dict) -> None:
+    kept = {k: v for k, v in record.items() if k != "state"}
+    db.execute("INSERT OR REPLACE INTO refreshes(agent, state, record, updated_at) "
+               "VALUES(?,?,?,?)", (name, record["state"], json.dumps(kept), now()))
+
+
+def begin_refresh(db: sqlite3.Connection, name: str, record: dict) -> bool:
+    """Write a new refresh, unless one is still going."""
+    with mutation(db):
+        if name in refreshing(db):
+            return False
+        _write_refresh(db, name, record)
+    return True
+
+
+def change_refresh(db: sqlite3.Connection, name: str, states: Iterable[str],
+                   **fields: Any) -> Optional[dict]:
+    """Set `fields` on a refresh in one of `states`. -> the whole record, or None if it is not."""
+    if (refresh_of(db, name) or {}).get("state") not in states:
+        return None
+    with mutation(db):
+        record = refresh_of(db, name)
+        if record is None or record["state"] not in states:
+            return None
+        record.update(fields)
+        _write_refresh(db, name, record)
+    return record
+
+
+def past_sessions(db: sqlite3.Connection, name: str, created_at: int) -> list[dict]:
+    """The conversations this agent has left, oldest first."""
+    try:
+        return [dict(r) for r in db.execute(
+            "SELECT session_id, cwd, ended_at FROM past_sessions WHERE agent=? AND created_at=? "
+            "ORDER BY ended_at, rowid", (name, created_at))]
+    except sqlite3.OperationalError:            # a readonly reader of a store older than the table
+        return []
+
+
+def is_past_session(db: sqlite3.Connection, name: str, sid: str) -> bool:
+    return db.execute("SELECT 1 FROM past_sessions WHERE agent=? AND session_id=?",
+                      (name, sid)).fetchone() is not None
+
+
+def leave_session(db: sqlite3.Connection, agent: sqlite3.Row, *, commit: bool = True) -> None:
+    """Add the conversation this agent is in to the ones it has left."""
+    db.execute("INSERT OR REPLACE INTO past_sessions(session_id, agent, created_at, cwd, ended_at) "
+               "VALUES(?,?,?,?,?)", (agent["session_id"], agent["name"], agent["created_at"],
+                                     agent["cwd"], now()))
+    if commit:
+        db.commit()
+
+
+def return_to_session(db: sqlite3.Connection, sid: str, *, commit: bool = True) -> None:
+    db.execute("DELETE FROM past_sessions WHERE session_id=?", (sid,))
+    if commit:
+        db.commit()
+
+
+def move_session(db: sqlite3.Connection, name: str, sid: str) -> None:
+    """Point this agent at the conversation it is in now, and keep the one it left."""
+    with mutation(db):
+        agent = get_agent(db, name)
+        if agent["session_id"] and agent["session_id"] != sid:
+            leave_session(db, agent, commit=False)
+        return_to_session(db, sid, commit=False)
+        db.execute("UPDATE agents SET session_id=? WHERE name=?", (sid, name))
 
 
 def agent_by_session(db: sqlite3.Connection, session_id: str) -> Optional[sqlite3.Row]:

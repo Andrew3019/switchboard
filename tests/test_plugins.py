@@ -1061,6 +1061,7 @@ class IsolationTest(Sandbox):
         "ask": ["human", "why"], "answer": ["1", "ok"], "resolve": ["1"],
         "withdraw": ["1"], "escalate": ["1"], "questions": [], "dismiss": ["w1"],
         "mode": ["w1", "discussion"],
+        "handoff": ["submit", "h.md"], "refresh": ["start", "w1"],
         "log": [], "usage": [], "cleanup": [],
         # An agent closing its OWN pane — one store write on its own row and a pane
         # teardown, no spawn and no plugin code, the same class as its own `done`.

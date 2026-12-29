@@ -166,7 +166,7 @@ function selectedIn(el: HTMLElement): boolean {
 
 /** What the agent has saved, newest at the bottom, and what you sent that it has not read. A new message from the agent is shown from its top, unless text is selected. */
 export function Conversation({
-  repo, agent, terminal, broken, task, side, say = "",
+  repo, agent, terminal, broken, task, side, session, say = "",
 }: {
   repo: string;
   agent: AgentFull;
@@ -178,8 +178,10 @@ export function Conversation({
   broken?: () => void;
   /** Where to read the side chat of this agent, and the name of its message box. */
   side?: { url: string; id: string };
+  /** An earlier conversation of this agent to show in place of the current one. */
+  session?: string;
 }) {
-  const base = side?.url ?? `/api/agent/${enc(repo)}/${enc(agent.name)}/conversation?at=${agent.created_at}`;
+  const base = side?.url ?? `/api/agent/${enc(repo)}/${enc(agent.name)}/conversation?at=${agent.created_at}${session ? `&session=${enc(session)}` : ""}`;
   const [page, setPage] = useState<Page | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [misses, setMisses] = useState(0);

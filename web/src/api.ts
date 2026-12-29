@@ -256,10 +256,49 @@ export type AgentFull = {
   finished: boolean;
   waiting: { id: number; text: string; at: number }[];
   can_return: boolean;
+  /** How full its conversation is, in tokens. `estimate` when it was started without a set limit. */
+  context: { tokens: number; limit: number; compactions: number; estimate: boolean; warn: boolean } | null;
+  refresh: Refresh | null;
+  can_refresh: boolean;
+  /** The conversations it has left, oldest first. */
+  earlier: { id: string; at: number }[];
   side_chat: boolean;
   can_side_chat: boolean;
   worktree_gone: boolean;
   branch_left: boolean;
+};
+
+export type LinePick = "yes" | "change" | "no" | "close";
+
+export type HandoffLine = {
+  id: string;
+  section: string;
+  text: string;
+  /** The part of the text the agent wrote. */
+  own: string;
+  kind: "item" | "child" | "question" | "fact";
+  mark: "changed" | "new" | null;
+  was: string | null;
+  asked: string | null;
+  refused: string | null;
+  pick: LinePick | null;
+};
+
+/** The refresh of an agent's context that is going on, or the last one when it failed. */
+export type Refresh = {
+  state: "writing" | "review" | "swapping" | "waiting" | "unconfirmed" | "failed";
+  error: string | null;
+  round: number;
+  outdated: boolean;
+  preparing: boolean;
+  /** Its turn ended and it handed nothing in. */
+  stopped: boolean;
+  lines: HandoffLine[];
+  closing: string[];
+  removed: { text: string; pick: LinePick }[];
+  blockers: string[];
+  cleared: boolean;
+  resume: string | null;
 };
 
 /** One entry of a conversation. A `result` belongs to the `step` with the same `step` id. */
@@ -328,6 +367,10 @@ export type RepoState = {
   stuck: Stuck[];
   turns: { name: string; said: string; created_at: number; last_activity: number | null; task: { id: string; title: string | null } | null }[];
   menus: { name: string; created_at: number; last_activity: number | null; task: { id: string; title: string | null } | null }[];
+  contexts: {
+    name: string; created_at: number; last_activity: number | null; task: { id: string; title: string | null } | null;
+    state: "review" | "unconfirmed" | null; tokens: number | null; limit: number | null;
+  }[];
   dispatchers: Node[];
 };
 
@@ -377,6 +420,8 @@ export async function post(url: string, body: object = {}): Promise<Result> {
 }
 
 export const enc = encodeURIComponent;
+
+export const thousands = (n: number) => `${Math.round(n / 1000)}k`;
 
 export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 

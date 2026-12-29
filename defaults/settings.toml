@@ -903,6 +903,17 @@ show_archived = false
 # own merge button offers this account in this repo.
 method = ""
 
+[refresh]
+# Refreshing an agent's context from its page in `sb web`. Claude Code agents only.
+
+# When the page warns that an agent's context is filling up, in tokens. A model that holds
+# less than `compact_at_tokens` warns at 70% of what it holds.
+warn_at_tokens = 280000
+
+# When Claude Code sums the conversation up by itself. Set in the environment of every agent
+# that is started, so agents that were already running keep what they had.
+compact_at_tokens = 400000
+
 [panel]
 # One collector, many renderers. See switchboard/panel.py — the collector is elected by an
 # flock, publishes `sb status --json` to a file every `display.board_refresh` seconds, and

@@ -32,7 +32,10 @@ def _work(repo, usage: Usage, status: dict, since: int) -> dict:
         for a in agents:
             past.pop((a["name"], a["created_at"]), None)
         agents.extend({"session_id": None, "cwd": None, **p} for p in past.values())
-        known = {a["session_id"] for a in agents}
+        for a in agents:
+            a["past"] = store.past_sessions(db, a["name"], a["created_at"])
+        known = {a["session_id"] for a in agents} | {
+            p["session_id"] for a in agents for p in a["past"]}
         for row in db.execute(
                 "SELECT d.agent AS name, json_extract(d.payload,'$.session_id') AS session_id, "
                 "g.created_at, json_extract(g.payload,'$.cwd') AS cwd, g.task_id "

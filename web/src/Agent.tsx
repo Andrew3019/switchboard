@@ -7,6 +7,7 @@ import { PickAgent } from "./Decide";
 import { isCommand, useDraft, usePoll, useStored } from "./hooks";
 import { Glyph, Icon, Mark } from "./marks";
 import { questionHref } from "./Needs";
+import { ContextLine, RefreshPanel } from "./Refresh";
 import { SideChat } from "./SideChat";
 import { Where } from "./route";
 import { Edge, SizesContext } from "./sizes";
@@ -18,7 +19,7 @@ const Screen = lazy(() => import("./Screen"));
 export type View = "conversation" | "terminal";
 export type Sel = { agent: string; at: number | null } | { terminal: string };
 type Page = { now: number; agent: AgentFull; task: TaskName | null; nodes: Node[]; questions: RepoState["questions"] };
-type Preview = {
+export type Preview = {
   helpers: string[];
   closes: boolean;
   why: string[];
@@ -154,6 +155,28 @@ export function Picker({ repo, task, nodes, now, sel, terminals, onSel, close, b
   );
 }
 
+/** What closing an agent takes with it. */
+export const CloseEffects = ({ p }: { p: Preview }) => (
+  <>
+    {p.why.length > 0 && <p className="bad">sb refuses: {p.why.join("; ")}</p>}
+    {p.closes && (
+      <ul className="what">
+        {p.helpers.length > 0 && <li>{plural(p.helpers.length, "helper")} under it will close too: <span className="m">{p.helpers.join(", ")}</span></li>}
+        {Object.entries(p.unread).map(([n, count]) => <li key={n} className="bad">{n} has {plural(count, "message")} it has not read.</li>)}
+        {p.spaces.length > 0 ? (
+          <>
+            <li className="bad">Its worktree goes too, so it cannot be brought back afterwards.{p.branch && <> Commits that are not merged stay on the branch <span className="m">{p.branch}</span>.</>}</li>
+            <li>{p.codex ? "Its conversation goes too, because Codex keeps it with the worktree." : "Its conversation can still be read."}</li>
+            {p.terminals.length > 0 && <li>{plural(p.terminals.length, "idle terminal")} will close: {p.terminals.join(", ")}.</li>}
+          </>
+        ) : <li>You can bring it back later.</li>}
+        {p.kept.map((k) => <li key={k.name}>Its worktree stays: {k.reason}</li>)}
+      </ul>
+    )}
+    {!p.closes && p.still.length > 0 && <p className="bad">It cannot be closed from here.</p>}
+  </>
+);
+
 function CloseAgent({ url, name, onClose }: { url: string; name: string; onClose: () => void }) {
   const [p, setPreview] = useState<Preview | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -182,22 +205,7 @@ function CloseAgent({ url, name, onClose }: { url: string; name: string; onClose
       }
     >
       {!p && !error && <p>Checking what goes with it.</p>}
-      {p && p.why.length > 0 && <p className="bad">sb refuses: {p.why.join("; ")}</p>}
-      {p?.closes && (
-        <ul className="what">
-          {p.helpers.length > 0 && <li>{plural(p.helpers.length, "helper")} under it will close too: <span className="m">{p.helpers.join(", ")}</span></li>}
-          {Object.entries(p.unread).map(([n, count]) => <li key={n} className="bad">{n} has {plural(count, "message")} it has not read.</li>)}
-          {p.spaces.length > 0 ? (
-            <>
-              <li className="bad">Its worktree goes too, so it cannot be brought back afterwards.{p.branch && <> Commits that are not merged stay on the branch <span className="m">{p.branch}</span>.</>}</li>
-              <li>{p.codex ? "Its conversation goes too, because Codex keeps it with the worktree." : "Its conversation can still be read."}</li>
-              {p.terminals.length > 0 && <li>{plural(p.terminals.length, "idle terminal")} will close: {p.terminals.join(", ")}.</li>}
-            </>
-          ) : <li>You can bring it back later.</li>}
-          {p.kept.map((k) => <li key={k.name}>Its worktree stays: {k.reason}</li>)}
-        </ul>
-      )}
-      {p && !p.closes && p.still.length > 0 && <p className="bad">It cannot be closed from here.</p>}
+      {p && <CloseEffects p={p} />}
       {error && <p className="bad" role="alert">{error}</p>}
     </Dialog>
   );
@@ -207,6 +215,8 @@ const MODES: [Mode, string, string][] = [
   ["discussion", "Discussion", "It answers you in chat and stops"],
   ["hands-free", "Hands-free", "It works on alone, asks only when it cannot go on, and reports when done"],
 ];
+const held = ({ refresh }: AgentFull) =>
+  !refresh || refresh.state === "failed" ? "" : refresh.state === "waiting" ? ". Your reply starts it" : ". It is held until the refresh is over";
 const INTERRUPT = "Stops what it is doing now, like Esc in its terminal";
 
 /** Asking for changes on a pull request, written in the agent's message box. */
@@ -283,7 +293,7 @@ function MessageBox({ url, repo, agent, box, toTerminal, sent, side, changes, en
         value={text}
         onChange={setText}
         send={send}
-        label={changes ? "What should change" : `Message ${agent.name}`}
+        label={changes ? "What should change" : `Message ${agent.name}${held(agent)}`}
       />
       <div className="bs fixed">
         <button className="b p" disabled={!ready} onClick={send} title={command ? "This only runs in the terminal. Press Enter there." : undefined}>
@@ -361,6 +371,7 @@ export function AgentBody({ repo, name, at, say, view, setView, broken, full, as
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
+  const [past, setPast] = useState<string | null>(null);
   if (missing) return <div className="cv q">There is no such agent.</div>;
   if (!data) return <div className="cv q">{error ? `Cannot read this agent: ${error.message}` : "Loading"}</div>;
   const a = data.agent;
@@ -373,7 +384,11 @@ export function AgentBody({ repo, name, at, say, view, setView, broken, full, as
   return (
     <div className={`talk${full ? "" : " narrow"}`}>
       <div className="talking">
-        {live && view === "terminal" ? (
+        <ContextLine url={url} agent={a} live={live} past={past} setPast={setPast} after={load} />
+        {live && a.refresh && <RefreshPanel url={url} repo={repo} agent={a} refresh={a.refresh} after={load} />}
+        {past ? (
+          <Conversation key={past} repo={repo} agent={{ ...a, waiting: [], herdr: null, menu: false }} task={data.task?.id} terminal={null} session={past} />
+        ) : live && view === "terminal" ? (
           <Suspense fallback={<Loading />}>
             <Screen
               key={`${repo} ${name}`}
