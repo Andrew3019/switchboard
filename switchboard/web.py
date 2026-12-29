@@ -475,9 +475,6 @@ def _read_repo(repo: Repo, cache: Cache, pull: Optional[str] = None,
             if t["id"] == task and past:
                 t["timeline"] = past.tree(task)
         requests = newtask.recent(db, repo.id) if past else []
-        refreshing = store.refreshing(db)
-        refreshing |= {n: "stopped" for n in refreshing if (a := store.get_agent(db, n))
-                       and refresh.stopped(dict(a), store.refresh_of(db, n), repo.db_path.parent)}
         typed = [{**dict(r), "parts": _json(r["parts"]), "escalated_from": None,
                   "last_reply_at": None, "prs": [], "task_title": None, "tree": [],
                   "request": newtask.bare(r["asker"])} for r in db.execute(
@@ -596,12 +593,6 @@ def _read_repo(repo: Repo, cache: Cache, pull: Optional[str] = None,
     warned = [name for name, c in full.items() if (a := agents.get(name))
               and c["tokens"] >= c["warn_at"] and c["session"] == a["session_id"]
               and (a["parent"] is None or name in mains or store.mode_of(a) == store.DISCUSSION)]
-    contexts = [{"name": name, "created_at": a["created_at"], "task": task_of(a), "state": now,
-                 "last_activity": (a["status"] or {}).get("last_activity"),
-                 "tokens": c and c["tokens"], "limit": c and c["limit"]}
-                for name, a in agents.items() if a["visible"]
-                for c, now in [(full.get(name), refreshing.get(name))]
-                if now in (store.REVIEW, store.UNCONFIRMED, "stopped") or (not now and name in warned)]
 
     return {
         "id": repo.id, "name": repo.checkout.name, "checkout": str(repo.checkout),
@@ -616,7 +607,7 @@ def _read_repo(repo: Repo, cache: Cache, pull: Optional[str] = None,
         "requests": requests, "between": [q for q in questions if q["target"] != HUMAN
                     and agents.get(q["target"], {}).get("ended_at") is None],
         "stuck": stuck, "turns": turns, "pull": known, "menus": menus, "dispatchers": tops,
-        "contexts": contexts, "warned": warned,
+        "warned": warned,
     }
 
 

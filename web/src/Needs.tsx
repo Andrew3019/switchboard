@@ -1,12 +1,12 @@
 import { useState } from "react";
-import { Question, RepoState, State, TaskPR, post, enc, plural, pullHref, span, taskHref, taskName, thousands } from "./api";
+import { Question, RepoState, State, TaskPR, post, enc, plural, pullHref, span, taskHref, taskName } from "./api";
 import { Glyph, Mark } from "./marks";
 import { AgentLink, agentHref } from "./parts";
 import { Dialog } from "./Window";
 
 export type Need = {
   key: string;
-  kind: "terminal" | "question" | "turn" | "merge" | "stuck" | "context";
+  kind: "terminal" | "question" | "turn" | "merge" | "stuck";
   title: string;
   where: string;
   at: number | null;
@@ -15,8 +15,8 @@ export type Need = {
   task: string | null;
 };
 
-const MARKS: Record<Need["kind"], Mark> = { terminal: "you", question: "you", turn: "you", merge: "merge", stuck: "stuck", context: "you" };
-export const NEXT = { terminal: "an agent waiting", question: "a question", turn: "your turn", merge: "a merge", stuck: "a stuck agent", context: "a full context" };
+const MARKS: Record<Need["kind"], Mark> = { terminal: "you", question: "you", turn: "you", merge: "merge", stuck: "stuck" };
+export const NEXT = { terminal: "an agent waiting", question: "a question", turn: "your turn", merge: "a merge", stuck: "a stuck agent" };
 
 export const questionHref = (repo: string, q: { id: number; task_id: string | null }) =>
   q.task_id ? taskHref(repo, q.task_id, "decision", q.id) : `#/needs?at=${enc(`q-${repo}-${q.id}`)}`;
@@ -58,12 +58,7 @@ export function needs(state: State): Need[] {
     where: `${x.gone ? "Its pane is gone" : "Stuck"}, in ${inTask(x.task, r)}${x.unread ? `, ${x.unread} unread` : ""}`,
     href: agentHref(r.id, x.name, x.created_at, "conversation", x.task?.id),
   }));
-  const contexts = all((r) => r.contexts ?? []).map(({ x, r }): Need => ({
-    key: `context ${r.id} ${x.name}`, kind: "context", title: x.name, at: x.last_activity, task: x.task && `${r.id} ${x.task.id}`,
-    where: `${x.state === "review" ? "Its handoff is ready to check" : x.state === "stopped" ? "Its refresh stopped" : x.state ? "Its fresh start is not confirmed" : `Context is filling up, ${thousands(x.tokens!)} of ${thousands(x.limit!)}`}, ${inTask(x.task, r)}`,
-    href: agentHref(r.id, x.name, x.created_at, "conversation", x.task?.id),
-  }));
-  return [...waiting, ...asked, ...turns, ...merges, ...stuck, ...contexts];
+  return [...waiting, ...asked, ...turns, ...merges, ...stuck];
 }
 
 function Between({ q, repo, now }: { q: Question; repo: RepoState; now: number }) {

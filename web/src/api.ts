@@ -367,10 +367,6 @@ export type RepoState = {
   stuck: Stuck[];
   turns: { name: string; said: string; created_at: number; last_activity: number | null; task: { id: string; title: string | null } | null }[];
   menus: { name: string; created_at: number; last_activity: number | null; task: { id: string; title: string | null } | null }[];
-  contexts: {
-    name: string; created_at: number; last_activity: number | null; task: { id: string; title: string | null } | null;
-    state: "review" | "unconfirmed" | "stopped" | null; tokens: number | null; limit: number | null;
-  }[];
   dispatchers: Node[];
 };
 
