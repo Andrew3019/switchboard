@@ -36,10 +36,11 @@ def test_only_three_values_are_kept_of_an_environment_and_no_argument_that_can_b
         "/Library/Developer/CoreSimulator/Volumes/iOS_22A/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 18.0.simruntime/Contents/Resources/RuntimeRoot/usr/libexec/launchd_sim",
         ["launchd_sim"], [])
     assert simulator.name == "iOS Simulator"
-    docker, python = (machine._identity(p, [p], []) for p in (
+    docker, vendor, python = (machine._identity(p, [p], []) for p in (
         "/Applications/Docker.app/Contents/MacOS/com.docker.backend",
+        "/Applications/Vendor/Player.app/Contents/MacOS/Player",
         "/Applications/Xcode.app/Contents/Developer/Library/Python.app/Contents/MacOS/Python"))
-    assert (docker.app, python.app) == (True, False)
+    assert (docker.app, vendor.app, python.app) == (True, True, False)
     assert machine._label(["curl", "https://x?key=hunter2"]) == "curl"
     assert machine._label(["npm", "run", "dev"]) == "npm run dev"
     assert machine._label(["/usr/bin/python3.11", "-m", "pytest", "-k", "x"]) == \

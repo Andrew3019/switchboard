@@ -40,7 +40,7 @@ HELPERS = {"caffeinate", "codex-code-mode-host", "git"}
 TAKES_A_SCRIPT = re.compile(r"(python|node|ruby|perl|deno|bun|tsx|sh|bash|zsh)[\d.]*$", re.I)
 WEB_SERVERS = {"node", "next-server", "npm", "pnpm", "yarn", "npx", "bun", "deno"}
 STOP_WAIT = 6
-APP = re.compile(r"(/System)?/Applications/(Utilities/)?[^/]+\.app/Contents/MacOS/")
+APP = re.compile(r"(/System)?/Applications/(?!.*/Contents/Developer/(?!Applications/))")
 TAKES_A_COMMAND = {"npm", "pnpm", "yarn", "npx", "cargo", "go", "make", "uv", "docker"}
 
 
