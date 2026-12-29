@@ -189,6 +189,7 @@ def submit(b: "Broker", me: str, path: Path) -> dict:
     if got is None:
         raise ValueError("the refresh of your context ended, so nothing was handed in")
     path.write_text(_written(items))
+    b._collect_landed(me)
     if got["closing"]:
         launch(b, me)
     return {"items": len(items), "file": str(path)}
@@ -237,9 +238,9 @@ def _facts(db: sqlite3.Connection, a: dict) -> list[dict]:
                             (c["name"], c["created_at"])).fetchone()
         under = agentpage.under(everyone, c["name"])
         doing = "reported done" if c["state"] == "done" else (
-            "working" if c["turn"] == store.TURN_WORKING else "idle")
+            "is working" if c["turn"] == store.TURN_WORKING else "is idle")
         add(f"child:{c['name']}", " ".join(filter(None, [
-            f"{c['name']}: {_flat(c['about']) or 'no description'}.", f"It is {doing}.",
+            f"{c['name']}: {_flat(c['about']) or 'no description'}.", f"It {doing}.",
             report and f"Last report: {_flat(tasks.report_text(report['payload']), REPORT_MAX)}",
             under and f"Helpers under it: {', '.join(under)}."])), "child")
     for q in store.open_questions(db, asker=name):
