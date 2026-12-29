@@ -159,6 +159,19 @@ class RefreshTest(unittest.TestCase):
         self.fresh(child={"pick": "yes"})
         self.assertEqual(self.state(), "waiting")
 
+    def test_a_child_that_started_to_work_again_is_not_closed(self):
+        self.review()
+        shown = {"helpers": [], "force": False, "spaces": [], "panes": []}
+        refresh.send(self.b, "lead", *self.picks(child={"pick": "close", "shown": shown}))
+        store.set_turn(self.db, "kid", store.TURN_WORKING)
+        self.submit("## Goal\n- (h1) ship it\n")
+        with mock.patch("switchboard.web.close_agent_preview",
+                        return_value={"ok": True, "result": shown}), \
+                mock.patch("switchboard.web.close_agent") as close:
+            refresh.run(self.b, "lead")
+        close.assert_not_called()
+        self.assertTrue(self.lines()["child:kid"]["refused"])
+
     def test_mail_is_held_until_andrew_replies_and_comes_after_his_reply(self):
         self.b.tell(["lead"], "rung before", me="kid")
         self.review()

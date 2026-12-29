@@ -237,8 +237,8 @@ def _facts(db: sqlite3.Connection, a: dict) -> list[dict]:
                             "created_at>=? ORDER BY id DESC LIMIT 1",
                             (c["name"], c["created_at"])).fetchone()
         under = agentpage.under(everyone, c["name"])
-        doing = "reported done" if c["state"] == "done" else (
-            "is working" if c["turn"] == store.TURN_WORKING else "is idle")
+        doing = "is working" if c["turn"] == store.TURN_WORKING else (
+            "reported done" if c["state"] == "done" else "is idle")
         add(f"child:{c['name']}", " ".join(filter(None, [
             f"{c['name']}: {_flat(c['about']) or 'no description'}.", f"It {doing}.",
             report and f"Last report: {_flat(tasks.report_text(report['payload']), REPORT_MAX)}",
@@ -435,9 +435,14 @@ def _close_children(b: "Broker", name: str, closing: dict) -> None:
     repo = web.Repo("", git_dir, Path(store.main_checkout(b.repo)))
     cache = web.Cache(web.Discovery([git_dir]))
     refused = {}
-    for child, shown in closing.items():
+    for child, saw in closing.items():
         if store.refresh_of(b.db, name)["state"] != REVIEW:
             return
+        says = {f["id"]: f["text"] for f in _facts(b.db, dict(store.get_agent(b.db, name)))}
+        if says.get(f"child:{child}", saw["says"]) != saw["says"]:
+            refused[child] = "It did something since you picked this. Look again, then pick."
+            continue
+        shown = saw["shown"]
         r = web.changed(web.close_agent_preview(repo, cache, child), shown, web.CLOSE_KEYS) \
             or web.close_agent(repo, child, shown["force"])
         if not r["ok"]:
@@ -688,7 +693,9 @@ def send(b: "Broker", name: str, round_: Any, picks: Any) -> None:
     a, r = _open_agent(b, name), _in(b, name, REVIEW)
     lines = _picked(b, a, r, round_, picks)
     change = [x for x in lines if x["pick"] == "change"]
-    close = {x["id"][6:]: x["shown"] for x in lines if x["pick"] == "close"}
+    says = {f["id"]: f["text"] for f in _facts(b.db, a)}
+    close = {x["id"][6:]: {"shown": x["shown"], "says": says[x["id"]]}
+             for x in lines if x["pick"] == "close"}
     if not change and not close:
         raise ValueError("There is nothing to send. Start fresh instead.")
     folder = _folder(b, name)
