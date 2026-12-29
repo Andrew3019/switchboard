@@ -35,7 +35,7 @@ export function ContextLine({ url, agent, live, past, setPast, after }: {
   if (!c && !button && !agent.earlier.length) return null;
   const warn = c?.warn && !going;
   return (
-    <div className={`ctx${warn ? " full" : ""}`}>
+    <div className={`fill${warn ? " full" : ""}`}>
       {warn && <b>Context is filling up</b>}
       {c && <span className="mtr" aria-hidden="true"><i style={{ width: `${Math.min(100, (c.tokens / c.limit) * 100)}%` }} /></span>}
       {c && (
