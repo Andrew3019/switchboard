@@ -50,6 +50,31 @@ class WorkStats(WebTest):
             self.assertEqual(day["tokens"], 35)
             self.assertNotIn("private text", json.dumps(result))
 
+    def test_a_conversation_the_agent_left_counts_as_its_own_and_can_be_read(self):
+        with mock.patch.dict(os.environ, HOME=str(self.checkout)):
+            prices = self.checkout / "prices.json"
+            prices.write_text("{}")
+            store.create_agent(self.db, name="w", role="worker", session_id="old", cwd="/demo")
+            store.leave_session(self.db, store.get_agent(self.db, "w"))
+            store.move_session(self.db, "w", "new")
+            store.log_event(self.db, kind="done", agent="w", session_id="old")
+            folder = store.transcript_dir("/demo")
+            folder.mkdir(parents=True)
+            for sid in ("old", "new"):
+                record = {"type": "assistant", "timestamp": datetime.now(timezone.utc).isoformat(),
+                          "message": {"id": sid, "model": "unknown", "role": "assistant",
+                                      "content": [{"type": "text", "text": f"said in {sid}"}],
+                                      "usage": {"input_tokens": 24, "output_tokens": 11}}}
+                (folder / f"{sid}.jsonl").write_text(json.dumps(record) + "\n")
+            [agent] = web.web_stats._work(
+                self.repo, web.web_stats.Usage(prices), {}, 0)["agents"]
+            [day] = agent["days"].values()
+            self.assertEqual(day["tokens"], 70)
+            code, page = web.conversation_page(self.repo, "w", None, None, None, session="old")
+            self.assertEqual([e["text"] for e in page["entries"]], ["said in old"])
+            self.assertEqual(web.conversation_page(self.repo, "w", None, None, None,
+                                                   session="other")[0], 404)
+
 
 class Paste(unittest.TestCase):
     def test_pasted_text_cannot_end_the_paste(self):
