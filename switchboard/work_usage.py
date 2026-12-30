@@ -245,18 +245,21 @@ class _PingLog(_Log):
 
 
 def _saved(main: _Log, pings: _Log, prices: dict) -> Iterator[tuple[float, str, Optional[float]]]:
-    """`(when, model, dollars)`: minus each ping's cost, plus what each return after one saved."""
+    """`(when, model, dollars)`: minus each ping's cost, plus what each return they kept warm saved."""
+    warm = []
     for p in pings.calls.values():
         cost = list_price(p, prices.get(p.model, {}))
         yield p.at, p.model, None if cost is None else -cost
-    calls = sorted(main.calls.values(), key=lambda c: c.at) if pings.calls else []
+        if cost is not None and p.read > p.write_hour:
+            warm.append(p.at)
+    calls = sorted(main.calls.values(), key=lambda c: c.at) if warm else []
     for before, back in pairwise(calls):
         if back.at - before.at > CACHE_LASTS and back.read and any(
-                before.at < p.at < back.at for p in pings.calls.values()):
+                max(before.at, back.at - CACHE_LASTS) <= at < back.at for at in warm):
             price = prices.get(back.model, {})
             cold = list_price(back._replace(write_hour=back.write_hour + back.read, read=0), price)
-            warm = list_price(back, price)
-            yield back.at, back.model, None if cold is None or warm is None else cold - warm
+            paid = list_price(back, price)
+            yield back.at, back.model, None if cold is None or paid is None else cold - paid
 
 
 class _CodexLog(_Log):

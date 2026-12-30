@@ -401,9 +401,12 @@ class SpawnCarriesTheHookTest(unittest.TestCase):
             on = json.loads(hooks.settings_file().read_text())
             keepalive.switch(False)
             off = json.loads(hooks.settings_file().read_text())
+            switch.write_text("{}")
+            broken = json.loads(hooks.settings_file().read_text())
         self.assertIs(on["idleCompaction"], False)
         self.assertNotIn("idleCompaction", off)
         self.assertEqual(json.loads(off["env"]["SB_KEEPALIVE"])["switch"], str(switch))
+        self.assertIn("Stop", broken["hooks"])
 
 
 class UsageLimitStopFailureTest(unittest.TestCase):

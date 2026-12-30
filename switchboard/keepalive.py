@@ -6,13 +6,15 @@ import hashlib
 import json
 import os
 import shutil
+import sys
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional, TypeVar
 
 from . import config, store
 
 MOD = Path(__file__).resolve().parent / "keepalive_mod"
 LOGS_DIRNAME = "keepalive"
+T = TypeVar("T")
 
 
 def _switch() -> Path:
@@ -42,12 +44,30 @@ def switch(on: bool) -> None:
     part.replace(path)
 
 
+def _or_without(build: Callable[[Optional[Path]], T], cwd: Optional[Path], nothing: T) -> T:
+    """An agent must start with its hooks whatever is wrong here, so say it and go on without."""
+    try:
+        return build(cwd)
+    except Exception as e:                       # noqa: BLE001 — bad setting, disk, no repo
+        print(f"sb: this agent's cache will not be kept warm: {e}", file=sys.stderr)
+        return nothing
+
+
 def session_settings(cwd: Optional[Path]) -> dict:
     """The Claude Code settings an agent needs for the mod.
 
     Claude Code's own idle compaction fires just before the hour is up, so it is off while
     this is on.
     """
+    return _or_without(_session_settings, cwd, {})
+
+
+def plugin_args(cwd: Optional[Path]) -> list[str]:
+    """`--plugin-dir` with a copy of the mod, since Claude Code writes files beside a loaded one."""
+    return _or_without(_plugin_args, cwd, [])
+
+
+def _session_settings(cwd: Optional[Path]) -> dict:
     logs = store.store_dir(cwd) / LOGS_DIRNAME
     logs.mkdir(parents=True, exist_ok=True)
     given = {**_configured(cwd), "switch": str(_switch()), "logs": str(logs)}
@@ -55,8 +75,7 @@ def session_settings(cwd: Optional[Path]) -> dict:
             **({"idleCompaction": False} if enabled(cwd) else {})}
 
 
-def plugin_args(cwd: Optional[Path]) -> list[str]:
-    """`--plugin-dir` with a copy of the mod, since Claude Code writes files beside a loaded one."""
+def _plugin_args(cwd: Optional[Path]) -> list[str]:
     files = [p for p in sorted(MOD.rglob("*")) if p.is_file()]
     tag = hashlib.sha256(b"".join(p.read_bytes() for p in files)).hexdigest()[:8]
     copy = store.store_dir(cwd) / f"keepalive-mod-{tag}"
