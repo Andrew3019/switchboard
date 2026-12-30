@@ -488,6 +488,7 @@ p.main { flex: none; padding: 10px 14px; }
 .rf .ln > div { flex: 1 1 260px; display: grid; gap: 4px; }
 .rf .ln .t, .rf .ln .q { overflow-wrap: anywhere; }
 .rf .ln.no .t, .rf .ln.no > span:first-child { color: var(--ink3); text-decoration: line-through; }
+.rf .tool { margin-top: 12px; }
 .rf .bs { flex: none; align-items: center; }
 .asks { display: flex; gap: 9px; align-items: center; height: 38px; padding: 0 6px 0 12px; border: 1px solid var(--you); background: var(--youBg); border-radius: 7px; white-space: nowrap; }
 .asks b { padding-right: 6px; }

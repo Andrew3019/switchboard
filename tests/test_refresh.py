@@ -139,6 +139,8 @@ class RefreshTest(unittest.TestCase):
         self.submit()
         refresh.send(self.b, "lead", *self.picks(h1={"pick": "change", "text": "x" * 400}))
         self.submit(self.file.read_text().replace("ship it", "x" * 400))
+        refresh.send(self.b, "lead", *self.picks(h2={"pick": "change", "text": "be brief"}))
+        self.submit(self.file.read_text().replace("no em dashes", "be brief"))
         self.assertEqual(self.state(), "review")
 
     def test_a_changed_line_comes_back_marked_and_a_no_stays(self):

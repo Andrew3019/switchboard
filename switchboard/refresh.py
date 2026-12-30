@@ -173,7 +173,8 @@ def submit(b: "Broker", me: str, path: Path) -> dict:
         if x["section"] == CHILDREN and x["id"][6:] not in children:
             raise ValueError(f"{x['id'][6:]} is not an open child of yours")
     mine = [x for x in items if x["section"] != REWRITTEN and x["id"] not in r["asked"]]
-    if long := [x for x in mine if len(x["text"]) > LINE_MAX]:
+    kept = {x["text"] for x in [*(r["base"] or []), *r["lines"]]}
+    if long := [x for x in mine if len(x["text"]) > LINE_MAX and x["text"] not in kept]:
         raise ValueError(f"over {LINE_MAX} characters, so shorten: "
                          + "; ".join(_flat(x["text"], 60) for x in long))
     if (count := sum(x["section"] != CHILDREN for x in mine)) > LINES_MAX:

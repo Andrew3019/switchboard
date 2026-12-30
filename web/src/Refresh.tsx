@@ -79,6 +79,7 @@ export function RefreshPanel({ url, repo, agent, refresh: r, after }: {
     if (await go(sending ? "send" : "fresh", { round: r.round, lines })) setPicked({});
   };
   const added = r.lines.filter((x) => x.kind === "fact" || x.kind === "question");
+  const told = added.filter((x) => mine(x)?.pick !== "no").map(called).join(", ");
   const sections = [...new Set(r.lines.filter((x) => !added.includes(x)).map((x) => x.section))];
   const row = (x: HandoffLine) => <Row key={x.id} x={x} repo={repo} agent={agent.name} now={mine(x)} set={(next) => set(x, next)} />;
   const cancel = <button className="b" disabled={busy} onClick={() => go("cancel").then((ok) => ok && setPicked({}))}>Cancel</button>;
@@ -103,7 +104,7 @@ export function RefreshPanel({ url, repo, agent, refresh: r, after }: {
           ))}
           {added.length > 0 && (
             <details className="tool" open={added.some((x) => x.mark) || undefined}>
-              <summary>Switchboard also tells it {added.map(called).join(", ")}</summary>
+              <summary>{told ? `Switchboard also tells it ${told}` : "Switchboard adds nothing"}</summary>
               {added.map(row)}
             </details>
           )}
