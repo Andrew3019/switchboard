@@ -76,6 +76,24 @@ class WorkStats(WebTest):
                                                    session="other")[0], 404)
 
 
+class ContextLimits(WebTest):
+    def limits(self, compact_at, window):
+        got = web._limits({"compact_at": compact_at, "context_window": window}, self.repo)
+        return got["limit"], round(got["warn_at"])
+
+    def test_the_warning_comes_before_the_agent_sums_up(self):
+        self.assertEqual(self.limits(1000000, 1000000), (1000000, 700000))
+        self.assertEqual(self.limits(1000000, 200000), (200000, 140000))
+        self.assertEqual(self.limits(400000, 1000000), (400000, 280000))
+        self.assertEqual(self.limits(None, 1000000), (400000, 280000))
+
+    def test_a_repo_that_only_lowers_the_limit_is_still_warned(self):
+        own = self.checkout / ".switchboard" / "settings.toml"
+        own.parent.mkdir(exist_ok=True)
+        own.write_text("[refresh]\ncompact_at_tokens = 500000\n")
+        self.assertEqual(self.limits(500000, 1000000), (500000, 350000))
+
+
 class Paste(unittest.TestCase):
     def test_pasted_text_cannot_end_the_paste(self):
         text = "harmless\x1b[20\x1b[201~1~\recho run\r"

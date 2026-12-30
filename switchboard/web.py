@@ -41,6 +41,7 @@ HOST = "127.0.0.1"
 COOKIE = "sbweb"
 TOKEN_ENV = "SB_WEB_TOKEN"
 STATUS_EVERY = 5
+CLAUDE_COMPACTS_AT = 400_000
 SYNC_EVERY = 30
 SOURCE_EVERY = 5
 SB_TIMEOUT = 60
@@ -413,12 +414,17 @@ class Cache:
 
 
 def _limits(a: dict, repo: Repo) -> dict:
-    """When this agent's conversation is summed up, and when to warn before that."""
-    said = a.get("compact_at") or config.setting("refresh.compact_at_tokens", repo=repo.checkout)
+    """When this agent's conversation is summed up, and when to warn before that.
+
+    An agent with no recorded limit gets Claude Code's own, `CLAUDE_COMPACTS_AT`.
+    """
+    full = config.setting("refresh.compact_at_tokens", repo=repo.checkout)
     warn = config.setting("refresh.warn_at_tokens", repo=repo.checkout)
-    window = a.get("context_window")
-    return {"limit": min(said, window or said), "warn_at": min(warn, (window or warn) * 0.7)
-            if window and window < said else warn, "estimate": a.get("compact_at") is None}
+    said = a.get("compact_at") or CLAUDE_COMPACTS_AT
+    limit = min(said, a.get("context_window") or said)
+    early = limit < full or warn >= limit
+    return {"limit": limit, "warn_at": min(warn, limit * 0.7) if early else warn,
+            "estimate": a.get("compact_at") is None}
 
 
 def _known(repo: Repo) -> terminals.Known:

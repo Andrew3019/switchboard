@@ -128,6 +128,21 @@ class RefreshTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "no refresh"):
             refresh.submit(self.b, "lead", self.file)
 
+    def test_a_long_handoff_is_refused_and_a_line_he_rewrote_never_is(self):
+        kid = "## Children\n- kid: its report\n"
+        refresh.start(self.b, "lead")
+        refresh.run(self.b, "lead")
+        with self.assertRaisesRegex(ValueError, "too many"):
+            self.submit("## Goal\n" + "- x\n" * (refresh.LINES_MAX + 1) + kid)
+        with self.assertRaisesRegex(ValueError, "shorten"):
+            self.submit(f"## Goal\n- {'x' * (refresh.LINE_MAX + 1)}\n" + kid)
+        self.submit()
+        refresh.send(self.b, "lead", *self.picks(h1={"pick": "change", "text": "x" * 400}))
+        self.submit(self.file.read_text().replace("ship it", "x" * 400))
+        refresh.send(self.b, "lead", *self.picks(h2={"pick": "change", "text": "be brief"}))
+        self.submit(self.file.read_text().replace("no em dashes", "be brief"))
+        self.assertEqual(self.state(), "review")
+
     def test_a_changed_line_comes_back_marked_and_a_no_stays(self):
         self.review()
         refresh.send(self.b, "lead", *self.picks(
