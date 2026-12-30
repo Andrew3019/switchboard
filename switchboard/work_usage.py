@@ -13,10 +13,11 @@ import re
 import threading
 import time
 import urllib.request
+from itertools import pairwise
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Iterator, NamedTuple, Optional
 
-from . import codex, config, store
+from . import codex, config, keepalive, store
 from .output import _record_time
 
 if TYPE_CHECKING:
@@ -26,6 +27,7 @@ PRICES_URL = ("https://raw.githubusercontent.com/BerriAI/litellm/main/"
               "model_prices_and_context_window.json")
 PRICES_EVERY = 24 * 3600
 RECENT = 5 * 3600
+CACHE_LASTS = 3600
 UNKNOWN = "unknown model"
 CLAUDE_LINES = (b'"usage"', b'"turn_duration"', b'"isCompactSummary"')
 CODEX_LINES = tuple(f'"{k}"'.encode() for k in (
@@ -231,6 +233,32 @@ class _ClaudeLog(_Log):
         self.context = call.input + wrote + call.read
 
 
+class _PingLog(_Log):
+    """What the keepalive mod wrote down about one conversation. See `keepalive`."""
+    LINES = (b'"ping"',)
+
+    def _add(self, rec: dict) -> None:
+        u = rec["usage"]
+        self.calls[len(self.calls)] = Call(
+            _record_time(rec), rec["model"], u["input_tokens"], u["output_tokens"],
+            write_hour=u["cache_creation_input_tokens"], read=u["cache_read_input_tokens"])
+
+
+def _saved(main: _Log, pings: _Log, prices: dict) -> Iterator[tuple[float, str, Optional[float]]]:
+    """`(when, model, dollars)`: minus each ping's cost, plus what each return after one saved."""
+    for p in pings.calls.values():
+        cost = list_price(p, prices.get(p.model, {}))
+        yield p.at, p.model, None if cost is None else -cost
+    calls = sorted(main.calls.values(), key=lambda c: c.at) if pings.calls else []
+    for before, back in pairwise(calls):
+        if back.at - before.at > CACHE_LASTS and back.read and any(
+                before.at < p.at < back.at for p in pings.calls.values()):
+            price = prices.get(back.model, {})
+            cold = list_price(back._replace(write_hour=back.write_hour + back.read, read=0), price)
+            warm = list_price(back, price)
+            yield back.at, back.model, None if cold is None or warm is None else cold - warm
+
+
 class _CodexLog(_Log):
     LINES = CODEX_LINES
 
@@ -286,9 +314,10 @@ class Usage:
 
         `tool`, `context` and `recent` are None for an agent with no saved conversation. A day
         has `tokens`, `seconds` and `cost`, each None when that day has no record of it, and
-        `missing`, the models that have no list price. `seconds` is the agent's own turns only:
-        its subagents work during those. `past` on an agent, the conversations it has left, counts
-        in its totals.
+        `missing`, the models that have no list price. `saved` is what keeping its cache warm
+        saved, less what that cost, and `unsaved` the models that leaves out. `seconds` is the
+        agent's own turns only: its subagents work during those. `past` on an agent, the
+        conversations it has left, counts in its totals.
         """
         homes = repo.db_path.parent / codex.HOMES_DIRNAME
         with self.lock:
@@ -314,6 +343,10 @@ class Usage:
         self.logs[path] = log
         return log
 
+    def _pings(self, homes: Path, session: Optional[str]) -> Optional[_Log]:
+        path = homes.parent / keepalive.LOGS_DIRNAME / f"{session}.jsonl"
+        return self._log(_PingLog, path) if session and path.exists() else None
+
     def _find(self, homes: Path, a: dict) -> tuple[Optional[str], Optional[_Log], list[_Log]]:
         """The tool, the agent's own conversation, and that one with its subagents'."""
         session = a["session_id"]
@@ -334,15 +367,20 @@ class Usage:
     def _agent(self, homes: Path, a: dict) -> dict:
         tool, main, logs = self._find(homes, a)
         turns = list(main.turns) if main else []
+        own = [(main, a["session_id"])]
         for past in a.get("past", ()):
             _, left, found = self._find(homes, {**a, **past})
             turns += left.turns if left else []
+            own.append((left, past["session_id"]))
             logs = [*logs, *found]
+        warmed = [(log, pings) for log, session in own
+                  if log and (pings := self._pings(homes, session))]
+        logs = [*logs, *(pings for _, pings in warmed)]
         days: dict[str, dict] = {}
 
         def on(day: str) -> dict:
             return days.setdefault(day, {"tokens": None, "seconds": None, "cost": None,
-                                         "missing": set()})
+                                         "missing": set(), "saved": None, "unsaved": set()})
 
         for log in logs:
             for day, x in log.by_day(self.prices.table).items():
@@ -354,9 +392,16 @@ class Usage:
         for end, seconds in turns:
             for day, part in _split_by_day(end, seconds):
                 on(day)["seconds"] = (on(day)["seconds"] or 0) + part
+        for log, pings in warmed:
+            for at, model, dollars in _saved(log, pings, self.prices.table):
+                d = on(str(datetime.date.fromtimestamp(at)))
+                if dollars is not None:
+                    d["saved"] = (d["saved"] or 0) + dollars
+                elif self.prices.table:
+                    d["unsaved"].add(model)
         since = time.time() - RECENT
         return {"tool": tool, "context": main.context if main else None,
                 "recent": sum(c.new for log in logs for c in log.calls.values() if c.at >= since)
                 if logs else None,
-                "days": {k: {**v, "missing": sorted(v["missing"])}
+                "days": {k: {**v, "missing": sorted(v["missing"]), "unsaved": sorted(v["unsaved"])}
                          for k, v in sorted(days.items())}}

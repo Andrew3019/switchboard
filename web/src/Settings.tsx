@@ -1,5 +1,8 @@
-import { useMemo, useState } from "react";
+import { useContext, useMemo, useState } from "react";
+import { post } from "./api";
 import { Look, MARKDOWN, Mode, ORIGINAL, PRESETS, Picks, READING, Reading, Space, derive, markdownShades } from "./colours";
+import { usePoll } from "./hooks";
+import { Saved, WorkContext } from "./Stats";
 
 const THEMES: [Look["theme"], string][] = [["light", "Light"], ["dark", "Dark"], ["auto", "Automatic"]];
 const COLOURS: [keyof Picks, string, string][] = [
@@ -105,6 +108,29 @@ function Colour({ name, hint, value, onPick }: {
   );
 }
 
+function Keepalive() {
+  const { data, load } = usePoll<{ enabled: boolean }>("/api/keepalive", 20000);
+  const [failed, setFailed] = useState<string | null>(null);
+  const work = useContext(WorkContext);
+  const set = async (enabled: boolean) => {
+    const done = await post("/api/computer/local/keepalive/set", { enabled });
+    setFailed(done.ok ? null : done.error ?? "That did not work.");
+    load();
+  };
+  return (
+    <div className="rd">
+      <h4>Keep idle agents ready</h4>
+      <div className="seg" role="group" aria-label="Keep idle agents ready">
+        <button aria-pressed={data?.enabled === true} onClick={() => set(true)}>On</button>
+        <button aria-pressed={data?.enabled === false} onClick={() => set(false)}>Off</button>
+      </div>
+      <p className="q">Claude agents stay cheap to come back to for 12 hours. Nothing shows in their chat.</p>
+      {work && <Saved agents={work.agents} days={work.days} />}
+      {failed && <p className="q">{failed}</p>}
+    </div>
+  );
+}
+
 /** The theme and the four colours a person picks. The page changes while they drag. */
 export function Settings({ look, setLook, mode, resetSizes }: {
   look: Look; setLook: (look: Look) => void; mode: Mode; resetSizes?: () => void;
@@ -173,6 +199,7 @@ export function Settings({ look, setLook, mode, resetSizes }: {
         </div>
       </div>
       <ReadingSettings reading={reading} setReading={(next) => setLook({ ...look, reading: next })} />
+      <Keepalive />
       {resetSizes && (
         <div>
           <h4>Panels</h4>

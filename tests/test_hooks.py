@@ -22,7 +22,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from switchboard import config, hooks, status, store  # noqa: E402
+from switchboard import config, hooks, keepalive, status, store  # noqa: E402
 from switchboard.herdr import Herdr  # noqa: E402
 from tests.test_herdr import AGENT_JSON, FakeHerdr, ok  # noqa: E402
 
@@ -392,6 +392,18 @@ class SpawnCarriesTheHookTest(unittest.TestCase):
         self.assertIn("--db", cmd)
         self.assertIn("--db", start)
         self.assertIn("--db", limit)
+
+    def test_the_keepalive_switch_decides_idle_compaction_and_reaches_the_mod_by_file(self):
+        state = tempfile.TemporaryDirectory()
+        self.addCleanup(state.cleanup)
+        switch = Path(state.name) / "keepalive.json"
+        with mock.patch.object(keepalive, "_switch", lambda: switch):
+            on = json.loads(hooks.settings_file().read_text())
+            keepalive.switch(False)
+            off = json.loads(hooks.settings_file().read_text())
+        self.assertIs(on["idleCompaction"], False)
+        self.assertNotIn("idleCompaction", off)
+        self.assertEqual(json.loads(off["env"]["SB_KEEPALIVE"])["switch"], str(switch))
 
 
 class UsageLimitStopFailureTest(unittest.TestCase):

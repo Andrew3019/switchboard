@@ -4,7 +4,7 @@ import { LeftRunning, Machine, memory, percent } from "./Computer";
 import { agentHref, pullName } from "./parts";
 
 type Value = number | null;
-type Day = { seconds: Value; cost: Value; tokens: Value; missing: string[] };
+type Day = { seconds: Value; cost: Value; tokens: Value; missing: string[]; saved: Value; unsaved: string[] };
 type Agent = {
   name: string; at: number; repo: string; task: string | null; closed: boolean; state: string;
   tool: string | null; context: Value; recent: Value; days: Record<string, Day>;
@@ -60,6 +60,17 @@ function summary(work: Work, days: string[], repo?: string, task?: string) {
 
 function Missing({ models }: { models: string[] }) {
   return models.length ? <p className="q">API cost excludes models without prices: {models.join(", ")}</p> : null;
+}
+
+/** What keeping idle agents' caches warm has saved, less what it cost. */
+export function Saved({ agents, days }: { agents: Agent[]; days: string[] }) {
+  const values = agents.flatMap(a => days.map(d => a.days[d]).filter(Boolean));
+  const saved = sum(values.map(v => v.saved));
+  const unsaved = [...new Set(values.flatMap(v => v.unsaved))];
+  return <>
+    <p className="q">{saved == null ? "Nothing saved yet." : `${saved < 0 ? "Cost" : "Saved"} ${price(Math.abs(saved))} in the last 30 days at API prices, after its own cost.`}</p>
+    {!!unsaved.length && <p className="q">Not counted, no price: {unsaved.join(", ")}</p>}
+  </>;
 }
 
 export function LimitStats({ tool }: { tool: string }) {

@@ -160,7 +160,7 @@ def test_a_day_with_only_time_has_no_tokens(place):
                         "timestamp": "2026-01-02T12:00:00Z"})
     a = Usage(place.prices).read(place.repo, [place.agent])["worker-a", 1]
     [day] = a["days"].values()
-    assert day == {"tokens": None, "seconds": 2, "cost": None, "missing": []}
+    assert day == {"tokens": None, "seconds": 2, "cost": None, "missing": [], "saved": None, "unsaved": []}
 
 
 def test_an_answer_that_names_no_model_is_counted_and_said_to_be_unpriced(place):
@@ -168,3 +168,17 @@ def test_an_answer_that_names_no_model_is_counted_and_said_to_be_unpriced(place)
     a = Usage(place.prices).read(place.repo, [place.agent])["worker-a", 1]
     [day] = a["days"].values()
     assert (day["tokens"], day["cost"], day["missing"]) == (15, None, ["unknown model"])
+
+
+def test_savings_are_what_a_return_did_not_write_again_less_every_ping(place):
+    noon = datetime.now().replace(hour=12, minute=0, second=0).timestamp() - 86400
+    read = {"cache_read_input_tokens": 100_000}
+    ping = {"type": "ping", "timestamp": stamp(noon + 3240), "model": "big", "usage": {
+        "input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, **read}}
+    save(place.claude, answer(noon, "m1", 1), answer(noon + 6000, "m2", 1, **read),
+         answer(noon + 12000, "m3", 1, **read))
+    save(place.repo.db_path.parent / "keepalive" / "s1.jsonl", ping,
+         {**ping, "timestamp": stamp(noon + 15240)}, {**ping, "model": "unknown"})
+    day, = Usage(place.prices).read(place.repo, [place.agent])["worker-a", 1]["days"].values()
+    assert day["saved"] == pytest.approx(100_000 * (8 - .2) * M - 2 * 100_000 * .2 * M)
+    assert day["unsaved"] == ["unknown"]
