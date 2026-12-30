@@ -870,7 +870,7 @@ class Herdr:
         # connection per panel process, which is the cost `test_panel` exists to keep out.
         # A renderer never spawns, so the dependency belongs to the call and not to the
         # module.
-        from . import hooks
+        from . import hooks, keepalive
 
         # `cwd`, for the same reason `_codex_args` takes it: the settings file now
         # carries the directory grant as well as the hooks, and a grant is computed from
@@ -879,6 +879,7 @@ class Herdr:
         # `.switchboard` symlink are — but that is a property of today's layout, not
         # something the call should be leaning on unsaid.
         agent_args += hooks.stop_hook_args(cwd)
+        agent_args += keepalive.plugin_args(cwd)
         agent_args += list(model_args)
         if resume:
             agent_args += ["--resume", resume]

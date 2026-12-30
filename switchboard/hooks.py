@@ -72,6 +72,7 @@ from typing import Any, Optional
 
 from . import config
 from . import guidance
+from . import keepalive
 from . import output
 from . import store
 from . import validate
@@ -128,6 +129,7 @@ def settings_file(cwd: Optional[Path] = None) -> Path:
     db = shlex.quote(str(store.db_path(cwd)))
     body = json.dumps(
         {
+            **keepalive.session_settings(cwd),
             # THE DIRECTORY GRANT, and it is not a widening of what an agent may do — it
             # is the places the injected protocol already tells it to write. Claude Code
             # checks Read/Write/Edit against the session's workspace, and a forked

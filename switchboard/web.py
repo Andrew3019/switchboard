@@ -32,7 +32,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Optional
 
-from . import (agentpage, codex, collector, config, conversation, files, limits, newtask,
+from . import (agentpage, codex, collector, config, conversation, files, keepalive, limits, newtask,
                pictures, pulls, refresh, sidechat, stages, store, tasks, terminals, usage, validate, web_stats,
                websocket)
 from .herdr import EVERY_LINE, PANE_ENV, Herdr, HerdrError
@@ -1251,6 +1251,8 @@ class Handler(BaseHTTPRequestHandler):
             cache = self.server.cache
             return self._json(200, cache.work.get(list(cache.discovery.repos.values()),
                                                   cache.status, cache.synced))
+        if url.path == "/api/keepalive":
+            return self._json(200, {"enabled": keepalive.enabled()})
         if url.path == "/api/limits":
             return self._json(200, self.server.cache.limits.get("fresh" in q))
         if url.path == "/api/find":
@@ -1560,6 +1562,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(400, {"error": "Invalid process identity"})
             repos = list(cache.discovery.repos.values())
             return self._json(200, cache.computer.machine.stop(repos, programs))
+        if parts == ["api", "computer", "local", "keepalive", "set"]:
+            if type(body.get("enabled")) is not bool:
+                return self._json(400, {"error": "enabled must be true or false"})
+            keepalive.switch(body["enabled"])
+            return self._json(200, {"ok": True})
         if kind == "herdr" and verb == "start":
             try:
                 cache.herdr.start_server(child_env())

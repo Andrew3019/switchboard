@@ -1,0 +1,6 @@
+{
+  "name": "switchboard-keepalive",
+  "version": "0.1.0",
+  "description": "Keeps an idle agent's prompt cache warm, so that coming back to it is cheap.",
+  "author": { "name": "switchboard" }
+}

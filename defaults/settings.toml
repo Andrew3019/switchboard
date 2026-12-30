@@ -914,6 +914,20 @@ warn_at_tokens = 700000
 # that is started, so agents that were already running keep what they had.
 compact_at_tokens = 1000000
 
+[keepalive]
+# Claude Code forgets a conversation's cached text after an hour, and the next message then
+# pays to store all of it again. A small mod in every Claude Code agent re-reads the
+# conversation while the agent is idle, which costs far less. Nothing shows in the chat.
+#
+# The switch under Settings in `sb web` applies to every repo on this computer, and wins over
+# `enabled` once it has been used. It reaches agents that are already running. The two
+# numbers reach agents started after the change.
+enabled = true
+# Idle minutes before each re-read. Must be under 58.
+after_minutes = 54
+# Hours since the agent's last turn after which it is left alone.
+for_hours = 12
+
 [panel]
 # One collector, many renderers. See switchboard/panel.py — the collector is elected by an
 # flock, publishes `sb status --json` to a file every `display.board_refresh` seconds, and
