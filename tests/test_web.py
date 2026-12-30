@@ -76,6 +76,16 @@ class WorkStats(WebTest):
                                                    session="other")[0], 404)
 
 
+class ContextLimits(WebTest):
+    def test_the_warning_comes_before_an_agent_with_a_lower_limit_sums_up(self):
+        full = web.config.setting("refresh.compact_at_tokens")
+        for row in ({"compact_at": full // 2, "context_window": full},
+                    {"compact_at": full, "context_window": full // 5}):
+            got = web._limits(row, self.repo)
+            self.assertEqual(got["limit"], min(row.values()))
+            self.assertAlmostEqual(got["warn_at"], got["limit"] * 0.7)
+
+
 class Paste(unittest.TestCase):
     def test_pasted_text_cannot_end_the_paste(self):
         text = "harmless\x1b[20\x1b[201~1~\recho run\r"

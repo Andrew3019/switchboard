@@ -414,11 +414,12 @@ class Cache:
 
 def _limits(a: dict, repo: Repo) -> dict:
     """When this agent's conversation is summed up, and when to warn before that."""
-    said = a.get("compact_at") or config.setting("refresh.compact_at_tokens", repo=repo.checkout)
+    full = config.setting("refresh.compact_at_tokens", repo=repo.checkout)
     warn = config.setting("refresh.warn_at_tokens", repo=repo.checkout)
-    window = a.get("context_window")
-    return {"limit": min(said, window or said), "warn_at": min(warn, (window or warn) * 0.7)
-            if window and window < said else warn, "estimate": a.get("compact_at") is None}
+    said = a.get("compact_at") or full
+    limit = min(said, a.get("context_window") or said)
+    return {"limit": limit, "warn_at": min(warn, limit * 0.7) if limit < full else warn,
+            "estimate": a.get("compact_at") is None}
 
 
 def _known(repo: Repo) -> terminals.Known:

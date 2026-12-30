@@ -906,13 +906,13 @@ method = ""
 [refresh]
 # Refreshing an agent's context from its page in `sb web`. Claude Code agents only.
 
-# When the page warns that an agent's context is filling up, in tokens. A model that holds
-# less than `compact_at_tokens` warns at 70% of what it holds.
-warn_at_tokens = 280000
+# When the page warns that an agent's context is filling up, in tokens. An agent that sums
+# up below `compact_at_tokens`, for its model's size or an older setting, warns at 70% of that.
+warn_at_tokens = 700000
 
 # When Claude Code sums the conversation up by itself. Set in the environment of every agent
 # that is started, so agents that were already running keep what they had.
-compact_at_tokens = 400000
+compact_at_tokens = 1000000
 
 [panel]
 # One collector, many renderers. See switchboard/panel.py — the collector is elected by an
