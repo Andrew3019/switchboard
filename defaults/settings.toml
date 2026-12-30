@@ -907,7 +907,7 @@ method = ""
 # Refreshing an agent's context from its page in `sb web`. Claude Code agents only.
 
 # When the page warns that an agent's context is filling up, in tokens. An agent that sums
-# up below `compact_at_tokens`, for its model's size or an older setting, warns at 70% of that.
+# up before this, or below `compact_at_tokens`, warns at 70% of its own limit.
 warn_at_tokens = 700000
 
 # When Claude Code sums the conversation up by itself. Set in the environment of every agent

@@ -77,13 +77,21 @@ class WorkStats(WebTest):
 
 
 class ContextLimits(WebTest):
-    def test_the_warning_comes_before_an_agent_with_a_lower_limit_sums_up(self):
-        full = web.config.setting("refresh.compact_at_tokens")
-        for row in ({"compact_at": full // 2, "context_window": full},
-                    {"compact_at": full, "context_window": full // 5}):
-            got = web._limits(row, self.repo)
-            self.assertEqual(got["limit"], min(row.values()))
-            self.assertAlmostEqual(got["warn_at"], got["limit"] * 0.7)
+    def limits(self, compact_at, window):
+        got = web._limits({"compact_at": compact_at, "context_window": window}, self.repo)
+        return got["limit"], round(got["warn_at"])
+
+    def test_the_warning_comes_before_the_agent_sums_up(self):
+        self.assertEqual(self.limits(1000000, 1000000), (1000000, 700000))
+        self.assertEqual(self.limits(1000000, 200000), (200000, 140000))
+        self.assertEqual(self.limits(400000, 1000000), (400000, 280000))
+        self.assertEqual(self.limits(None, 1000000), (400000, 280000))
+
+    def test_a_repo_that_only_lowers_the_limit_is_still_warned(self):
+        own = self.checkout / ".switchboard" / "settings.toml"
+        own.parent.mkdir(exist_ok=True)
+        own.write_text("[refresh]\ncompact_at_tokens = 500000\n")
+        self.assertEqual(self.limits(500000, 1000000), (500000, 350000))
 
 
 class Paste(unittest.TestCase):
