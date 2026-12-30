@@ -68,7 +68,9 @@ export function Saved({ agents, days }: { agents: Agent[]; days: string[] }) {
   const saved = sum(values.map(v => v.saved));
   const unsaved = [...new Set(values.flatMap(v => v.unsaved))];
   return <>
-    <p className="q">{saved == null ? "Nothing saved yet." : `${saved < 0 ? "Cost" : "Saved"} ${price(Math.abs(saved))} in the last 30 days at API prices, after its own cost.`}</p>
+    <p className="q">{saved == null ? "Nothing saved yet."
+      : saved < 0 ? `Cost ${price(-saved)} more than it saved in the last 30 days, at API prices.`
+      : `Saved ${price(saved)} in the last 30 days at API prices, after its own cost.`}</p>
     {!!unsaved.length && <p className="q">Not counted, no price: {unsaved.join(", ")}</p>}
   </>;
 }
