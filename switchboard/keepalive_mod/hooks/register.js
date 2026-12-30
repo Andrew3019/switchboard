@@ -21,7 +21,7 @@ async function record($, line) {
 }
 
 async function ping($) {
-  const now = Date.now()
+  const now = await $.clock.now()
   if (now - warmAt >= LAPSED || now - turnAt >= settings.for_hours * 3600 * 1000) {
     stopped = true
     return
@@ -59,7 +59,7 @@ export const register = (on) => {
 
   on('turn.step', async function* ($, e, next) {
     if (e.agentId === undefined) {
-      turnAt = warmAt = Date.now()
+      turnAt = warmAt = await $.clock.now()
       model = e.model
       stopped = false
     }
