@@ -45,6 +45,8 @@ READ_TIMEOUT = 900
 CLEAR_WAIT = 20
 LAUNCH_WAIT = 30
 REPORT_MAX = 300
+LINES_MAX = 10
+LINE_MAX = 300
 ITEM = re.compile(r"- (?:\((h\d+)\) )?(\S.*)")
 OWN = re.compile(r"- \(([a-z]+(?::[^)]+)?)\) (\S.*)")
 CHILD = re.compile(r"- ([\w-]+): (\S.*)")
@@ -170,6 +172,13 @@ def submit(b: "Broker", me: str, path: Path) -> dict:
     for x in items:
         if x["section"] == CHILDREN and x["id"][6:] not in children:
             raise ValueError(f"{x['id'][6:]} is not an open child of yours")
+    mine = [x for x in items if x["section"] != REWRITTEN and x["id"] not in r["asked"]]
+    if long := [x for x in mine if len(x["text"]) > LINE_MAX]:
+        raise ValueError(f"over {LINE_MAX} characters, so shorten: "
+                         + "; ".join(_flat(x["text"], 60) for x in long))
+    if (count := sum(x["section"] != CHILDREN for x in mine)) > LINES_MAX:
+        raise ValueError(f"{count} lines is too many for Andrew to check. Write at most 5 for one "
+                         f"piece of work, and never more than {LINES_MAX}")
     before = {x["id"]: x for x in [*r["removed"], *(r["base"] or []), *r["lines"]]}
     for x in items:
         if x["section"] == REWRITTEN and x["id"] not in {*before, *r["asked"]}:
@@ -430,6 +439,7 @@ def _prepare(b: "Broker", name: str) -> None:
         messages.write_text(said)
         handoff.unlink(missing_ok=True)
         text = config.prompt("refresh.start", b.repo, messages=str(messages), handoff=str(handoff),
+                             details=str(folder / "details.md"), lines=LINES_MAX, length=LINE_MAX,
                              sections=", ".join(f"`## {s}`" for s in SECTIONS))
         if store.change_refresh(b.db, name, (WRITING,), preparing=False, said=text,
                                 at=int(time.time())):

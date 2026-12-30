@@ -78,7 +78,9 @@ export function RefreshPanel({ url, repo, agent, refresh: r, after }: {
     const lines = Object.fromEntries(r.lines.map((x, i) => [x.id, { pick: picks[i]!.pick, text: picks[i]!.text, shown: picks[i]!.shown }]));
     if (await go(sending ? "send" : "fresh", { round: r.round, lines })) setPicked({});
   };
-  const sections = [...new Set(r.lines.map((x) => x.section))];
+  const added = r.lines.filter((x) => x.kind === "fact" || x.kind === "question");
+  const sections = [...new Set(r.lines.filter((x) => !added.includes(x)).map((x) => x.section))];
+  const row = (x: HandoffLine) => <Row key={x.id} x={x} repo={repo} agent={agent.name} now={mine(x)} set={(next) => set(x, next)} />;
   const cancel = <button className="b" disabled={busy} onClick={() => go("cancel").then((ok) => ok && setPicked({}))}>Cancel</button>;
   const says = r.preparing ? "Collecting what you told it." : r.closing.length ? `Closing ${r.closing.join(", ")}${r.stopped ? " stopped half way" : ""}.` : r.stopped ? "It ended its turn without handing in its handoff." : SAYS[r.state];
   return (
@@ -96,9 +98,15 @@ export function RefreshPanel({ url, repo, agent, refresh: r, after }: {
           {sections.map((s) => (
             <div key={s}>
               <h4>{s}</h4>
-              {r.lines.filter((x) => x.section === s).map((x) => <Row key={x.id} x={x} repo={repo} agent={agent.name} now={mine(x)} set={(next) => set(x, next)} />)}
+              {r.lines.filter((x) => x.section === s).map(row)}
             </div>
           ))}
+          {added.length > 0 && (
+            <details className="tool" open={added.some((x) => x.mark) || undefined}>
+              <summary>Switchboard also tells it {added.map(called).join(", ")}</summary>
+              {added.map(row)}
+            </details>
+          )}
           {r.removed.length > 0 && (
             <div>
               <h4>Taken out by the agent</h4>
@@ -127,6 +135,12 @@ export function RefreshPanel({ url, repo, agent, refresh: r, after }: {
     </section>
   );
 }
+
+const CALLED: Record<string, string> = { task: "its task", words: "your first words", mail: "who wrote to it", preset: "preset", question: "question", pr: "pull request" };
+const called = (x: HandoffLine) => {
+  const [kind, ...rest] = x.id.split(":");
+  return [CALLED[kind], ...rest].join(" ");
+};
 
 const LABELS: Record<LinePick, string> = { yes: "Yes", change: "Change", no: "No", close: "No and close" };
 const CHOICES: Record<HandoffLine["kind"], LinePick[]> = {
