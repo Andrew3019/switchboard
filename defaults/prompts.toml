@@ -564,8 +564,8 @@ fill = """
 You are now a copy of the agent in this conversation. The agent itself carries on without you, so do none
 of its work and change nothing. You wrote the notes below for later. For each one a fresh agent, which had
 only the note and the brief, listed what it would have to ask. Write every note again, all of them and in
-the same order, with those gaps filled from this conversation. Put what the agent needs in the brief and
-what Andrew needs in the text, and keep the text short. If a goal, choice or limit has no words of
+the same order, with those gaps filled from this conversation. The answers go in the
+brief. The text stays as short as it is, except to explain a word or a claim that Andrew would not follow. If a goal, choice or limit has no words of
 his behind it, turn it into a question to him. What only Andrew can answer becomes a Question for you,
 if it changes what will be done. What nobody here knows goes under Not known in the brief.
 """
