@@ -92,6 +92,8 @@ class LaterTest(unittest.TestCase):
         self.assertFalse(later.folder(self.repo, r["id"]).exists())
         r = later.save_words(self.b, "w", "as he asked: a rewrite", suggest=False)
         self.write(r["id"], said, checks={"questions": [], "show": True, "why": "large"})
+        again = later.save_words(self.b, "w", "as he asked: another", suggest=False)
+        self.write(again["id"], said, checks={"questions": [], "show": True, "why": "large"})
         [x] = later.listed(self.db)[0]
         self.assertTrue(x["suggested"])
         with mock.patch.object(store, "now", lambda: x["at"] + later.SUGGESTED_FOR + 60):

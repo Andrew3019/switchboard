@@ -87,6 +87,7 @@ function useWords(repo: string, note: Later) {
   const timer = useRef<ReturnType<typeof setTimeout>>();
   const sending = useRef<Promise<boolean> | null>(null);
   const left = useRef(false);
+  const store = (next: Words) => localStorage.setItem(key, JSON.stringify({ ...next, rev: Math.max(note.rev, rev.current ?? 0) }));
   const save = (): Promise<boolean> => {
     clearTimeout(timer.current);
     if (sending.current) return sending.current.then((ok) => (ok && unsaved.current ? save() : ok));
@@ -103,7 +104,7 @@ function useWords(repo: string, note: Later) {
       if (unsaved.current === words) {
         unsaved.current = null;
         localStorage.removeItem(key);
-      }
+      } else store(unsaved.current!);
       return true;
     });
     return sending.current;
@@ -132,7 +133,7 @@ function useWords(repo: string, note: Later) {
     type: (part: Partial<Words>) => {
       const next = { ...words, ...part };
       unsaved.current = next;
-      localStorage.setItem(key, JSON.stringify({ ...next, rev: Math.max(note.rev, rev.current ?? 0) }));
+      store(next);
       setTyped(next);
       clearTimeout(timer.current);
       timer.current = setTimeout(save, SAVE_AFTER);

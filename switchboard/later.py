@@ -315,9 +315,9 @@ def _source(b: "Broker", a: dict, session: Optional[str] = None, side: bool = Fa
     return path, theirs if path is not None and path.is_relative_to(theirs) else None
 
 
-def _open_suggestion(db: sqlite3.Connection, agent: str) -> Optional[dict]:
+def _open_suggestion(db: sqlite3.Connection, agent: str, besides: str = "") -> Optional[dict]:
     return next((r for r in _all(db, WRITING, NEW) if r["suggested"] and r["agent"] == agent
-                 and not _ignored(r)), None)
+                 and r["id"] != besides and not _ignored(r)), None)
 
 
 def _begin(b: "Broker", r: dict) -> dict:
@@ -499,7 +499,7 @@ def _check(b: "Broker", r: dict, notes: list[dict]) -> list[dict]:
     """What a fresh agent would have to ask about each note, and whether a suggestion is worth
     showing. Each note is read by an agent of its own."""
     system = b._say("later.check")
-    if r["ask"]["kind"] == "suggested":
+    if r["suggested"]:
         return [_fresh_says(b, f"{system} {b._say('later.judge')}",
                             f"{_shown(notes[0])}\n\n{_elsewhere(b, r['id'])}", _JUDGED)]
 
@@ -550,6 +550,8 @@ def _write(b: "Broker", r: dict) -> None:
     notes = got["notes"]
     if r["ask"]["kind"] == "asked" and not got["he_asked"]:
         r["suggested"] = True
+        if _open_suggestion(b.db, r["agent"], besides=r["id"]):
+            return _drop(b, r, "he did not ask for it, and the agent has a suggestion open")
     if not notes:
         raise ValueError("the copy wrote no note")
     if r["suggested"]:
