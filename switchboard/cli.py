@@ -1539,6 +1539,7 @@ def _task(args, b: Broker, db, h, me: str) -> int:
     verb = args.tcmd
     if verb == "sync":
         r = tasks.sync(db, b.repo)
+        later.tick(b)
         r["comments"] += merging.follow(b, r["prs"])
         _emit(args, f"{len(r['prs'])} open pull request(s), {len(r['no_task'])} of yours "
                     f"with no task" + (f"; not checked: {r['error']}" if r["error"] else "")

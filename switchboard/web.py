@@ -1009,7 +1009,8 @@ def change_later(repo: Repo, note: str, verb: str, body: dict) -> tuple[int, dic
         return 400, {"error": "not a message"}
     return 200, run_sb(repo, ["later-note", "--json", f"--with={json.dumps(told)}", verb,
                               *([] if note == "-" else [note])],
-                       timeout=CLOSE_TIMEOUT if verb in ("start", "talk", "undo") else SB_TIMEOUT)
+                       timeout=CLOSE_TIMEOUT if verb in ("start", "talk", "undo", "issue")
+                       else SB_TIMEOUT)
 
 
 def saved_conversation(repo: Repo, note: str, before: Optional[int],

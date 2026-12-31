@@ -77,12 +77,16 @@ type Words = { title: string; text: string };
 function useWords(repo: string, note: Later) {
   const key = `sb:${repo}:later:${note.id}`;
   const url = laterUrl(repo, note.id, "edit");
-  const [typed, setTyped] = useState<Words | null>(() => JSON.parse(localStorage.getItem(key) || "null"));
+  const [typed, setTyped] = useState<Words | null>(() => {
+    const { rev, ...kept } = JSON.parse(localStorage.getItem(key) || "{}");
+    return rev === note.rev ? kept : null;
+  });
   const [error, setError] = useState<string | null>(null);
   const unsaved = useRef<Words | null>(typed);
   const rev = useRef<number | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>();
   const sending = useRef<Promise<boolean> | null>(null);
+  const left = useRef(false);
   const save = (): Promise<boolean> => {
     clearTimeout(timer.current);
     if (sending.current) return sending.current.then((ok) => (ok && unsaved.current ? save() : ok));
@@ -92,7 +96,7 @@ function useWords(repo: string, note: Later) {
       sending.current = null;
       setError(r.ok ? null : r.error || "no answer");
       if (!r.ok) {
-        timer.current = setTimeout(save, TRY_AGAIN);
+        if (!left.current) timer.current = setTimeout(save, TRY_AGAIN);
         return false;
       }
       rev.current = (r.result as { rev: number }).rev;
@@ -107,6 +111,7 @@ function useWords(repo: string, note: Later) {
   const latest = useRef(save);
   latest.current = save;
   useEffect(() => {
+    left.current = false;
     if (unsaved.current) latest.current();
     const leave = () => {
       if (unsaved.current) post(url, unsaved.current, true);
@@ -114,6 +119,7 @@ function useWords(repo: string, note: Later) {
     window.addEventListener("pagehide", leave);
     return () => {
       window.removeEventListener("pagehide", leave);
+      left.current = true;
       latest.current();
     };
   }, []);
@@ -126,15 +132,10 @@ function useWords(repo: string, note: Later) {
     type: (part: Partial<Words>) => {
       const next = { ...words, ...part };
       unsaved.current = next;
-      localStorage.setItem(key, JSON.stringify(next));
+      localStorage.setItem(key, JSON.stringify({ ...next, rev: Math.max(note.rev, rev.current ?? 0) }));
       setTyped(next);
       clearTimeout(timer.current);
       timer.current = setTimeout(save, SAVE_AFTER);
-    },
-    drop: () => {
-      clearTimeout(timer.current);
-      unsaved.current = null;
-      localStorage.removeItem(key);
     },
   };
 }
@@ -143,7 +144,13 @@ function useWords(repo: string, note: Later) {
 const forIssue = ({ title, text }: Words) => {
   const parts = text.trim().split(/\n\s*\n/);
   const asks = parts.findIndex((p) => p.startsWith("Question for you"));
-  return [title, ...parts.slice(0, asks < 0 ? undefined : asks).filter((p) => !/\byou (said|added|answered|wrote)\b/i.test(p))].join("\n\n");
+  let quoting = false;
+  const his = (p: string) => {
+    const said = quoting || /\byou (said|added|answered|wrote)\b/i.test(p);
+    if (said && (p.match(/["\u201c\u201d]/g)?.length ?? 0) % 2) quoting = !quoting;
+    return said;
+  };
+  return [title, ...parts.slice(0, asks < 0 ? undefined : asks).filter((p) => !his(p))].join("\n\n");
 };
 
 function IssueWindow({ words, file, onClose }: { words: Words; file: (text: string) => Promise<string | null>; onClose: () => void }) {
@@ -212,15 +219,19 @@ export function LaterNote({ repo, id, now, back }: { repo: RepoState; id: string
 
 /** `acting` keeps a note on the page while what was pressed takes it off the list. */
 function Note({ repo, note, now, back, acting }: { repo: string; note: Later; now: number; back: string; acting: MutableRefObject<boolean> }) {
-  const { words, type, save, drop, error: unsaved } = useWords(repo, note);
+  const { words, type, save, error: unsaved } = useWords(repo, note);
   const [say, setSay] = useState("");
   const [files, setFiles] = useState(false);
   const [doing, setDoing] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<Saved | "issue" | null>(null);
+  const asked = useRef(note.changes);
   useEffect(() => {
-    if (note.writing && doing === "change") setDoing(null);
-  }, [note.writing, doing]);
+    if (doing === "change" && note.changes > asked.current) setDoing(null);
+  }, [note.changes, doing]);
+  useEffect(() => {
+    if (note.unchanged) setSay((was) => was || note.unchanged!);
+  }, [note.unchanged, note.changes]);
   const writing = note.writing || doing === "change";
   const off = writing || Boolean(doing);
   const act = async (verb: string, body = {}): Promise<Result> => {
@@ -228,13 +239,13 @@ function Note({ repo, note, now, back, acting }: { repo: string; note: Later; no
     setDoing(verb);
     setError(null);
     const r = (await save()) ? await post(laterUrl(repo, note.id, verb), body) : { ok: false, error: "Your changes could not be saved, so nothing was done." };
-    if (r.ok) drop();
     if (!r.ok || verb !== "change") setDoing(null);
     if (!r.ok) setError(r.error || "That did not work.");
     if (!r.ok || verb === "keep" || verb === "change") acting.current = false;
     return r;
   };
   const change = async () => {
+    asked.current = note.changes;
     if (say.trim() && !off && (await act("change", { say: say.trim() })).ok) setSay("");
   };
   const start = async (verb: "start" | "talk") => {
@@ -260,7 +271,7 @@ function Note({ repo, note, now, back, acting }: { repo: string; note: Later; no
     <section className="card opened" aria-label="Note">
       <div className="scr">
         <div className={`ce note${writing ? " busy" : ""}`}>
-          <Tall className="txt ttl" rows={1} aria-label="Title" readOnly={writing} value={words.title}
+          <Tall className="txt ttl" rows={1} aria-label="Title" readOnly={off} value={words.title}
             onChange={(e) => type({ title: e.target.value.replace(/\n/g, " ") })} onKeyDown={(e) => e.key === "Enter" && e.preventDefault()} />
           <div className="of">
             <span>
@@ -278,7 +289,7 @@ function Note({ repo, note, now, back, acting }: { repo: string; note: Later; no
                 : <button key={i} className="agr" onClick={() => openFile(f)}>{row(f)}</button>)}
             </div>
           )}
-          <Tall className="txt" rows={3} aria-label="Note" readOnly={writing} value={words.text} onChange={(e) => type({ text: e.target.value })} />
+          <Tall className="txt" rows={3} aria-label="Note" readOnly={off} value={words.text} onChange={(e) => type({ text: e.target.value })} />
         </div>
       </div>
       <div className="ftb">

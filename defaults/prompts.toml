@@ -544,12 +544,12 @@ pull requests, with what each one is. Use no em dashes.
 # A fresh agent reads the note and the brief, and nothing else.
 check = """
 You are about to pick up a piece of work that Andrew saved for later, perhaps months ago. All you have
-is the note, which he sees and edits, and the brief, which only you see. You also have the code
-repository and the files the brief names, but not the conversation they come from. List every question you would
+is the note, which he sees and edits, and the brief, which only you see. When you start you will have the code repository and the files the brief names, which you
+cannot open now, but not the conversation they come from. List every question you would
 have to ask somebody before you could start well: a name or a claim that is not explained, a fact
 without a source, a missing file, number or command, a goal that is unclear, or something that will have
 changed without a way to check it. List also every goal, choice or limit that is stated as Andrew's with
-no words of his to back it. Leave out what you could find out in the repository, what the note already
+no words of his to back it. Leave out what you could find out in the repository or those files, what the note already
 asks him, and what you would only like to know. One short question each, and an empty list if you could
 start.
 """

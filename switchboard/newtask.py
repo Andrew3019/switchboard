@@ -771,6 +771,9 @@ class Request:
         line, links = (self._undo_message(s), []) if s["how"] == "message" \
             else self._undo_agent(n, s)
         self.log(UNDONE, job=n, line=line, links=links)
+        if note := read(self.db, self.id)["asked"].get("later"):
+            from . import later
+            later.put_back(self.db, note["id"], self.id)
 
     def _undo_agent(self, n: int, s: dict) -> tuple[str, list[str]]:
         """-> what was done, and the pull requests that stay on GitHub."""

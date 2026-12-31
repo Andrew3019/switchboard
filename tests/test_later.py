@@ -114,10 +114,26 @@ class LaterTest(unittest.TestCase):
         brief = (self.repo / ".switchboard" / "briefs" / name / "brief.md").read_text()
         self.assertLess(brief.index("Only the small part."), brief.index("One, in full."))
         self.assertLess(brief.index("One, in full."), brief.index("All of it."))
-        with mock.patch.object(newtask.Request, "undo") as undo:
-            later.undo(self.b, r["id"])
-        undo.assert_called_once_with(0)
+        with mock.patch.object(newtask.Request, "_undo_agent", lambda *a: ("Stopped it.", [])):
+            newtask.Request(self.b, f"later-{r['id']}-1").undo(0)
         self.assertEqual(self.titles(), ["One", "Two"])
+
+    def test_a_change_that_fails_loses_neither_his_edits_nor_what_he_asked(self):
+        r = later.save_words(self.b, "w", "save it", suggest=False)
+        self.write(r["id"], {"he_asked": True, "notes": [note("One")]})
+        later.edit(self.b, r["id"], "One ", "His own line.")
+        later.change(self.b, r["id"], "shorter title")
+        with mock.patch.object(later, "_copy_says", side_effect=ValueError("no login")):
+            later.run(self.b, r["id"])
+        [x] = later.listed(self.db)[0]
+        self.assertEqual((x["title"], x["text"], x["writing"], x["unchanged"]),
+                         ("One ", "His own line.", False, "shorter title"))
+        later.change(self.b, r["id"], "shorter title")
+        self.write(r["id"], note("1", text="His own line."))
+        brief = later._brief(self.b, later.get(self.db, r["id"]), False)
+        self.assertIn("One, in full.", brief)
+        later.undo(self.b, r["id"])
+        self.assertEqual(self.titles(), ["One "])
 
 
 if __name__ == "__main__":

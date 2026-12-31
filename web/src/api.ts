@@ -360,6 +360,9 @@ export type Later = {
   /** The copy is writing or changing it, so nobody else may. */
   writing: boolean;
   rev: number;
+  /** How often a change was asked for, and what was asked when the last one failed. */
+  changes: number;
+  unchanged: string | null;
   agent: string | null;
   agent_at: number | null;
   task: string | null;

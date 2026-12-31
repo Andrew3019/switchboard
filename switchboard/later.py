@@ -59,7 +59,7 @@ PICTURE = re.compile(rf"\[picture (/[^\]]+/{pictures.NAME.pattern})\]")
 # undoing that change puts back, and `before` is the state undoing a removal does.
 BLANK = {"n": 0, "rev": 0, "tries": 0, "starts": 0, "title": "", "text": "", "brief": "",
          "written": None, "suggested": False, "busy": None, "was": None, "before": None,
-         "line": None, "agent": None, "agent_at": None, "task": None, "seen": None, "entry": None,
+         "line": None, "changes": 0, "unchanged": None, "agent": None, "agent_at": None, "task": None, "seen": None, "entry": None,
          "ask": None, "until": None, "cwd": None, "head": None, "session": None, "tool": None,
          "flags": (), "lost": (), "request": None}
 
@@ -123,6 +123,7 @@ def listed(db: sqlite3.Connection) -> tuple[list[dict], Optional[dict]]:
         line["undo"] = None
     return [{"id": r["id"], "title": r["title"], "text": r["text"], "at": r["created_at"],
              "kept": r["state"] == KEPT, "suggested": r["suggested"], "rev": r["rev"],
+             "changes": r["changes"], "unchanged": r["unchanged"],
              "writing": r["state"] == WRITING or bool(r["busy"]),
              "agent": r["agent"], "agent_at": r["agent_at"], "task": r["task"],
              "entry": r["entry"], "files": r["files"]} for r in shown], line
@@ -314,9 +315,9 @@ def _source(b: "Broker", a: dict, session: Optional[str] = None, side: bool = Fa
     return path, theirs if path is not None and path.is_relative_to(theirs) else None
 
 
-def _open_suggestion(db: sqlite3.Connection, agent: str, besides: str = "") -> Optional[dict]:
+def _open_suggestion(db: sqlite3.Connection, agent: str) -> Optional[dict]:
     return next((r for r in _all(db, WRITING, NEW) if r["suggested"] and r["agent"] == agent
-                 and r["id"] != besides and not _ignored(r)), None)
+                 and not _ignored(r)), None)
 
 
 def _begin(b: "Broker", r: dict) -> dict:
@@ -456,7 +457,10 @@ def _fresh_says(b: "Broker", system: str, body: str, schema: dict) -> dict:
     spec = roles.get_or_fallback(b.roles, newtask.WORKER, b.repo).spec(None)
     if spec.codex_provider:
         spec = models.load(b.repo).resolve(config.setting("dispatch.model", repo=b.repo))
-    return dispatcher.call(spec, system, body, schema, RUN_TIMEOUT)
+    try:
+        return dispatcher.call(spec, system, body, schema, RUN_TIMEOUT)
+    except dispatcher.NoAnswer as e:
+        raise dispatcher.NoAnswer(str(e).replace("The dispatcher", "The agent")) from None
 
 
 def _what_he_saved(b: "Broker", r: dict) -> str:
@@ -495,7 +499,7 @@ def _check(b: "Broker", r: dict, notes: list[dict]) -> list[dict]:
     """What a fresh agent would have to ask about each note, and whether a suggestion is worth
     showing. Each note is read by an agent of its own."""
     system = b._say("later.check")
-    if r["suggested"]:
+    if r["ask"]["kind"] == "suggested":
         return [_fresh_says(b, f"{system} {b._say('later.judge')}",
                             f"{_shown(notes[0])}\n\n{_elsewhere(b, r['id'])}", _JUDGED)]
 
@@ -519,14 +523,18 @@ def _links(note: dict) -> list[dict]:
              "url": x["url"]} for x in note["links"] if x["url"].startswith(("https://", "http://"))]
 
 
-def _fill(r: dict, at: Path, note: dict) -> None:
-    """Put what the copy wrote into a row, with its files and links after the conversation."""
+def _fill(r: dict, at: Path, note: dict, known: frozenset = frozenset()) -> None:
+    """Put what the copy wrote into a row, with its files and links after the conversation.
+
+    `known` is where the files it already has were."""
     first = [f for f in r["files"] if f["kind"] in ("conversation", "code")]
     named = [*note["files"], *({"path": p, "what": "A picture"}
                                for p in PICTURE.findall(note["text"]))]
+    named = [f for f in named if str(Path(r["cwd"] or "/", Path(f["path"]).expanduser()).resolve())
+             not in known]
     files = _keep_files(at, r["cwd"], named)
     r.update(title=dispatcher.flat(note["title"], 120), text=note["text"].strip(),
-             brief=note["brief"].strip(), written=note["text"].strip(), rev=r["rev"] + 1,
+             brief=note["brief"].strip(), rev=r["rev"] + 1,
              lost=[f for f in files if f["kind"] == "lost"],
              files=[*first[:1], *(f for f in files if f["kind"] == "file"), *_links(note),
                     *first[1:]])
@@ -542,23 +550,32 @@ def _write(b: "Broker", r: dict) -> None:
     notes = got["notes"]
     if r["ask"]["kind"] == "asked" and not got["he_asked"]:
         r["suggested"] = True
-        if _open_suggestion(b.db, r["agent"], besides=r["id"]):
-            return _drop(b, r, "he did not ask for it, and the agent has a suggestion open")
     if not notes:
         raise ValueError("the copy wrote no note")
     if r["suggested"]:
         notes = notes[:1]
     checked = _check(b, r, notes)
-    if r["suggested"] and not checked[0]["show"]:
+    if not checked[0].get("show", True):
         return _drop(b, r, checked[0]["why"])
     if any(c["questions"] for c in checked):
         body = "\n\n".join(
             f"## Note {n}\n\n{json.dumps(note, ensure_ascii=False)}\n\nIt would have to ask:\n"
             + ("\n".join(f"- {q}" for q in c["questions"]) or "(nothing)")
             for n, (note, c) in enumerate(zip(notes, checked), 1))
-        again = _copy_says(b, r, f"{b._say('later.fill')}\n\n{what}\n\n{rules}\n\n{body}",
-                           _NOTES)["notes"]
-        notes = again if len(again) == len(notes) else notes
+        try:
+            again = _copy_says(b, r, f"{b._say('later.fill')}\n\n{what}\n\n{rules}\n\n{body}",
+                               _NOTES)["notes"]
+        except ValueError as e:
+            store.log_event(b.db, kind="later_gaps_not_filled", agent=r["agent"], note=r["id"],
+                            error=str(e))
+            again = []
+        if len(again) == len(notes):
+            notes = again
+        else:
+            for note, c in zip(notes, checked):
+                if c["questions"]:
+                    note["brief"] += "\n\n## Still open\n\n" + "\n".join(
+                        f"- {q}" for q in c["questions"])
     rows = [r]
     for n in range(1, len(notes)):
         x = {**r, "id": secrets.token_hex(4), "n": n}
@@ -572,7 +589,7 @@ def _write(b: "Broker", r: dict) -> None:
         rows.append(x)
     for x, note in zip(rows, notes):
         _fill(x, folder(b.repo, x["id"]), note)
-        x.update(state=NEW, touched_at=store.now())
+        x.update(state=NEW, touched_at=store.now(), written=x["text"])
     with store.mutation(b.db):
         for x in rows:
             _put(b.db, x)
@@ -596,12 +613,10 @@ def _rewrite(b: "Broker", r: dict) -> None:
         _fresh_says(b, say, now, _NOTE)
     at = folder(b.repo, r["id"])
     kept = [f for f in r["files"] if f["kind"] in ("file", "link")]
-    was = {k: r[k] for k in ("title", "text", "brief", "written", "files")}
-    known = {f.get("was") for f in kept} | {f.get("path") for f in kept} | {f.get("url") for f in kept}
-    note["files"] = [f for f in note["files"]
-                     if str(Path(r["cwd"] or "/", Path(f["path"]).expanduser())) not in known]
-    note["links"] = [x for x in note["links"] if x["url"] not in known]
-    _fill(r, at, note)
+    was = {k: r[k] for k in ("title", "text", "brief", "files")}
+    has = frozenset(f.get(k) for f in kept for k in ("was", "path", "url"))
+    note["links"] = [x for x in note["links"] if x["url"] not in has]
+    _fill(r, at, note, has)
     first = r["files"][:1] if r["files"][:1] and r["files"][0]["kind"] == "conversation" else []
     r["files"] = [*first, *kept, *r["files"][len(first):]]
     r.update(was=was, busy=None, touched_at=store.now(),
@@ -667,7 +682,7 @@ def _failed(b: "Broker", r: dict, why: str) -> None:
             f"This is only what was saved, because the note could not be written: {why}."])))
         r["written"] = r["text"]
     else:
-        r.update(busy=None, line=_line("failed", f"The note was not changed: {why}.", "", "",
+        r.update(busy=None, unchanged=r["busy"], line=_line("failed", f"The note was not changed: {why}.", "", "",
                                        undo=False))
     with store.mutation(b.db):
         _put(b.db, r)
@@ -676,7 +691,8 @@ def _failed(b: "Broker", r: dict, why: str) -> None:
 def tick(b: "Broker") -> None:
     """Take up what a process that died left half done."""
     for r in _all(b.db, WRITING, NEW, KEPT, STARTING):
-        if not (r["state"] in (WRITING, STARTING) or r["busy"]) or _alive(b.repo, r):
+        if not (r["state"] in (WRITING, STARTING) or r["busy"]) or _alive(b.repo, r) \
+                or get(b.db, r["id"]) != r:
             continue
         if r["tries"] + 1 >= TRIES:
             if r["state"] == STARTING:
@@ -684,10 +700,14 @@ def tick(b: "Broker") -> None:
             else:
                 _failed(b, r, "it stopped three times before it was finished")
         else:
-            r.update(tries=r["tries"] + 1, at=store.now())
             with store.mutation(b.db):
+                r.update(tries=r["tries"] + 1, at=store.now())
                 _put(b.db, r)
             launch(b, r["id"])
+    for r in _all(b.db, GONE):
+        if (r["line"] or {}).get("did") == "started" and store.now() < r["line"]["until"] + 86400 \
+                and newtask.read(b.db, r["request"])["jobs"][0]["state"] == "undone":
+            put_back(b.db, r["id"], r["request"])
 
 
 # -- what Andrew does ------------------------------------------------------
@@ -696,7 +716,7 @@ def tick(b: "Broker") -> None:
 def edit(b: "Broker", nid: str, title: str, text: str) -> dict:
     r = get(b.db, nid)
     line = None if (r["line"] or {}).get("did") in ("changed", "failed") else r["line"]
-    r = _change(b.db, nid, (NEW, KEPT), title=" ".join(title.split()), text=text, was=None,
+    r = _change(b.db, nid, (NEW, KEPT), title=re.sub(r"[\r\n]+", " ", title), text=text, was=None,
                 line=line, rev=r["rev"] + 1, touched_at=store.now())
     return {"rev": r["rev"]}
 
@@ -707,7 +727,9 @@ def keep(b: "Broker", nid: str) -> dict:
 
 
 def change(b: "Broker", nid: str, say: str) -> dict:
-    _change(b.db, nid, (NEW, KEPT), busy=say, at=store.now(), tries=0, line=None)
+    r = get(b.db, nid)
+    _change(b.db, nid, (NEW, KEPT), busy=say, at=store.now(), tries=0, line=None, unchanged=None,
+            changes=r["changes"] + 1)
     launch(b, nid)
     return {}
 
@@ -767,6 +789,8 @@ def _settle(b: "Broker", r: dict) -> Optional[dict]:
     job = next(iter(seen["jobs"]), None) if seen else None
     with store.mutation(b.db):
         r = get(b.db, r["id"])
+        if r["state"] != STARTING:
+            return job
         if job and job["state"] in ("started", "undelivered"):
             r.update(state=GONE, line=_line("started", "Started ", r["title"], " from Later.",
                                             undo=True, until=job["undo_until"]))
@@ -774,6 +798,15 @@ def _settle(b: "Broker", r: dict) -> Optional[dict]:
             r.update(state=r["before"])
         _put(b.db, r)
     return job
+
+
+def put_back(db: sqlite3.Connection, nid: str, rid: str) -> None:
+    """Return a note to the list, because the start `rid` was undone."""
+    with store.mutation(db):
+        r = get(db, nid)
+        if r["state"] == GONE and r["request"] == rid:
+            r.update(state=r["before"], line=None)
+            _put(db, r)
 
 
 def undo(b: "Broker", nid: str) -> dict:
@@ -814,7 +847,7 @@ def _brief(b: "Broker", r: dict, talk: bool) -> str:
     """Everything a fresh agent is given, in the order it should count."""
     at = folder(b.repo, r["id"])
     who = f"{r['agent']} wrote it from their conversation" if r["agent"] else \
-        "he typed it himself, and no agent added to it"
+        "he typed it himself"
     out = [f"# {r['title']}",
            f"Andrew saved this for later on {_day(r['created_at'])}, {dispatcher.ago(r['created_at'])}. "
            f"A copy of {who}. " if r["agent"] else
@@ -835,7 +868,8 @@ def _brief(b: "Broker", r: dict, talk: bool) -> str:
             + (f" origin/{main} has {since.strip()} commits since. `git log --oneline "
                f"{r['head'][:12]}..origin/{main}` lists them." if since else ""))
     if r["brief"]:
-        out.append(f"## The brief\n\nWritten on {_day(r['created_at'])} by the copy of {r['agent']}, "
+        by = f"the copy of {r['agent']}" if r["agent"] else "an agent he had change his note"
+        out.append(f"## The brief\n\nWritten on {_day(r['created_at'])} by {by}, "
                    f"so it is only as true as that day.\n\n{r['brief']}")
     saved = []
     for f in r["files"]:

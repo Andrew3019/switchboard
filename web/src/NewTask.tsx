@@ -160,6 +160,8 @@ export function NewTask({ state, from, focus }: { state: State; from: From; focu
     if (!r.ok) setPending((all) => all.map((x) => (x.id === p.id ? { ...x, error: r.error || "no answer" } : x)));
   }
 
+  const withBox = (words: string) => [words, localStorage.getItem(key)].filter(Boolean).join("\n\n");
+
   async function later() {
     if (Date.now() - last.current < 1000) return;
     last.current = Date.now();
@@ -168,7 +170,7 @@ export function NewTask({ state, from, focus }: { state: State; from: From; focu
     const r = await saveTyped(repo, words, hint?.id ?? null);
     setFailedLater(r.ok ? null : r.error || "no answer");
     if (r.ok) setHeld(null);
-    else if (!localStorage.getItem(key)) setText(words);
+    else setText(withBox(words));
   }
 
   const requests = state.repos.flatMap((repo) => repo.requests.map((x) => ({ x, repo }))).sort((a, b) => a.x.at - b.x.at);
@@ -194,7 +196,7 @@ export function NewTask({ state, from, focus }: { state: State; from: From; focu
               repo={repo}
               line={lately}
               hide={() => setHiddenLine(lately.at)}
-              giveBack={(t) => !localStorage.getItem(key) && write(t)}
+              giveBack={(t) => write(withBox(t))}
             />
           )}
           {unsaved && (
