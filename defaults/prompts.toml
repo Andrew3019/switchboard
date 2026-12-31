@@ -519,11 +519,12 @@ rules = """
 Write one note, unless his words ask for separate ones. A list he wants kept is one note with a
 numbered list, whole and in its order. Each note has these parts. TITLE: what it is, in under 70
 characters, plain enough to know it again in a year. TEXT: what Andrew reads and edits, plain text with
-no markdown, in two to four short paragraphs with an empty line between them. Call him "you". First
-what this is and why it came up, in words that need no memory of this conversation, with no name, number
+no markdown. He skims, so keep it under 90 words without a list, in short paragraphs with an empty line
+between them. An item of a list is one short line. Details go in the brief. Call him "you". First what
+this is and why it came up, in words that need no memory of this conversation, with no name, number
 or label left unexplained. Then where it stood: what was done or decided, and what was not, such as "Nobody has
 looked into it yet". Then, if he said something about it, a paragraph that starts with You said: and
-quotes his exact words. State a goal, a choice or a limit only if he said it himself. If you inferred
+quotes his exact words. His words go nowhere else in the text. State a goal, a choice or a limit only if he said it himself. If you inferred
 it, or if what he wants done is not clear from his words, do not state it: end the note with a paragraph
 that starts with Question for you: and asks him. Ask only what changes what will be done, at most two
 questions, one paragraph each, and none when his words settle it. Nothing comes after the questions.

@@ -1,4 +1,4 @@
-import { ReactNode, TextareaHTMLAttributes, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { MutableRefObject, ReactNode, TextareaHTMLAttributes, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AgentFull, Later, RepoState, Result, ago, enc, getJSON, laterHref, post, safeUrl, span, taskHref } from "./api";
 import { Conversation } from "./Conversation";
 import { useEscape } from "./hooks";
@@ -143,7 +143,7 @@ function useWords(repo: string, note: Later) {
 const forIssue = ({ title, text }: Words) => {
   const parts = text.trim().split(/\n\s*\n/);
   const asks = parts.findIndex((p) => p.startsWith("Question for you"));
-  return [title, ...parts.slice(0, asks < 0 ? undefined : asks).filter((p) => !/^(You said|You added)\b/.test(p))].join("\n\n");
+  return [title, ...parts.slice(0, asks < 0 ? undefined : asks).filter((p) => !/\byou (said|added|answered|wrote)\b/i.test(p))].join("\n\n");
 };
 
 function IssueWindow({ words, file, onClose }: { words: Words; file: (text: string) => Promise<string | null>; onClose: () => void }) {
@@ -201,12 +201,17 @@ function SavedConversation({ repo, note, onClose }: { repo: string; note: Later;
 /** One note, open on the right. `back` is where Esc and removing it go. */
 export function LaterNote({ repo, id, now, back }: { repo: RepoState; id: string; now: number; back: string }) {
   useEscape(() => go(back));
-  const note = repo.later.find((x) => x.id === id);
+  const known = useRef<Later>();
+  const acting = useRef(false);
+  const listed = repo.later.find((x) => x.id === id);
+  if (listed) known.current = listed;
+  const note = listed ?? (acting.current && known.current?.id === id ? known.current : undefined);
   if (!note) return <NotThere what="That note is not in Later." />;
-  return <Note key={id} repo={repo.id} note={note} now={now} back={back} />;
+  return <Note key={id} repo={repo.id} note={note} now={now} back={back} acting={acting} />;
 }
 
-function Note({ repo, note, now, back }: { repo: string; note: Later; now: number; back: string }) {
+/** `acting` keeps a note on the page while what was pressed takes it off the list. */
+function Note({ repo, note, now, back, acting }: { repo: string; note: Later; now: number; back: string; acting: MutableRefObject<boolean> }) {
   const { words, type, save, drop, error: unsaved } = useWords(repo, note);
   const [say, setSay] = useState("");
   const [files, setFiles] = useState(false);
@@ -219,12 +224,14 @@ function Note({ repo, note, now, back }: { repo: string; note: Later; now: numbe
   const writing = note.writing || doing === "change";
   const off = writing || Boolean(doing);
   const act = async (verb: string, body = {}): Promise<Result> => {
+    acting.current = true;
     setDoing(verb);
     setError(null);
     const r = (await save()) ? await post(laterUrl(repo, note.id, verb), body) : { ok: false, error: "Your changes could not be saved, so nothing was done." };
     if (r.ok) drop();
     if (!r.ok || verb !== "change") setDoing(null);
     if (!r.ok) setError(r.error || "That did not work.");
+    if (!r.ok || verb === "keep" || verb === "change") acting.current = false;
     return r;
   };
   const change = async () => {
