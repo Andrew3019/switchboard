@@ -71,9 +71,10 @@ def _short(text: str) -> str:
         f"{text[:MESSAGE_MAX]} (cut: {len(text) - MESSAGE_MAX} more characters)"
 
 
-def his_messages(db: sqlite3.Connection, a: dict, checkout: Path) -> str:
+def his_messages(db: sqlite3.Connection, a: dict, checkout: Path,
+                 until: Optional[float] = None) -> str:
     """Every message Andrew gave this agent and every one from its parent, from all its
-    conversations, shortened."""
+    conversations, shortened. None that is later than `until`."""
     mail = conversation.Mail(db, a["name"])
     switched = config.prompt("notify.hands_free", checkout)
     task = " ".join((a["task"] or "").split())
@@ -81,7 +82,8 @@ def his_messages(db: sqlite3.Connection, a: dict, checkout: Path) -> str:
     for past in [*store.past_sessions(db, a["name"], a["created_at"]), a]:
         path = agentpage.transcript({**a, **past}, checkout)
         for e in conversation.read(path, mail, since=0)["entries"] if path else ():
-            if e["kind"] != "user" or e["text"] == switched:
+            if e["kind"] != "user" or e["text"] == switched \
+                    or (until and (e["at"] or 0) > until):
                 continue
             who = e["from"] or HUMAN
             if e["from"] is None and task and task in " ".join(e["text"].split()):

@@ -932,3 +932,21 @@ a.chip:hover { border-color: var(--ink); }
 .files .token.string, .files .token.attr-value { color: var(--ok); }
 .files .token.comment { color: var(--ink3); font-style: italic; }
 .files .token.number, .files .token.function { color: var(--ink2); font-weight: 550; }
+
+/* Later */
+.ch.two2 { gap: 4px; padding-left: 8px; }
+.ch.two2 button { height: 28px; padding: 0 8px; border-radius: 6px; font-weight: 600; color: var(--ink3); display: flex; align-items: center; gap: 7px; }
+.ch.two2 button:hover { background: var(--hover); }
+.ch.two2 [aria-pressed="true"] { color: var(--ink); }
+.ch.two2 [aria-pressed="false"] .n { color: var(--ink3); }
+.note textarea.txt { border-color: transparent; background: none; padding: 6px 10px; margin: 0 -11px; width: calc(100% + 22px); overflow: hidden; font-size: 15px; line-height: 1.6; border-radius: 8px; }
+.note textarea.txt:hover { background: var(--hover); }
+.note textarea.txt:focus { background: var(--pane); }
+.note textarea.ttl { font-size: 24px; line-height: 31px; letter-spacing: -.016em; font-weight: 600; padding-block: 3px; }
+.note .of { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 2px 0 8px; font-size: 12.5px; color: var(--ink3); }
+.note .saved { display: grid; gap: 1px; margin: 0 0 8px; font-size: 13px; }
+.note .say1 { display: flex; gap: 8px; }
+.note .say1 .fi { height: 32px; flex: 1; width: auto; padding: 0 10px; }
+.note.busy .txt { opacity: .45; }
+.cpop .pair { display: flex; gap: 4px; padding: 4px; }
+.it .s.sug { color: var(--youTx); }

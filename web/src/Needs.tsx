@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { Question, RepoState, State, TaskPR, post, enc, plural, pullHref, span, taskHref, taskName } from "./api";
 import { Glyph, Mark } from "./marks";
+import { useStored } from "./hooks";
+import { LaterCount, LaterList } from "./Later";
 import { AgentLink, agentHref } from "./parts";
 import { Dialog } from "./Window";
 
@@ -85,16 +87,19 @@ function Between({ q, repo, now }: { q: Question; repo: RepoState; now: number }
 
 export function NeedsCard({ state, rows, hash, children }: { state: State; rows: Need[]; hash: string; children?: React.ReactNode }) {
   const [asking, setAsking] = useState(false);
+  const repo = state.repos[0];
+  const [tab, setTab] = useStored<"needs" | "later">(`sb:${repo.id}:left-tab`, "needs");
   const between = state.repos.flatMap((r) => r.between.map((q) => ({ q, r })));
   const stuck = rows.filter((n) => n.kind === "stuck").length;
   return (
-    <section className="card" aria-label="Needs you">
-      <div className="ch">
-        Needs you <span className="cnt">{rows.length}</span>
+    <section className="card" aria-label={tab === "later" ? "Later" : "Needs you"}>
+      <div className="ch two2">
+        <button aria-pressed={tab === "needs"} onClick={() => setTab("needs")}>Needs you <span className="cnt">{rows.length}</span></button>
+        <button aria-pressed={tab === "later"} onClick={() => setTab("later")}>Later <LaterCount notes={repo.later} /></button>
         <span className="sp" />
         {stuck > 0 && <span className="bad stuck-n">{stuck} stuck</span>}
       </div>
-      <div className="scr needs-list">
+      {tab === "later" ? <LaterList repo={repo.id} notes={repo.later} now={state.now} hash={hash} /> : <div className="scr needs-list">
         {rows.length === 0 && <div className="lab">Nothing waits on you.</div>}
         {rows.map((n) => (
           <a key={n.key} href={n.href} className={`it${n.href === hash ? " on" : ""}`} title={n.title}
@@ -108,7 +113,7 @@ export function NeedsCard({ state, rows, hash, children }: { state: State; rows:
         {between.length > 0 && (
           <div className="lab"><button className="lk" onClick={() => setAsking(true)}>{plural(between.length, "question")} between agents</button></div>
         )}
-      </div>
+      </div>}
       {children}
       {asking && (
         <Dialog title="Questions between agents" onClose={() => setAsking(false)}>

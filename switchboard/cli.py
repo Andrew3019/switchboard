@@ -39,6 +39,7 @@ from . import plugins as plugins_mod
 from . import pr_comment
 from . import presets as presets_mod
 from . import pulls
+from . import later
 from . import refresh
 from . import roles as roles_mod
 from . import stages
@@ -515,6 +516,24 @@ def build_parser() -> argparse.ArgumentParser:
                                      "cancel", "run"])
     rf.add_argument("agent")
     rf.add_argument("--picks", type=json.loads, default={}, metavar="JSON",
+                    help=argparse.SUPPRESS)
+
+    lt = cmd("later", help="save something for later, for Andrew to come back to",
+             description="Pass on what Andrew asked to save, in his words. A copy of you writes "
+                         "the note from this conversation, so add nothing and carry on.")
+    lt.add_argument("words", help="his exact words, or with --ask the question")
+    how = lt.add_mutually_exclusive_group()
+    how.add_argument("--suggest", action="store_true",
+                     help="he did not ask: suggest one large thing, outside your task, that would "
+                          "otherwise be lost. Say what it is")
+    how.add_argument("--ask", metavar="NOTE",
+                     help="ask a copy of the agent that a note is from. It can take minutes")
+
+    ln = cmd("later-note", hidden=True, help="what sb web does with a note in Later")
+    ln.add_argument("lcmd", choices=["run", "quote", "typed", "edit", "keep", "change", "start",
+                                     "talk", "issue", "remove", "undo"])
+    ln.add_argument("note", nargs="?")
+    ln.add_argument("--with", dest="body", type=json.loads, default={}, metavar="JSON",
                     help=argparse.SUPPRESS)
 
     es = cmd("escalate", help="re-ask the human a question nobody else answered",
@@ -1055,6 +1074,9 @@ def _validate(args) -> None:
         if args.target == broker_mod.HUMAN:
             validate.human_question(args.parts)
 
+    elif cmd == "later":
+        args.words = validate.text(args.words, "the words")
+
     elif cmd == "answer":
         args.answer = validate.text(args.answer, "answer")
 
@@ -1192,7 +1214,7 @@ def _validate_plugin(args) -> None:
 #
 # `workspace` left the list with `workspace new`: what is left of the verb reads and tears
 # down, and a store too old to spawn into is exactly when a human still needs both.
-_NEEDS_FRESH_SCHEMA = {"new", "delegate", "restore", "task", "update", "pr"}
+_NEEDS_FRESH_SCHEMA = {"new", "later", "later-note", "delegate", "restore", "task", "update", "pr"}
 
 
 # Markers that say the typing is not being done by a human, any one of which is enough.
@@ -1517,6 +1539,7 @@ def _task(args, b: Broker, db, h, me: str) -> int:
     verb = args.tcmd
     if verb == "sync":
         r = tasks.sync(db, b.repo)
+        later.tick(b)
         r["comments"] += merging.follow(b, r["prs"])
         _emit(args, f"{len(r['prs'])} open pull request(s), {len(r['no_task'])} of yours "
                     f"with no task" + (f"; not checked: {r['error']}" if r["error"] else "")
@@ -2064,6 +2087,7 @@ def _main(argv: Optional[list[str]], capture: dict[str, Any]) -> int:
         gone = sorted(a.name for a in snap.agents if a.gone)
         woken = b.wake_expired_waits(a.name for a in snap.agents if a.wait_expired)
         merging.wake(db, repo, look=True)
+        later.tick(b)
         human = []
         if gone:
             human.append(f"gone: {', '.join(gone)}")
@@ -2198,6 +2222,45 @@ def _new(args, b: Broker, me: str) -> int:
     _emit(args, newtask.say(x, person=who is None), x)
     return 1 if x["state"] == "failed" or any(
         j["state"] in ("failed", "unfinished", "undelivered") for j in x["jobs"]) else 0
+
+
+def _later(args, b: Broker, me: str) -> int:
+    if args.ask:
+        said = later.ask(b, args.ask, args.words)
+        _emit(args, said, {"answer": said})
+        return 0
+    if me == HUMAN:
+        if who := _agent_caller(me):
+            raise ValueError(f"{who} that sb does not know here, so nothing was saved")
+        if args.suggest:
+            raise ValueError("--suggest is for an agent. Type what you want to save")
+        r = later.save_typed(b, args.words)
+        _emit(args, "Saved for later.", {"id": r["id"]})
+        return 0
+    r = later.save_words(b, me, args.words, suggest=args.suggest)
+    if r is None:
+        raise ValueError("you already have a suggestion waiting in Later, and only one can be open")
+    _emit(args, "Passed on. Andrew sees it in Later if it is worth it. Carry on with your work."
+          if args.suggest else
+          "Saved. A copy of you writes the note from this conversation, and it will be in Later. "
+          "Tell him so in a few words, and carry on with your work.", {"id": r["id"]})
+    return 0
+
+
+def _later_note(do: str, nid: Optional[str], body: dict, b: Broker) -> dict:
+    if do == "run":
+        later.run(b, nid)
+        return {}
+    if do == "quote":
+        return {"id": later.save_quote(b, body["agent"], body["at"], body["quote"], body["why"],
+                                       body["on"], entry=body["entry"], session=body["session"],
+                                       side=body["side"])["id"]}
+    if do == "typed":
+        return {"id": later.save_typed(b, body["text"], body["task"])["id"]}
+    if do in ("start", "talk"):
+        return later.start(b, nid, talk=do == "talk")
+    told = {"edit": ("title", "text"), "change": ("say",), "issue": ("text",)}.get(do, ())
+    return getattr(later, do)(b, nid, *(body[k] for k in told))
 
 
 def _dispatch(args, b: Broker, db, h: Herdr) -> int:
@@ -2624,6 +2687,16 @@ def _dispatch(args, b: Broker, db, h: Herdr) -> int:
         else:
             getattr(refresh, args.rcmd)(b, args.agent)
         _emit(args, f"{args.agent}: ok", {"agent": args.agent})
+        return 0
+
+    if cmd == "later":
+        return _later(args, b, me)
+
+    if cmd == "later-note":
+        if who := _agent_caller(me):
+            raise ValueError(f"{who}, and only Andrew changes his notes. To save something he asked "
+                             f"you to, run: sb later \"<his words>\"")
+        _emit(args, "", _later_note(args.lcmd, args.note, args.body, b))
         return 0
 
     if cmd == "mode":

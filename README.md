@@ -12,6 +12,7 @@ One coding agent on a real repository can run out of context partway through a j
 - **It asks when a choice is yours.** The agent asks once, with the options and the one it recommends, and carries on when you answer.
 - **It brings in helpers when the job needs them.** Researchers, builders, and a fresh reviewer for every change that lands. Claude Code and Codex agents can review each other's work.
 - **Every message goes through one command.** Agents reach each other and you only through `sb`, which saves every message.
+- **What is not for now goes in Later.** Tell an agent to save something, or select text and press Later. A copy of the agent writes a note with everything a fresh agent needs, and Start begins it whenever you like.
 - **You approve, sb merges.** Agents do not merge without your yes. Press Approve on the pull request's page and sb merges that exact commit once its checks pass.
 
 ## The page

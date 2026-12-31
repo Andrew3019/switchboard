@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-const VIEWS = ["needs", "activity", "task", "pr", "read", "agent", "terminal", "terminals", "agents", "track", "stats"] as const;
+const VIEWS = ["needs", "activity", "task", "pr", "read", "agent", "terminal", "terminals", "agents", "track", "stats", "later"] as const;
 
 export type Where = { view: (typeof VIEWS)[number]; get: (name: string) => string; hash: string };
 

@@ -349,7 +349,32 @@ export type Stuck = {
   task: { id: string; title: string | null } | null;
 };
 
+/** A note in Later. `rev` goes up with every change of its words. */
+export type Later = {
+  id: string;
+  title: string;
+  text: string;
+  at: number;
+  kept: boolean;
+  suggested: boolean;
+  /** The copy is writing or changing it, so nobody else may. */
+  writing: boolean;
+  rev: number;
+  /** How often a change was asked for, and what was asked when the last one failed. */
+  changes: number;
+  unchanged: string | null;
+  agent: string | null;
+  agent_at: number | null;
+  task: string | null;
+  /** The message it was selected in. */
+  entry: string | null;
+  files: { kind: "conversation" | "file" | "link" | "code"; name: string; line: string; path?: string; url?: string }[];
+};
+
 export type RepoState = {
+  later: Later[];
+  /** What was done last in Later. `undo` says what pressing Undo takes back. */
+  later_line: { id: string; at: number; lead: string; title: string; tail: string; undo: "saved" | "changed" | "removed" | "started" | null } | null;
   trees?: Record<string, Node[]>;
   working: number;
   id: string;
@@ -399,9 +424,11 @@ export async function getJSON<T>(url: string): Promise<T> {
   return body as T;
 }
 
-export async function post(url: string, body: object = {}): Promise<Result> {
+/** `last` is for a page that is closing: the call goes on without it. */
+export async function post(url: string, body: object = {}, last = false): Promise<Result> {
   try {
     const r = await fetch(url, {
+      keepalive: last,
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
@@ -423,6 +450,8 @@ export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" :
 
 export const taskHref = (repo: string, id: string, tab?: string, question?: number) =>
   `#/task?repo=${enc(repo)}&id=${enc(id)}${tab ? `&tab=${tab}` : ""}${question ? `&q=${question}` : ""}`;
+
+export const laterHref = (repo: string, id: string) => `#/later?repo=${enc(repo)}&id=${enc(id)}`;
 
 export const pullHref = (repo: string, url: string, tab?: string) =>
   `#/pr?repo=${enc(repo)}&url=${enc(url)}${tab ? `&tab=${tab}` : ""}`;

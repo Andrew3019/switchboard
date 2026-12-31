@@ -32,7 +32,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Optional
 
-from . import (agentpage, codex, collector, config, conversation, files, keepalive, limits, newtask,
+from . import (agentpage, codex, collector, config, conversation, files, keepalive, later, limits, newtask,
                pictures, pulls, refresh, sidechat, stages, store, tasks, terminals, usage, validate, web_stats,
                websocket)
 from .herdr import EVERY_LINE, PANE_ENV, Herdr, HerdrError
@@ -480,7 +480,9 @@ def _read_repo(repo: Repo, cache: Cache, pull: Optional[str] = None,
         for t in found:
             if t["id"] == task and past:
                 t["timeline"] = past.tree(task)
-        requests = newtask.recent(db, repo.id) if past else []
+        notes, later_line = later.listed(db)
+        requests = [x for x in newtask.recent(db, repo.id) if not x["id"].startswith(later.REQUEST)
+                    or any(j["state"] == "undelivered" for j in x["jobs"])] if past else []
         typed = [{**dict(r), "parts": _json(r["parts"]), "escalated_from": None,
                   "last_reply_at": None, "prs": [], "task_title": None, "tree": [],
                   "request": newtask.bare(r["asker"])} for r in db.execute(
@@ -613,7 +615,7 @@ def _read_repo(repo: Repo, cache: Cache, pull: Optional[str] = None,
         "requests": requests, "between": [q for q in questions if q["target"] != HUMAN
                     and agents.get(q["target"], {}).get("ended_at") is None],
         "stuck": stuck, "turns": turns, "pull": known, "menus": menus, "dispatchers": tops,
-        "warned": warned,
+        "warned": warned, "later": notes, "later_line": later_line,
     }
 
 
@@ -639,7 +641,8 @@ def state(cache: Cache, agents: Optional[str] = None) -> dict:
             repos.append({"id": repo.id, "name": repo.checkout.name,
                           "checkout": str(repo.checkout), "working": 0, "error": str(e), "tasks": [],
                           "no_task": [], "questions": [], "requests": [], "between": [],
-                          "stuck": [], "turns": [], "menus": [], "dispatchers": []})
+                          "stuck": [], "turns": [], "menus": [], "dispatchers": [],
+                          "later": [], "later_line": None})
     _join_sent(repos, cache.discovery.repos)
     return {"now": int(time.time()), "repos": repos, "herdr": cache.restart()}
 
@@ -981,6 +984,49 @@ def side_chat(repo: Repo, name: str, at: Optional[int], do: str, arg: Any = None
         db.close()
 
 
+LATER = {"quote": {"agent": str, "at": int, "quote": str, "why": str, "on": str, "entry": str,
+                   "session": str, "side": bool},
+         "typed": {"text": str, "task": str}, "edit": {"title": str, "text": str},
+         "change": {"say": str}, "issue": {"text": str},
+         **{verb: {} for verb in ("keep", "start", "talk", "remove", "undo")}}
+LATER_OPTIONAL = ("at", "entry", "session", "task")
+LATER_NEEDED = ("quote", "say")
+
+
+def change_later(repo: Repo, note: str, verb: str, body: dict) -> tuple[int, dict]:
+    """One button of Later. `note` is `-` for what makes a note."""
+    if verb not in LATER or (note == "-") != (verb in ("quote", "typed")) \
+            or not (note == "-" or later.ID.fullmatch(note)):
+        return 404, {"error": "no such call"}
+    told = {k: body.get(k) for k in LATER[verb]}
+    if any(type(v) is not LATER[verb][k] and not (v is None and k in LATER_OPTIONAL)
+           for k, v in told.items()):
+        return 400, {"error": "something is missing"}
+    if any(not v.strip() for k, v in told.items()
+           if k in LATER_NEEDED or (k == "text" and verb != "edit")):
+        return 400, {"error": "the text is empty"}
+    if (entry := told.get("entry")) and not entry.split(".")[0].isdigit():
+        return 400, {"error": "not a message"}
+    return 200, run_sb(repo, ["later-note", "--json", f"--with={json.dumps(told)}", verb,
+                              *([] if note == "-" else [note])],
+                       timeout=CLOSE_TIMEOUT if verb in ("start", "talk", "undo", "issue")
+                       else SB_TIMEOUT)
+
+
+def saved_conversation(repo: Repo, note: str, before: Optional[int],
+                       since: Optional[int]) -> tuple[int, dict]:
+    """The conversation kept with a note, for when the agent's own is gone."""
+    path = repo.db_path.parent / "later" / note / later.CONVERSATION
+    if not later.ID.fullmatch(note) or not path.is_file():
+        return 404, {"error": "no conversation is saved with that note"}
+    db = store.connect(path=repo.db_path, readonly=True)
+    try:
+        mail = conversation.Mail(db, later.get(db, note)["agent"])
+        return 200, {"file": note, **conversation.read(path, mail, before=before, since=since)}
+    finally:
+        db.close()
+
+
 def _open_under(repo: Repo, name: str) -> list[str]:
     db = store.connect(path=repo.db_path, readonly=True)
     try:
@@ -1237,6 +1283,10 @@ class Handler(BaseHTTPRequestHandler):
                                               q.get("session", [None])[0]))
             elif repo and name:
                 self._json(*agent_page(repo, self.server.cache, name, number("at")))
+            return
+        if len(parts) == 4 and parts[:2] == ["api", "later"]:
+            if repo := self._repo(parts[2]):
+                self._json(*saved_conversation(repo, parts[3], number("before"), number("since")))
             return
         if url.path == "/api/terminals":
             try:
@@ -1595,6 +1645,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(400, {"error": "the answer is empty"})
                 return self._json(200, run_sb(repo, ["answer", "--json", key, "--", text]))
             return self._json(200, run_sb(repo, [verb, "--json", key]))
+        if kind == "later":
+            return self._json(*change_later(repo, key, verb, body))
         if kind == "new" and newtask.ID.match(key) and (argv := self._new_argv(key, verb, body)):
             try:
                 if verb == "start" and body["text"].strip():

@@ -1,6 +1,7 @@
 import { Fragment, ReactNode, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AgentFull, Talk, enc, getJSON, plural } from "./api";
 import { Commenter, Sent, starting } from "./comments";
+import { saveQuote } from "./Later";
 import { render } from "./markdown";
 import { agentHref, clip } from "./parts";
 
@@ -62,7 +63,7 @@ const COPIED = svg('<path d="m3.5 8.5 3 3 6-7"/>');
 const FAILED = svg('<path d="m4 4 8 8M12 4l-8 8"/>');
 
 /** An agent's message, with a button that copies it and one on each block of code in it. */
-function Said({ text }: { text: string }) {
+function Said({ text, entry }: { text: string; entry: string }) {
   const html = useMemo(() => {
     const doc = render(text);
     doc.querySelectorAll("pre").forEach((pre) => {
@@ -81,6 +82,7 @@ function Said({ text }: { text: string }) {
     <div
       className="said"
       data-on={`your message ${starting(text)}`}
+      data-entry={entry}
       onClick={async (e) => {
         const button = (e.target as HTMLElement).closest<HTMLElement>(".copy");
         if (!button) return;
@@ -101,10 +103,10 @@ function Said({ text }: { text: string }) {
   );
 }
 
-function Fold({ line, failed, on, children }: { line: string; failed?: string; on?: string; children: ReactNode }) {
+function Fold({ line, failed, on, entry, children }: { line: string; failed?: string; on?: string; entry?: string; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
-    <details className="tool" data-on={on?.replace(/"/g, "'")} onToggle={(e) => setOpen(e.currentTarget.open)}>
+    <details className="tool" data-on={on?.replace(/"/g, "'")} data-entry={entry} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary><span className="wrap">{line}</span>{failed && <span className="bad">{failed}</span>}</summary>
       {open && children}
     </details>
@@ -121,12 +123,12 @@ const Line = memo(function Line({
   me: string;
   terminal: (() => void) | null;
 }) {
-  if (x.kind === "agent") return <Said text={x.text || ""} />;
+  if (x.kind === "agent") return <Said text={x.text || ""} entry={x.id} />;
   if (x.kind === "user") {
     const from = x.from === null ? "You, in the terminal" : x.from === "human" ? null : <a href={agentHref(repo, x.from!, x.at, undefined, task)} className="m lnk">{x.from}</a>;
     const mine = x.from === "human" || x.from === null;
     return (
-      <div className={`me${mine ? "" : " not-you"}`} data-on={`${mine ? "my message" : `message from ${x.from}`} ${starting(x.text || "")}`}>
+      <div className={`me${mine ? "" : " not-you"}`} data-on={`${mine ? "my message" : `message from ${x.from}`} ${starting(x.text || "")}`} data-entry={x.id}>
         {from && <span className="q who">{from}</span>}
         <Sent text={x.text || ""} agent={me} />
       </div>
@@ -136,7 +138,7 @@ const Line = memo(function Line({
     const input = x.input || {};
     const only = Object.keys(input).length === 1;
     return (
-      <Fold line={stepLine(x.tool!, input)} failed={result?.failed ? "failed" : undefined} on={`your step: ${stepLine(x.tool!, input)}`}>
+      <Fold line={stepLine(x.tool!, input)} failed={result?.failed ? "failed" : undefined} on={`your step: ${stepLine(x.tool!, input)}`} entry={result?.id ?? x.id}>
         {Object.entries(input).map(([k, v]) => (
           <div key={k}>
             {!only && <span className="q">{k.replace(/_/g, " ")}</span>}
@@ -149,7 +151,7 @@ const Line = memo(function Line({
     );
   }
   if (x.kind === "note") {
-    return x.text ? <Fold line={x.title!} on={`the note: ${x.title}`}><pre>{x.text}</pre></Fold> : <div className="q">{x.title}</div>;
+    return x.text ? <Fold line={x.title!} on={`the note: ${x.title}`} entry={x.id}><pre>{x.text}</pre></Fold> : <div className="q">{x.title}</div>;
   }
   return (
     <div className="q">
@@ -349,6 +351,11 @@ export function Conversation({
           const on = range.startContainer.parentElement!.closest<HTMLElement>("[data-on]")?.dataset.on;
           return on ? { on } : null;
         }}
+        later={side?.id === "" ? undefined : ({ range, quote, source, why }) => saveQuote(repo, {
+          agent: agent.name, at: agent.created_at, quote, why, on: "on" in source ? source.on : "",
+          entry: range.endContainer.parentElement!.closest<HTMLElement>("[data-entry]")?.dataset.entry ?? null,
+          session: session ?? null, side: Boolean(side),
+        })}
       />
     </div>
   );
