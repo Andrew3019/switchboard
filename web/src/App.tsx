@@ -6,6 +6,7 @@ import { StatsView, Work, WorkContext, WorkError } from "./Stats";
 import { Find } from "./Find";
 import { HerdrNote } from "./Herdr";
 import { dropClosedAnswers, useTitle, useLook, usePoll, useStored } from "./hooks";
+import { LaterNote } from "./Later";
 import { Limits } from "./Limits";
 import { Icon, Logo } from "./marks";
 import { NeedsCard, needs } from "./Needs";
@@ -193,6 +194,7 @@ function RepoWindow({ all, current, asked, under, error, look }: { look: ReturnT
     if (stats) return <StatsView state={state} />;
     if (track) return <TrackView state={state} order={order} phone={phone} />;
     if (where.view === "terminals") return <TerminalsView state={state} openRepo={() => setRepoWindow(true)} />;
+    if (where.view === "later") return <LaterNote repo={current} id={where.get("id")} now={state.now} back={home || "#/needs"} />;
     if (terminals) return <FreeTerminal key={where.hash} where={where} />;
     if (!where.get("repo") || loose) return <Nothing phone={phone} />;
     return <Workbench state={state} where={where} rows={rows} panel={shown} setPanel={showPanel} back={home || "#/needs"} up={up.current} onTab={(task, tab) => setTabs((was) => ({ ...was, [task]: tab }))} />;

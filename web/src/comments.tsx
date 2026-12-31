@@ -162,18 +162,24 @@ function picked(root: HTMLElement, range: Range): Range | null {
 
 type Pick = { source: Source; quote: string; range: Range; x: number; y: number };
 
-/** Offers a comment on the text selected in `root`, for the message box named `id`. `root` may be a frame that has loaded. */
-export function Commenter({ id, agent, root, find, onAdd }: {
+/** Offers a comment on the text selected in `root`, for the message box named `id`, and `later` to save it. `root` may be a frame that has loaded. */
+export function Commenter({ id, agent, root, find, onAdd, later }: {
   id: string; agent: string; root: HTMLElement | null; find: (range: Range, quote: string) => Source | null; onAdd?: () => void;
+  /** Save the text for later. -> why not, or null. */
+  later?: (picked: { range: Range; quote: string; source: Source; why: string }) => Promise<string | null>;
 }) {
   const [pick, setPick] = useState<Pick | null>(null);
   const [text, setText] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const pop = useRef<HTMLDivElement>(null);
-  const latest = useRef({ find, text });
-  latest.current = { find, text };
+  const latest = useRef({ find, text, later });
+  latest.current = { find, text, later };
   const close = () => {
     setPick(null);
     setText(null);
+    setSaving(false);
+    setError(null);
   };
   useEffect(() => {
     const frame = root instanceof HTMLIFrameElement ? root : null;
@@ -189,7 +195,7 @@ export function Commenter({ id, agent, root, find, onAdd }: {
       if (pop.current?.contains(e.target as Node)) return;
       setTimeout(() => {
         const selection = doc.getSelection();
-        if (latest.current.text !== null || !boxes.has(id)) return;
+        if (latest.current.text !== null || !(boxes.has(id) || latest.current.later)) return;
         if (!selection || selection.isCollapsed || !selection.rangeCount) return setPick(null);
         const range = picked(body, selection.getRangeAt(0));
         if (!range) return setPick(null);
@@ -247,6 +253,17 @@ export function Commenter({ id, agent, root, find, onAdd }: {
     close();
     onAdd?.();
   };
+  const save = async () => {
+    const failed = await later!({ range: pick.range, quote: pick.quote, source: pick.source, why: text!.trim() });
+    setError(failed);
+    if (failed) return;
+    pick.range.startContainer.ownerDocument!.getSelection()?.removeAllRanges();
+    close();
+  };
+  const offer = (kind: "comment" | "later") => {
+    setSaving(kind === "later");
+    setText("");
+  };
   return (
     <div
       ref={pop}
@@ -258,13 +275,24 @@ export function Commenter({ id, agent, root, find, onAdd }: {
         close();
       }}
     >
-      {writing ? (
+      {writing && saving ? (
+        <>
+          <Grow aria-label="Why" placeholder="Why, if you want to say" value={text} onChange={(e) => setText(e.target.value)} send={save} />
+          {error && <span className="bad" role="alert">{error}</span>}
+          <div className="bs"><button className="b y" onClick={save}>Save for later</button><button className="b g" onClick={close}>Cancel</button></div>
+        </>
+      ) : writing ? (
         <>
           <span className="q el">{label(pick.source, agent)}</span>
           <Grow aria-label="Your comment" placeholder="Comment" value={text} onChange={(e) => setText(e.target.value)} send={add} />
           <div className="bs"><button className="b y" disabled={!text.trim()} onClick={add}>Add to message</button><button className="b g" onClick={close}>Cancel</button></div>
         </>
-      ) : <button className="b" onClick={() => setText("")}>Comment</button>}
+      ) : (
+        <div className="pair">
+          {boxes.has(id) && <button className="b" onClick={() => offer("comment")}>Comment</button>}
+          {later && <button className="b" onClick={() => offer("later")}>Later</button>}
+        </div>
+      )}
     </div>
   );
 }

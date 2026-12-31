@@ -1,6 +1,7 @@
 import { ReactNode, useEffect, useRef, useState } from "react";
 import { Job, RepoState, Request, State, ago, enc, post, safeUrl, taskHref, taskName } from "./api";
 import { useDraft, useStored } from "./hooks";
+import { LaterLine, saveTyped } from "./Later";
 import { Icon } from "./marks";
 import { questionHref } from "./Needs";
 import { GrowWithPictures, typed } from "./parts";
@@ -122,6 +123,8 @@ export function NewTask({ state, from, focus }: { state: State; from: From; focu
   const [text, setText] = useDraft(key);
   const [pending, setPending] = useStored<Pending[]>(`${key}:pending`, []);
   const [hidden, setHidden] = useStored(`${key}:hidden`, 0);
+  const [hiddenLine, setHiddenLine] = useStored(`${key}:hidden-later`, 0);
+  const [failedLater, setFailedLater] = useState<string | null>(null);
   const [held, setHeld] = useStored<From>(`${key}:from`, null);
   const last = useRef(0);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -157,6 +160,17 @@ export function NewTask({ state, from, focus }: { state: State; from: From; focu
     if (!r.ok) setPending((all) => all.map((x) => (x.id === p.id ? { ...x, error: r.error || "no answer" } : x)));
   }
 
+  async function later() {
+    if (Date.now() - last.current < 1000) return;
+    last.current = Date.now();
+    const words = text;
+    setText("");
+    const r = await saveTyped(repo, words, hint?.id ?? null);
+    setFailedLater(r.ok ? null : r.error || "no answer");
+    if (r.ok) setHeld(null);
+    else if (!localStorage.getItem(key)) setText(words);
+  }
+
   const requests = state.repos.flatMap((repo) => repo.requests.map((x) => ({ x, repo }))).sort((a, b) => a.x.at - b.x.at);
   const asked = new Map<string, typeof requests>();
   for (const r of requests) {
@@ -166,11 +180,23 @@ export function NewTask({ state, from, focus }: { state: State; from: From; focu
   const latest = [...asked.values()].pop() ?? [];
   const at = latest[0]?.x.at ?? 0;
   const unsaved = waiting.find(failed) ?? waiting.find((p) => p.at >= at);
-  const shown = !unsaved && (at > hidden || latest.some(({ x }) => x.question)) ? latest : [];
+  const line = state.repos[0].later_line;
+  const lately = !unsaved && line && line.at > hiddenLine && line.at > at ? line : null;
+  const shown = !unsaved && !lately && (at > hidden || latest.some(({ x }) => x.question)) ? latest : [];
   return (
     <section className="card nt" aria-label="New task">
-      {(unsaved || shown.length > 0) && (
+      {(unsaved || lately || failedLater || shown.length > 0) && (
         <div className="jobs scr" role="status">
+          {failedLater && <div className="job"><span><b className="bad">Not saved for later.</b> {failedLater}</span><span className="jb"><Hide onClick={() => setFailedLater(null)} /></span></div>}
+          {lately && (
+            <LaterLine
+              key={`${lately.id} ${lately.at}`}
+              repo={repo}
+              line={lately}
+              hide={() => setHiddenLine(lately.at)}
+              giveBack={(t) => !localStorage.getItem(key) && write(t)}
+            />
+          )}
           {unsaved && (
             <div className="job">
               <span className={failed(unsaved) ? "" : "q"}>
@@ -217,6 +243,7 @@ export function NewTask({ state, from, focus }: { state: State; from: From; focu
         <button className={`b${text.trim() ? " p" : ""}`} disabled={!repo} onClick={(e) => (text.trim() || e.detail > 0) && start()}>
           {text.trim() ? "Start" : "Start empty agent"}
         </button>
+        {text.trim() && <button className="b" disabled={!repo} onClick={later}>Save for later</button>}
       </div>
     </section>
   );

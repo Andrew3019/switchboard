@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { HttpError, ago, enc, getJSON, plural } from "./api";
 import { Commenter, Source } from "./comments";
+import { saveQuote } from "./Later";
 import { render } from "./markdown";
 import { readerHref } from "./parts";
 import { go } from "./route";
@@ -114,7 +115,10 @@ export function Reader({ repo, path, back, agent, line, now }: { repo: string; p
         {file?.kind === "binary" && <p className="q">This file is not text, so it is not shown.</p>}
         {file?.kind === "big" && <p className="q">This file is {Math.round(file.size / 1e6)} MB, too long to show here.</p>}
       </div>
-      {file?.text !== undefined && <Commenter key={`${file.path} ${inFrame}`} id={`${repo} ${agent}`} agent={agent} root={inFrame ? frame : page} find={find} onAdd={() => setAdded((n) => n + 1)} />}
+      {file?.text !== undefined && <Commenter key={`${file.path} ${inFrame}`} id={`${repo} ${agent}`} agent={agent} root={inFrame ? frame : page} find={find} onAdd={() => setAdded((n) => n + 1)}
+        later={agent ? ({ quote, source, why }) => saveQuote(repo, {
+          agent, at: null, quote, why, on: "file" in source ? `the file ${source.file}${source.lines && `, lines ${source.lines}`}` : "", entry: null, session: null, side: false,
+        }) : undefined} />}
     </Dialog>
   );
 }

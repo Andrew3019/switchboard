@@ -696,6 +696,13 @@ CREATE TABLE refreshes (
     updated_at    INTEGER
 );
 
+CREATE TABLE laters (
+    id            TEXT PRIMARY KEY,   -- also its folder in the store and its git ref
+    state         TEXT,               -- see `later.LISTED` for the ones on the page
+    created_at    INTEGER,
+    record        TEXT                -- JSON: the note, its brief, where it is from, what was done
+);
+
 CREATE TABLE past_sessions (
     session_id    TEXT PRIMARY KEY,   -- a conversation its agent has left
     agent         TEXT,
@@ -1461,7 +1468,7 @@ def _reset(db: sqlite3.Connection, *, force: bool = False) -> None:
 # What a rebuild keeps, each with the columns a row is no use without.
 _KEPT_TABLES = {"events": ("kind", "created_at"), "tasks": ("id",),
                 "task_prs": ("url",), "task_links": ("task_id", "target"),
-                "past_sessions": ("session_id",)}
+                "past_sessions": ("session_id",), "laters": ("id", "record")}
 
 
 def _kept_rows(db: sqlite3.Connection, table: str) -> Optional[tuple[list, list]]:

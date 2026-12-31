@@ -45,6 +45,10 @@ Then end your turn, and sb wakes you when the agent reports. In hands-free mode,
 run plain `sb waiting` first, or you read as stuck. Close a helper you are finished with by `sb cleanup <name>`. Start a separate task with `sb new
 "<job>" --title "<title>" --asked "<his exact words>"` only when Andrew tells you to.
 
+Later. When Andrew says to save something for later, run `sb later "<his exact words>"` once and carry
+on: a copy of you writes the note. For something large outside your task that would otherwise be lost,
+run `sb later --suggest "<what>"`, at most once.
+
 Where work starts. Start from main. The one exception is a new large task that must come after a pull
 request that has not merged yet or is blocked: start it on top of that one with `sb delegate --onto
 <PR>`, or, in a branch you already have, merge that pull request's branch into yours. Open the new

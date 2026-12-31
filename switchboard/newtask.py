@@ -318,17 +318,19 @@ class Request:
     def start(self, text: str, *, before: Optional[float] = None, hint: Optional[str] = None,
               origin: Optional[str] = None, only: Iterable[str] = (),
               answered: Iterable[list[str]] = (), by: Optional[str] = None,
-              said: Optional[str] = None, title: Optional[str] = None) -> bool:
+              said: Optional[str] = None, title: Optional[str] = None,
+              later: Optional[dict] = None) -> bool:
         """Save the text and act on it. False when this id was already taken, or too late.
 
         `by` is the agent that wrote the text because a person told it to start a task, and
-        `said` is what the person told it. That always starts a new task.
+        `said` is what the person told it. That always starts a new task. So does `later`, the
+        note of `later.start` that the text was made from: `{id, title, role, say}`.
         """
         with store.mutation(self.db):
             if read(self.db, self.id)["asked"] or (before and time.time() > before):
                 return False
             self.log(ASKED, commit=False, text=text, hint=hint, origin=origin, only=list(only),
-                     answered=list(answered), by=by, said=said, title=title)
+                     answered=list(answered), by=by, said=said, title=title, later=later)
             self.log(RUN, commit=False, pid=os.getpid())
         self._run()
         return True
@@ -409,6 +411,9 @@ class Request:
         asked = now["asked"]
         if not asked["text"].strip():
             return self.log(DECIDED, jobs=[self._job("", blank=True)], not_work="", question=None)
+        if note := asked.get("later"):
+            job = {**self._job(note["title"]), "role": note["role"]}
+            return self.log(DECIDED, jobs=[job], not_work="", question=None)
         if asked.get("by"):
             title = dispatcher.flat(asked["title"] or asked["text"], dispatcher.TITLE_MAX)
             return self.log(DECIDED, jobs=[self._job(title)], not_work="", question=None)
@@ -505,7 +510,9 @@ class Request:
 
     def _words(self, key: str, job: dict, path: Path) -> str:
         now = read(self.db, self.id)
-        by = now["asked"].get("by")
+        by, note = now["asked"].get("by"), now["asked"].get("later")
+        if note and key == "brief":
+            return self.b._say(f"later.{note['say']}", title=note["title"], path=path)
         said = [self.b._say("request.brief_by_agent", agent=by, path=path)
                 if by and key == "brief" else self.b._say(f"request.{key}", path=path)]
         if answered := now["answered"]:
@@ -535,7 +542,7 @@ class Request:
         arrived: Optional[bool] = True
         asked = read(self.db, self.id)["asked"]
         typed = {"text": asked["said"], "by": asked["by"], "job": asked["text"]} \
-            if asked.get("by") else {"text": text}
+            if asked.get("by") else {"text": (asked.get("later") or {}).get("title") or text}
         try:
             self.b.delegate(
                 line, role=job["role"] or WORKER, name=name, model=job["model"] or None, me=HUMAN,
