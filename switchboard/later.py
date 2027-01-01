@@ -808,6 +808,8 @@ def _failed(b: "Broker", r: dict, why: str) -> None:
         fields = {"line": _line("failed", "", r["title"], f" was not started: {why}.", undo=False)}
     with store.mutation(b.db):
         r = get(b.db, r["id"])
+        if r["state"] == GONE:
+            fields.pop("line", None)
         r.update(fields)
         _put(b.db, r)
 

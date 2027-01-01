@@ -174,6 +174,17 @@ class LaterTest(unittest.TestCase):
         self.assertNotIn("And this?", brief)
         self.assertEqual(self.titles(), [])
 
+    def test_a_brief_that_fails_after_he_removed_the_note_leaves_him_undo(self):
+        r = later.save_words(self.b, "w", "save it", suggest=False)
+
+        def fails():
+            later.remove(self.b, r["id"])
+            raise ValueError("no login")
+
+        self.write(r["id"], {"he_asked": True, "notes": [note("One")]}, fails)
+        later.undo(self.b, r["id"])
+        self.assertEqual(self.titles(), ["One"])
+
     def test_a_note_saved_as_one_text_opens_in_parts_with_every_word(self):
         r = later.save_words(self.b, "w", "save it", suggest=False)
         wrote = ("It is about limits.\n\nNobody has looked.\n\nYou said: \"test it\"\n\n"
