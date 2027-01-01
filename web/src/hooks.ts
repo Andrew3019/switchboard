@@ -46,9 +46,23 @@ export const answerKey = (repo: string, question: number) => `${ANSWER}${repo}:$
 /** Where the picked choice is kept, beside the note typed with it. */
 export const pickKey = (repo: string, question: number) => `${answerKey(repo, question)}/pick`;
 
+/** Write a draft from outside the box that shows it. */
+export function putDraft(key: string, text: string) {
+  localStorage.setItem(key, text);
+  window.dispatchEvent(new Event("sb:draft"));
+}
+
+/** Put text back in a draft, above what was typed since. */
+export const putBefore = (key: string, text: string) => putDraft(key, [text, localStorage.getItem(key)].filter(Boolean).join("\n\n"));
+
 /** Text kept in the browser until it is sent. */
 export function useDraft(key: string): [string, (text: string) => void] {
   const [text, setText] = useState(() => localStorage.getItem(key) || "");
+  useEffect(() => {
+    const put = () => setText(localStorage.getItem(key) || "");
+    window.addEventListener("sb:draft", put);
+    return () => window.removeEventListener("sb:draft", put);
+  }, [key]);
   return [
     text,
     (next) => {

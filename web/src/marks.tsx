@@ -15,6 +15,7 @@ const SHAPES = {
   back: <path d="M9.5 3.5 5 8l4.5 4.5" />,
   find: <><circle cx="7" cy="7" r="4.2" /><path d="m10.2 10.2 3.3 3.3" /></>,
   feedback: <path d="M2.5 3h11v8H8l-3 2.5V11H2.5zM8 5v2.5M8 9.2h.01" />,
+  bell: <path d="M8 2a3.7 3.7 0 0 0-3.7 3.7c0 3.3-1.5 4.6-1.5 5.6h10.4c0-1-1.5-2.3-1.5-5.6A3.7 3.7 0 0 0 8 2zM6.6 13.6a1.6 1.6 0 0 0 2.8 0" />,
   settings: <><path d="M2 4.5h6M12 4.5h2M2 11.5h2M8 11.5h6" /><circle cx="10" cy="4.5" r="1.8" /><circle cx="6" cy="11.5" r="1.8" /></>,
 };
 

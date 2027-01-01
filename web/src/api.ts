@@ -374,7 +374,7 @@ export type Later = {
 export type RepoState = {
   later: Later[];
   /** What was done last in Later. `undo` says what pressing Undo takes back. */
-  later_line: { id: string; at: number; lead: string; title: string; tail: string; undo: "saved" | "changed" | "removed" | "started" | null } | null;
+  later_line: { id: string; did: string; at: number; lead: string; title: string; tail: string; undo: "saved" | "changed" | "removed" | "started" | null } | null;
   trees?: Record<string, Node[]>;
   working: number;
   id: string;
