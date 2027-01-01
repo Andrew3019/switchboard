@@ -986,10 +986,12 @@ def side_chat(repo: Repo, name: str, at: Optional[int], do: str, arg: Any = None
 
 LATER = {"quote": {"agent": str, "at": int, "quote": str, "why": str, "on": str, "entry": str,
                    "session": str, "side": bool},
-         "typed": {"text": str, "task": str}, "edit": {"title": str, "text": str},
+         "typed": {"text": str, "task": str}, 
+         "edit": {"title": str, "parts": dict, "answers": dict, "text": str},
          "change": {"say": str}, "issue": {"text": str},
          **{verb: {} for verb in ("keep", "start", "talk", "remove", "undo")}}
-LATER_OPTIONAL = ("at", "entry", "session", "task")
+LATER_OPTIONAL = {"quote": ("at", "entry", "session"), "typed": ("task",),
+                  "edit": ("title", "text")}
 LATER_NEEDED = ("quote", "say")
 
 
@@ -999,7 +1001,7 @@ def change_later(repo: Repo, note: str, verb: str, body: dict) -> tuple[int, dic
             or not (note == "-" or later.ID.fullmatch(note)):
         return 404, {"error": "no such call"}
     told = {k: body.get(k) for k in LATER[verb]}
-    if any(type(v) is not LATER[verb][k] and not (v is None and k in LATER_OPTIONAL)
+    if any(type(v) is not LATER[verb][k] and not (v is None and k in LATER_OPTIONAL.get(verb, ()))
            for k, v in told.items()):
         return 400, {"error": "something is missing"}
     if any(not v.strip() for k, v in told.items()

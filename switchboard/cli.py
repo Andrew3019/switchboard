@@ -2259,7 +2259,7 @@ def _later_note(do: str, nid: Optional[str], body: dict, b: Broker) -> dict:
         return {"id": later.save_typed(b, body["text"], body["task"])["id"]}
     if do in ("start", "talk"):
         return later.start(b, nid, talk=do == "talk")
-    told = {"edit": ("title", "text"), "change": ("say",), "issue": ("text",)}.get(do, ())
+    told = {"edit": ("title", "parts", "answers", "text"), "change": ("say",), "issue": ("text",)}.get(do, ())
     return getattr(later, do)(b, nid, *(body[k] for k in told))
 
 

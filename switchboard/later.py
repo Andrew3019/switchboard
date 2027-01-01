@@ -1,12 +1,14 @@
 """Later: notes a person keeps for work that is not for now.
 
-A note is a title and plain text. The table `laters` holds it, and `<store>/later/<id>/` holds
+A note is a title, the parts in `PARTS` that have something in them, and questions with a box for
+his answer. The table `laters` holds it, and `<store>/later/<id>/` holds
 what a fresh agent needs to pick it up: the conversation up to the save, the files the note names,
 and a list of the code, whose commit is kept at `refs/sb/later/<id>`. None of it depends on a
 worktree or on a tool's own conversation files, because both get deleted.
 
 An agent's note is written by a copy of that agent in a detached `sb later-note run`, which only
-reads. The agent goes on with its work. `store.mutation` guards every change, and a lock in the
+reads. The agent goes on with its work. The copy writes what Andrew reads first, and the page shows
+that while the brief, the files and a check by a fresh agent follow. They only ever add. `store.mutation` guards every change, and a lock in the
 note's folder says that a process is working on it.
 """
 
@@ -25,7 +27,6 @@ import subprocess
 import sys
 import tempfile
 import time
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Iterator, Optional
 
@@ -49,16 +50,22 @@ FILE_MAX = 20_000_000
 RUN_TIMEOUT = 900
 LAUNCH_WAIT = 30
 TRIES = 3
-CHECKS_AT_ONCE = 3
+SAID_MAX = 20_000
+QUESTIONS = 2
 BLOCK = 1024 * 1024
+PARTS = {"what": "What this is", "asked": "You asked for", "known": "What we know",
+         "list": "The list", "decided": "You decided", "stands": "Where it stands"}
+KEPT_BY_UNDO = ("title", "parts", "questions", "brief", "files")
 PICTURE = re.compile(rf"\[picture (/[^\]]+/{pictures.NAME.pattern})\]")
 
 
 # What a note has before anything is known of it. `rev` goes up with every change of its words,
-# `written` is the text before Andrew edited it, `busy` is what he asked to change, `was` is what
-# undoing that change puts back, and `before` is the state undoing a removal does.
-BLANK = {"n": 0, "rev": 0, "tries": 0, "starts": 0, "title": "", "text": "", "brief": "",
-         "written": None, "suggested": False, "busy": None, "was": None, "before": None,
+# `written` is the parts before Andrew edited them, `rest` is true while the brief and the files are
+# still to come, `busy` is what he asked to change, `was` is what undoing that change puts back, and
+# `before` is the state undoing a removal does.
+BLANK = {"n": 0, "rev": 0, "tries": 0, "starts": 0, "title": "", "parts": {}, "questions": [],
+         "brief": "", "written": None, "rest": False, "talk": False, "suggested": False,
+         "busy": None, "was": None, "before": None,
          "line": None, "changes": 0, "unchanged": None, "agent": None, "agent_at": None, "task": None, "seen": None, "entry": None,
          "ask": None, "until": None, "cwd": None, "head": None, "session": None, "tool": None,
          "flags": (), "lost": (), "request": None}
@@ -67,9 +74,51 @@ BLANK = {"n": 0, "rev": 0, "tries": 0, "starts": 0, "title": "", "text": "", "br
 # -- the rows --------------------------------------------------------------
 
 
+def _split(text: str, written: str) -> tuple[dict, list]:
+    """The parts and the questions of a note saved as one text, going only by its own labels."""
+    parts: dict[str, list] = {k: [] for k in PARTS}
+    questions: list[dict] = []
+    label, said = "Question for you:", "You said:"
+    asks = [p[len(label):].strip() for p in re.split(r"\n\s*\n", written) if p.startswith(label)]
+    quoting = False
+    for p in re.split(r"\n\s*\n", text.strip()):
+        if p.startswith(label):
+            p = p[len(label):].strip()
+            ask = next((a for a in asks if p.startswith(a)), p.partition("\n")[0])
+            questions.append({"ask": ask, "answer": " ".join(p[len(ask):].split())})
+        elif questions and not p.startswith(said):
+            questions[-1]["answer"] = " ".join([*questions[-1]["answer"].split(), *p.split()])
+        elif quoting or re.search(r"\byou (said|added|answered|wrote)\b", p, re.I):
+            quoting ^= len(re.findall('["\u201c\u201d]', p)) % 2
+            parts["asked"].append(p.removeprefix(said).strip())
+        elif all(re.match(r"\d+\. ", x) for x in p.splitlines()) and p:
+            parts["list"].append(p)
+        else:
+            parts["what"].append(p)
+    return {k: "\n\n".join(v) for k, v in parts.items()}, questions
+
+
+def _in_parts(r: dict) -> dict:
+    """A note saved before notes had parts, in parts."""
+    if "text" in r:
+        text, written = r.pop("text"), r.get("written")
+        if r.get("agent") or r.get("brief"):
+            r["parts"], r["questions"] = _split(text, written or text)
+            if written is not None:
+                r["written"] = _split(written, written)[0]
+        else:
+            r["parts"] = {"what": text}
+            r["written"] = written and {"what": written}
+    return r
+
+
 def _read(row: sqlite3.Row) -> dict:
-    return {**BLANK, **json.loads(row["record"]), "id": row["id"], "state": row["state"],
-            "created_at": row["created_at"]}
+    r = {**BLANK, **_in_parts(json.loads(row["record"])), "id": row["id"], "state": row["state"],
+         "created_at": row["created_at"]}
+    if r["was"] and "text" in r["was"]:
+        was = _in_parts({**r["was"], "agent": r["agent"]})
+        r["was"] = {k: was.get(k, []) for k in KEPT_BY_UNDO}
+    return r
 
 
 def get(db: sqlite3.Connection, nid: str) -> dict:
@@ -85,13 +134,18 @@ def _put(db: sqlite3.Connection, r: dict) -> None:
                (r["id"], r["state"], r["created_at"], json.dumps(kept)))
 
 
+def _free(r: dict, states: tuple[str, ...]) -> dict:
+    """The note, if it is in one of `states` and nothing is rewriting it."""
+    if r["state"] not in states or r["busy"]:
+        raise ValueError("The note is being written." if r["busy"] or r["state"] == WRITING
+                         else "The note is not in Later any more.")
+    return r
+
+
 def _change(db: sqlite3.Connection, nid: str, states: tuple[str, ...], **fields: Any) -> dict:
     """Set `fields` on a note in one of `states` that nothing is rewriting."""
     with store.mutation(db):
-        r = get(db, nid)
-        if r["state"] not in states or r["busy"]:
-            raise ValueError("The note is being written." if r["busy"] or r["state"] == WRITING
-                             else "The note is not in Later any more.")
+        r = _free(get(db, nid), states)
         r.update(fields)
         _put(db, r)
     return r
@@ -121,7 +175,8 @@ def listed(db: sqlite3.Connection) -> tuple[list[dict], Optional[dict]]:
         line = None
     if line and line["until"] and store.now() > line["until"]:
         line["undo"] = None
-    return [{"id": r["id"], "title": r["title"], "text": r["text"], "at": r["created_at"],
+    return [{"id": r["id"], "title": r["title"], "parts": r["parts"],
+             "questions": r["questions"], "at": r["created_at"],
              "kept": r["state"] == KEPT, "suggested": r["suggested"], "rev": r["rev"],
              "changes": r["changes"], "unchanged": r["unchanged"],
              "writing": r["state"] == WRITING or bool(r["busy"]),
@@ -269,17 +324,19 @@ def _snapshot(b: "Broker", r: dict, a: dict, path: Optional[Path], upto: str,
                         error=str(e))
 
 
-def _keep_files(at: Path, cwd: Optional[str], named: list[dict]) -> list[dict]:
-    """Copy the files a note names. -> how the page lists them, with where each was."""
+def _keep_files(at: Path, cwd: Optional[str], named: list[dict],
+                known: frozenset = frozenset()) -> list[dict]:
+    """Copy the files a note names, except the ones at `known`. -> how the page lists them, with
+    where each was. Files that share a `shown` are one row there."""
     out: list[dict] = []
-    for x in named:
-        src = Path(cwd or "/", Path(x["path"]).expanduser())
+    for x, path in ((x, p) for x in named for p in x["paths"]):
+        src = Path(cwd or "/", Path(path).expanduser())
         try:
             real = src.resolve(strict=True)
+            if str(real) in known or any(f["was"] == str(real) for f in out):
+                continue
             if not real.is_file() or real.stat().st_size > FILE_MAX:
                 raise OSError("it is not a file, or it is over 20 MB")
-            if any(f["was"] == str(real) for f in out):
-                continue
             (at / "files").mkdir(exist_ok=True)
             to = at / "files" / real.name
             n = 1
@@ -291,8 +348,15 @@ def _keep_files(at: Path, cwd: Optional[str], named: list[dict]) -> list[dict]:
             out.append({"kind": "lost", "name": src.name, "line": str(e), "was": str(src)})
             continue
         out.append({"kind": "file", "name": to.name, "line": dispatcher.flat(x["what"], 120),
-                    "path": str(to), "was": str(real)})
+                    "path": str(to), "was": str(real), "shown": dispatcher.flat(x["name"], 40),
+                    "main": x["matters"]})
     return out
+
+
+def _pictures(parts: dict) -> list[dict]:
+    """The pictures the words of a note show, as files to keep."""
+    return [{"name": "Picture", "what": "A picture", "matters": False, "paths": [p]}
+            for text in parts.values() for p in PICTURE.findall(text)]
 
 
 # -- saving ----------------------------------------------------------------
@@ -337,7 +401,7 @@ def save_words(b: "Broker", me: str, words: str, *, suggest: bool) -> Optional[d
     if suggest and _open_suggestion(b.db, me):
         return None
     a = dict(store.get_agent(b.db, me))
-    r = _new(title=dispatcher.flat(words, TITLE_MAX), text=words, suggested=suggest,
+    r = _new(title=dispatcher.flat(words, TITLE_MAX), suggested=suggest,
              ask={"kind": "suggested" if suggest else "asked", "words": words})
     path, home = _source(b, a)
     _snapshot(b, r, a, path, "up to the suggestion" if suggest else "up to your message", home=home)
@@ -354,7 +418,7 @@ def save_quote(b: "Broker", name: str, at: Optional[int], quote: str, why: str, 
     path, home = _source(b, a, session, side)
     if path is None:
         raise ValueError(f"The conversation of {name} is gone, so nothing can be saved from it.")
-    r = _new(title=dispatcher.flat(quote, TITLE_MAX), text=quote,
+    r = _new(title=dispatcher.flat(quote, TITLE_MAX),
              entry=None if session or side else entry,
              ask={"kind": "selected", "quote": quote, "why": why, "on": on})
     _snapshot(b, r, a, path, "up to this message", int(entry.split(".")[0]) if entry else None,
@@ -364,14 +428,13 @@ def save_quote(b: "Broker", name: str, at: Optional[int], quote: str, why: str, 
 
 def save_typed(b: "Broker", text: str, task: Optional[str] = None) -> dict:
     """Andrew's own words, kept as they are."""
-    title = text.strip().splitlines()[0]
-    r = _new(state=KEPT, title=dispatcher.flat(title, TITLE_MAX), text=text.strip(),
-             written=text.strip(), seen=task, line=_line("saved", "Saved for later.", "", "",
+    title, parts = text.strip().splitlines()[0], {"what": text.strip()}
+    r = _new(state=KEPT, title=dispatcher.flat(title, TITLE_MAX), parts=parts, written=parts,
+             seen=task, line=_line("saved", "Saved for later.", "", "",
                                                          undo=True))
     at = folder(b.repo, r["id"])
     at.mkdir(mode=0o700, parents=True)
-    r["files"] = _keep_files(at, None, [{"path": p, "what": "A picture you added"}
-                                        for p in PICTURE.findall(text)])
+    r["files"] = _keep_files(at, None, _pictures(parts))
     main = stages.default_branch(b.repo)
     r["head"] = (tasks._git(b.repo, "rev-parse", "--verify", "--quiet", f"origin/{main}")
                  or tasks._git(b.repo, "rev-parse", "HEAD") or "").strip() or None
@@ -395,15 +458,33 @@ def _list(of: dict) -> dict:
     return {"type": "array", "items": of}
 
 
-_NOTE = _record(title=_TEXT, text=_TEXT, brief=_TEXT,
-                files=_list(_record(path=_TEXT, what=_TEXT)),
-                links=_list(_record(url=_TEXT, what=_TEXT)))
-_NOTES = _record(he_asked={"type": "boolean"}, notes=_list(_NOTE))
+_WORDS = {"title": _TEXT, **dict.fromkeys(PARTS, _TEXT)}
+_MORE = {"files": _list(_record(name=_TEXT, what=_TEXT, matters={"type": "boolean"},
+                                paths=_list(_TEXT))),
+         "links": _list(_record(url=_TEXT, what=_TEXT))}
+_NOTES = _record(he_asked={"type": "boolean"},
+                 notes=_list(_record(**_WORDS, questions=_list(_TEXT))))
+_BRIEF = _record(brief=_TEXT, **_MORE)
+_GAPS = _record(answers=_TEXT, questions=_list(_TEXT), **_MORE)
+_CHANGED = _record(**_WORDS, questions=_list(_record(ask=_TEXT, answer=_TEXT)), brief=_TEXT,
+                   **_MORE)
 _CHECKED = _record(questions=_list(_TEXT))
 _JUDGED = _record(questions=_list(_TEXT), show={"type": "boolean"}, why=_TEXT)
 
 
-def _copy_says(b: "Broker", r: dict, prompt: str, schema: Optional[dict] = None) -> Any:
+@contextlib.contextmanager
+def _timed(b: "Broker", r: dict, step: str) -> Iterator[dict]:
+    """Log how long a step of writing a note took, with what the step puts in the dict."""
+    seen: dict = {}
+    began = time.monotonic()
+    try:
+        yield seen
+    finally:
+        store.log_event(b.db, kind="later_step", agent=r["agent"], note=r["id"], step=step,
+                        seconds=round(time.monotonic() - began, 1), **seen)
+
+
+def _copy_says(b: "Broker", r: dict, step: str, prompt: str, schema: Optional[dict] = None) -> Any:
     """One answer from a copy of the agent, made from the saved conversation. It can only read."""
     if not r["session"]:
         raise ValueError("no conversation was saved")
@@ -428,37 +509,41 @@ def _copy_says(b: "Broker", r: dict, prompt: str, schema: Optional[dict] = None)
                     "--strict-mcp-config", "--permission-mode", PERMISSION_MODE,
                     "--add-dir", str(at), "--output-format", "json",
                     *(["--json-schema", json.dumps(schema)] if schema else [])]
-        try:
-            p = subprocess.run(argv, input=prompt, capture_output=True, text=True, cwd=cwd,
-                               env=env, timeout=RUN_TIMEOUT)
-        except subprocess.TimeoutExpired:
-            raise ValueError(f"the copy of {r['agent']} did not answer in 15 minutes") from None
-        why = next(reversed((p.stderr or p.stdout).strip().splitlines()), "")
-        try:
-            if r["tool"] == codex.PROVIDER:
-                said = out.read_text()
-                got = json.loads(said) if schema else said
-            else:
-                said = json.loads(p.stdout)
-                got = said.get("structured_output" if schema else "result")
-                why = str(said.get("result") or why)
-                if said.get("is_error"):
-                    got = None
-        except (OSError, ValueError, AttributeError):
-            got = None
+        with _timed(b, r, step) as seen:
+            try:
+                p = subprocess.run(argv, input=prompt, capture_output=True, text=True, cwd=cwd,
+                                   env=env, timeout=RUN_TIMEOUT)
+            except subprocess.TimeoutExpired:
+                raise ValueError(f"the copy of {r['agent']} did not answer in 15 minutes") from None
+            why = next(reversed((p.stderr or p.stdout).strip().splitlines()), "")
+            try:
+                if r["tool"] == codex.PROVIDER:
+                    said = out.read_text()
+                    got = json.loads(said) if schema else said
+                else:
+                    said = json.loads(p.stdout)
+                    got = said.get("structured_output" if schema else "result")
+                    why = str(said.get("result") or why)
+                    seen.update(turns=said.get("num_turns"),
+                                tokens=(said.get("usage") or {}).get("output_tokens"))
+                    if said.get("is_error"):
+                        got = None
+            except (OSError, ValueError, AttributeError):
+                got = None
     if p.returncode or not got:
         raise ValueError(f"the copy of {r['agent']} could not answer: "
                          f"{dispatcher.flat(why, 200) or 'it said nothing'}")
     return got
 
 
-def _fresh_says(b: "Broker", system: str, body: str, schema: dict) -> dict:
+def _fresh_says(b: "Broker", r: dict, step: str, system: str, body: str, schema: dict) -> dict:
     """One answer from an agent that knows nothing else."""
     spec = roles.get_or_fallback(b.roles, newtask.WORKER, b.repo).spec(None)
     if spec.codex_provider:
         spec = models.load(b.repo).resolve(config.setting("dispatch.model", repo=b.repo))
     try:
-        return dispatcher.call(spec, system, body, schema, RUN_TIMEOUT)
+        with _timed(b, r, step):
+            return dispatcher.call(spec, system, body, schema, RUN_TIMEOUT)
     except dispatcher.NoAnswer as e:
         raise dispatcher.NoAnswer(str(e).replace("The dispatcher", "The agent")) from None
 
@@ -475,8 +560,17 @@ def _what_he_saved(b: "Broker", r: dict) -> str:
     return said + at
 
 
-def _shown(note: dict) -> str:
-    return f"Title: {note['title']}\n\nNote:\n{note['text']}\n\nBrief:\n{note['brief']}"
+def _prose(parts: dict, questions: list = [], deep: str = "##") -> str:
+    """A note in full, for an agent to read. In it, "you" is Andrew."""
+    return "\n\n".join([
+        *(f"{deep} {head}\n\n{parts[k]}" for k, head in PARTS.items() if parts.get(k, "").strip()),
+        *(f"{deep} For you to answer\n\n{q['ask']}\n\nAnswer: {q['answer'].strip() or '(none yet)'}"
+          for q in questions)])
+
+
+def _shown(r: dict) -> str:
+    return (f"# The note\n\nTitle: {r['title']}\n\n{_prose(r['parts'], r['questions'])}\n\n"
+            f"# The brief\n\n{r['brief']}")
 
 
 def _elsewhere(b: "Broker", besides: str) -> str:
@@ -495,58 +589,45 @@ def _elsewhere(b: "Broker", besides: str) -> str:
         ("In Later", notes), ("Open tasks", going), ("Open issues", issues)))
 
 
-def _check(b: "Broker", r: dict, notes: list[dict]) -> list[dict]:
-    """What a fresh agent would have to ask about each note, and whether a suggestion is worth
-    showing. Each note is read by an agent of its own."""
-    system = b._say("later.check")
-    if r["suggested"]:
-        return [_fresh_says(b, f"{system} {b._say('later.judge')}",
-                            f"{_shown(notes[0])}\n\n{_elsewhere(b, r['id'])}", _JUDGED)]
-
-    def one(note: dict) -> dict:
-        try:
-            return _fresh_says(b, system, _shown(note), _CHECKED)
-        except dispatcher.NoAnswer as e:
-            return {"questions": [], "error": str(e)}
-
-    with ThreadPoolExecutor(CHECKS_AT_ONCE) as pool:
-        checked = list(pool.map(one, notes))
-    for c in checked:
-        if "error" in c:
-            store.log_event(b.db, kind="later_not_checked", agent=r["agent"], note=r["id"],
-                            error=c["error"])
-    return checked
-
-
 def _links(note: dict) -> list[dict]:
     return [{"kind": "link", "name": dispatcher.flat(x["what"], 80) or x["url"], "line": x["url"],
              "url": x["url"]} for x in note["links"] if x["url"].startswith(("https://", "http://"))]
 
 
-def _fill(r: dict, at: Path, note: dict, known: frozenset = frozenset()) -> None:
-    """Put what the copy wrote into a row, with its files and links after the conversation.
+def _add(b: "Broker", r: dict, got: dict, brief: str) -> dict:
+    """Add what a copy found to a note that Andrew may be editing meanwhile. -> the note now."""
+    files = _keep_files(folder(b.repo, r["id"]), r["cwd"], [*got["files"], *_pictures(r["parts"])],
+                        frozenset(f.get("was") for f in r["files"]))
+    with store.mutation(b.db):
+        r = get(b.db, r["id"])
+        asked = {q["ask"] for q in r["questions"]}
+        room = max(0, QUESTIONS - len(asked))
+        r["questions"] = [*r["questions"], *({"ask": q, "answer": ""} for q in
+                                             [q for q in got.get("questions", ())
+                                              if q not in asked][:room])]
+        r.update(brief=brief.strip(), files=_with(r["files"], files, _links(got)),
+                 lost=[*r["lost"], *(f for f in files if f["kind"] == "lost")])
+        _put(b.db, r)
+    return r
 
-    `known` is where the files it already has were."""
-    first = [f for f in r["files"] if f["kind"] in ("conversation", "code")]
-    named = [*note["files"], *({"path": p, "what": "A picture"}
-                               for p in PICTURE.findall(note["text"]))]
-    named = [f for f in named if str(Path(r["cwd"] or "/", Path(f["path"]).expanduser()).resolve())
-             not in known]
-    files = _keep_files(at, r["cwd"], named)
-    r.update(title=dispatcher.flat(note["title"], 120), text=note["text"].strip(),
-             brief=note["brief"].strip(), rev=r["rev"] + 1,
-             lost=[f for f in files if f["kind"] == "lost"],
-             files=[*first[:1], *(f for f in files if f["kind"] == "file"), *_links(note),
-                    *first[1:]])
+
+def _with(had: list[dict], files: list[dict], links: list[dict]) -> list[dict]:
+    """The list of what is saved with a note, with more in it: conversation, files, links, code."""
+    urls = {f.get("url") for f in had}
+    found = [*had, *(f for f in files if f["kind"] == "file"),
+             *(x for x in links if x["url"] not in urls)]
+    return sorted(found, key=lambda f: ("conversation", "file", "link", "code").index(f["kind"]))
 
 
 def _write(b: "Broker", r: dict) -> None:
+    """Write what Andrew reads, and show it. A suggestion stays hidden until it is judged."""
     at = folder(b.repo, r["id"])
     a = agentpage.life(b.db, r["agent"], r["agent_at"])
-    (at / SAID).write_text(refresh.his_messages(b.db, {"task": None, **a}, b.repo, r["until"]))
-    what = _what_he_saved(b, r)
-    rules = b._say("later.rules")
-    got = _copy_says(b, r, f"{b._say('later.write')}\n\n{what}\n\n{rules}", _NOTES)
+    told = refresh.his_messages(b.db, {"task": None, **a}, b.repo, r["until"])
+    (at / SAID).write_text(told)
+    got = _copy_says(b, r, "note", "\n\n".join([
+        b._say("later.write"), _what_he_saved(b, r), b._say("later.rules"),
+        b._say("later.his", said=told[-SAID_MAX:])]), _NOTES)
     notes = got["notes"]
     if r["ask"]["kind"] == "asked" and not got["he_asked"]:
         r["suggested"] = True
@@ -556,28 +637,6 @@ def _write(b: "Broker", r: dict) -> None:
         raise ValueError("the copy wrote no note")
     if r["suggested"]:
         notes = notes[:1]
-    checked = _check(b, r, notes)
-    if not checked[0].get("show", True):
-        return _drop(b, r, checked[0]["why"])
-    if any(c["questions"] for c in checked):
-        body = "\n\n".join(
-            f"## Note {n}\n\n{json.dumps(note, ensure_ascii=False)}\n\nIt would have to ask:\n"
-            + ("\n".join(f"- {q}" for q in c["questions"]) or "(nothing)")
-            for n, (note, c) in enumerate(zip(notes, checked), 1))
-        try:
-            again = _copy_says(b, r, f"{b._say('later.fill')}\n\n{what}\n\n{rules}\n\n{body}",
-                               _NOTES)["notes"]
-        except ValueError as e:
-            store.log_event(b.db, kind="later_gaps_not_filled", agent=r["agent"], note=r["id"],
-                            error=str(e))
-            again = []
-        if len(again) == len(notes):
-            notes = again
-        else:
-            for note, c in zip(notes, checked):
-                if c["questions"]:
-                    note["brief"] += "\n\n## Still open\n\n" + "\n".join(
-                        f"- {q}" for q in c["questions"])
     rows = [r]
     for n in range(1, len(notes)):
         x = {**r, "id": secrets.token_hex(4), "n": n}
@@ -589,12 +648,61 @@ def _write(b: "Broker", r: dict) -> None:
             if (to / "code.txt").exists():
                 (to / "code.txt").write_text((to / "code.txt").read_text().replace(r["id"], x["id"]))
         rows.append(x)
+    now = store.now()
     for x, note in zip(rows, notes):
-        _fill(x, folder(b.repo, x["id"]), note)
-        x.update(state=NEW, touched_at=store.now(), written=x["text"])
+        parts = {k: note[k].strip() for k in PARTS}
+        x.update(state=WRITING if r["suggested"] else NEW, rest=True, at=now, touched_at=now, tries=0,
+                 title=dispatcher.flat(note["title"], 120), parts=parts, written=parts,
+                 questions=[{"ask": q, "answer": ""} for q in note["questions"][:QUESTIONS]],
+                 rev=r["rev"] + 1)
     with store.mutation(b.db):
         for x in rows:
             _put(b.db, x)
+    store.log_event(b.db, kind="later_written", agent=r["agent"], note=r["id"], notes=len(rows),
+                    seconds=now - r["created_at"])
+    for x in rows[1:]:
+        launch(b, x["id"])
+
+
+def _finish(b: "Broker", r: dict) -> None:
+    """Write the brief and keep the files, then add what a fresh agent would still have to ask."""
+    nid, hidden = r["id"], r["state"] == WRITING
+    opening = f"{_what_he_saved(b, r)}\n\n{b._say('later.brief_rules')}"
+    if not r["brief"]:
+        got = _copy_says(b, r, "brief", f"{b._say('later.write')}\n\n{opening}\n\n{_shown(r)}",
+                         _BRIEF)
+        r = _add(b, r, got, got["brief"])
+    system, body, schema = b._say("later.check"), _shown(r), _CHECKED
+    if hidden:
+        system, body, schema = (f"{system} {b._say('later.judge')}",
+                                f"{body}\n\n{_elsewhere(b, nid)}", _JUDGED)
+    try:
+        checked = _fresh_says(b, r, "check", system, body, schema)
+    except dispatcher.NoAnswer as e:
+        if hidden:
+            raise
+        store.log_event(b.db, kind="later_not_checked", agent=r["agent"], note=nid, error=str(e))
+        checked = {"questions": []}
+    if not checked.get("show", True):
+        return _drop(b, r, checked["why"])
+    if checked["questions"]:
+        asks = "\n".join(f"- {q}" for q in checked["questions"])
+        try:
+            got = _copy_says(b, r, "gaps", f"{b._say('later.fill')}\n\n{opening}\n\n{_shown(r)}\n\n"
+                                           f"# It would have to ask\n\n{asks}", _GAPS)
+            _add(b, r, got, f"{r['brief']}\n\n## Asked by an agent that had read only this\n\nWhere "
+                            f"an answer differs from what is above, the answer is right.\n\n"
+                            f"{got['answers']}")
+        except ValueError as e:
+            store.log_event(b.db, kind="later_gaps_not_filled", agent=r["agent"], note=nid,
+                            error=str(e))
+            _add(b, r, {"files": [], "links": []}, f"{r['brief']}\n\n## Still open\n\n{asks}")
+    with store.mutation(b.db):
+        r = get(b.db, nid)
+        r.update(rest=False, tries=0, **({"state": NEW, "touched_at": store.now()} if hidden else {}))
+        _put(b.db, r)
+    store.log_event(b.db, kind="later_finished", agent=r["agent"], note=nid,
+                    seconds=store.now() - r["created_at"])
 
 
 def _drop(b: "Broker", r: dict, why: str) -> None:
@@ -609,19 +717,21 @@ def _drop(b: "Broker", r: dict, why: str) -> None:
 
 def _rewrite(b: "Broker", r: dict) -> None:
     """Change a note the way Andrew said, by its copy or, for his own note, by a fresh agent."""
-    say = (f"{b._say('later.change')}\n\nWhat he said:\n{r['busy']}\n\n{b._say('later.rules')}")
-    now = _shown(r)
-    note = _copy_says(b, r, f"{say}\n\n{now}", _NOTE) if r["session"] else \
-        _fresh_says(b, say, now, _NOTE)
-    at = folder(b.repo, r["id"])
-    kept = [f for f in r["files"] if f["kind"] in ("file", "link")]
-    was = {k: r[k] for k in ("title", "text", "brief", "files")}
-    has = frozenset(f.get(k) for f in kept for k in ("was", "path", "url"))
-    note["links"] = [x for x in note["links"] if x["url"] not in has]
-    _fill(r, at, note, has)
-    first = r["files"][:1] if r["files"][:1] and r["files"][0]["kind"] == "conversation" else []
-    r["files"] = [*first, *kept, *r["files"][len(first):]]
-    r.update(was=was, busy=None, touched_at=store.now(),
+    say = (f"{b._say('later.change')}\n\nWhat he said:\n{r['busy']}\n\n{b._say('later.rules')}\n\n"
+           f"{b._say('later.brief_rules')}")
+    now = json.dumps({"title": r["title"], **{k: r["parts"].get(k, "") for k in PARTS},
+                      "questions": r["questions"], "brief": r["brief"]}, ensure_ascii=False, indent=1)
+    note = _copy_says(b, r, "change", f"{say}\n\n{now}", _CHANGED) if r["session"] else \
+        _fresh_says(b, r, "change", say, now, _CHANGED)
+    was = {k: r[k] for k in KEPT_BY_UNDO}
+    parts = {k: note[k].strip() for k in PARTS}
+    known = frozenset(f.get(k) for f in r["files"] for k in ("was", "path"))
+    files = _keep_files(folder(b.repo, r["id"]), r["cwd"], [*note["files"], *_pictures(parts)], known)
+    r.update(title=dispatcher.flat(note["title"], 120), parts=parts, questions=note["questions"],
+             brief=note["brief"].strip(), rev=r["rev"] + 1,
+             files=_with(r["files"], files, _links(note)),
+             lost=[*r["lost"], *(f for f in files if f["kind"] == "lost")],
+             was=was, busy=None, touched_at=store.now(),
              line=_line("changed", "The note was changed.", "", "", undo=True))
     with store.mutation(b.db):
         _put(b.db, r)
@@ -656,44 +766,58 @@ def launch(b: "Broker", nid: str) -> None:
 
 
 def run(b: "Broker", nid: str) -> None:
-    """Write or change a note, or finish starting it, whichever it waits for."""
+    """Do what a note waits for, in order: write it, finish it, change it, start it."""
     with _owned(b.repo, nid):
-        r = get(b.db, nid)
-        if r["state"] == STARTING:
-            if newtask.describe(b.db, r["request"], ""):
-                newtask.Request(b, r["request"]).go_on()
-            _settle(b, r)
-            return
-        if r["state"] != WRITING and not r["busy"]:
-            return
-        try:
-            _write(b, r) if r["state"] == WRITING else _rewrite(b, r)
-        except Exception as e:                      # noqa: BLE001 - the person reads it
-            _failed(b, get(b.db, nid), str(e))
+        for due, do in ((lambda r: r["state"] == WRITING and not r["rest"], _write),
+                        (lambda r: r["rest"], _finish),
+                        (lambda r: r["busy"], _rewrite),
+                        (lambda r: r["state"] == STARTING, _go_on)):
+            try:
+                r = get(b.db, nid)
+            except KeyError:                        # a suggestion that was dropped
+                return
+            if due(r):
+                try:
+                    do(b, r)
+                except Exception as e:              # noqa: BLE001 - the person reads it
+                    _failed(b, get(b.db, nid), str(e))
 
 
 def _failed(b: "Broker", r: dict, why: str) -> None:
     store.log_event(b.db, kind="later_failed", agent=r["agent"], note=r["id"], error=why)
     why = why.rstrip(".")
+    if r["state"] == WRITING and r["suggested"]:
+        return _drop(b, r, why)
     if r["state"] == WRITING:
-        if r["suggested"]:
-            return _drop(b, r, why)
         ask = r["ask"]
-        r.update(state=NEW, rev=r["rev"] + 1, text="\n\n".join(filter(None, [
-            r["text"], ask.get("why") and f'You said: "{ask["why"]}"',
-            f"This is only what was saved, because the note could not be written: {why}."])))
-        r["written"] = r["text"]
+        only = f"This is only what was saved, because the note could not be written: {why}."
+        his = ask["why"] if ask["kind"] == "selected" else ask["words"]
+        parts = {"what": "\n\n".join(filter(None, [ask.get("quote"), only])),
+                 "asked": his and f'"{his}"'}
+        fields = {"state": NEW, "rev": r["rev"] + 1, "parts": parts, "written": parts}
+    elif r["rest"]:
+        fields = {"rest": False, "tries": 0,
+                  "brief": "\n\n".join(filter(None, [r["brief"], f"This brief was not finished: {why}. "
+                                                     "Look in what was saved, and ask the copy."])),
+                  "line": _line("failed", "The details for ", r["title"],
+                                f" were not all saved: {why}.", undo=False)}
+    elif r["busy"]:
+        fields = {"busy": None, "unchanged": r["busy"],
+                  "line": _line("failed", f"The note was not changed: {why}.", "", "", undo=False)}
     else:
-        r.update(busy=None, unchanged=r["busy"], line=_line("failed", f"The note was not changed: {why}.", "", "",
-                                       undo=False))
+        fields = {"line": _line("failed", "", r["title"], f" was not started: {why}.", undo=False)}
     with store.mutation(b.db):
+        r = get(b.db, r["id"])
+        if r["state"] == GONE:
+            fields.pop("line", None)
+        r.update(fields)
         _put(b.db, r)
 
 
 def tick(b: "Broker") -> None:
     """Take up what a process that died left half done."""
     for r in _all(b.db, WRITING, NEW, KEPT, STARTING):
-        if not (r["state"] in (WRITING, STARTING) or r["busy"]) or _alive(b.repo, r) \
+        if not (r["state"] in (WRITING, STARTING) or r["busy"] or r["rest"]) or _alive(b.repo, r) \
                 or get(b.db, r["id"]) != r:
             continue
         if r["tries"] + 1 >= TRIES:
@@ -715,11 +839,26 @@ def tick(b: "Broker") -> None:
 # -- what Andrew does ------------------------------------------------------
 
 
-def edit(b: "Broker", nid: str, title: str, text: str) -> dict:
-    r = get(b.db, nid)
-    line = None if (r["line"] or {}).get("did") in ("changed", "failed") else r["line"]
-    r = _change(b.db, nid, (NEW, KEPT), title=re.sub(r"[\r\n]+", " ", title), text=text, was=None,
-                line=line, rev=r["rev"] + 1, touched_at=store.now())
+def edit(b: "Broker", nid: str, title: Optional[str], parts: dict, answers: dict,
+         text: Optional[str] = None) -> dict:
+    """Save what Andrew typed: a title, some `parts` and `answers` by question, or the whole `text`
+    that a page from before there were parts still held."""
+    if not set(parts) <= set(PARTS) \
+            or any(type(v) is not str for v in (*parts.values(), *answers.values())):
+        raise ValueError("That is not a part of a note.")
+    with store.mutation(b.db):
+        r = _free(get(b.db, nid), (NEW, KEPT))
+        if text is not None:
+            r["parts"], r["questions"] = _split(
+                text, "\n\n".join(f"Question for you: {q['ask']}" for q in r["questions"])) \
+                if r["agent"] else ({"what": text}, [])
+        if title is not None:
+            r["title"] = re.sub(r"[\r\n]+", " ", title)
+        if (r["line"] or {}).get("did") in ("changed", "failed"):
+            r["line"] = None
+        r.update(parts={**r["parts"], **parts}, was=None, rev=r["rev"] + 1, touched_at=store.now(),
+                 questions=[{**q, "answer": answers.get(q["ask"], q["answer"])} for q in r["questions"]])
+        _put(b.db, r)
     return {"rev": r["rev"]}
 
 
@@ -767,27 +906,50 @@ def issue(b: "Broker", nid: str, text: str) -> dict:
 
 
 def start(b: "Broker", nid: str, *, talk: bool) -> dict:
-    """Start a new task from a kept note, with a fresh agent from main."""
+    """Start a new task from a kept note, with a fresh agent from main. One whose brief is still being
+    written starts when that is done."""
+    r = get(b.db, nid)
+    if r["rest"]:
+        _change(b.db, nid, (KEPT,), state=STARTING, before=KEPT, at=store.now(), tries=0, talk=talk,
+                request=None, line=_line("waiting", "Starting ", r["title"],
+                                         ", as soon as its details are saved.", undo=False))
+        launch(b, nid)
+        return {"task": None}
     with _owned(b.repo, nid):
-        r = get(b.db, nid)
-        n = r["starts"] + 1
-        r = _change(b.db, nid, (KEPT,), state=STARTING, before=KEPT, at=store.now(), starts=n, tries=0,
-                    request=f"{REQUEST}{nid}-{n}")
-        try:
-            newtask.Request(b, r["request"]).start(_brief(b, r, talk), later={
-                "id": nid, "title": dispatcher.flat(r["title"] or r["text"], dispatcher.TITLE_MAX),
-                "role": newtask.RESEARCHER if talk else newtask.WORKER,
-                "say": "talk" if talk else "start"})
-        finally:
-            job = _settle(b, r)
+        return _begin_task(b, nid, talk)
+
+
+def _begin_task(b: "Broker", nid: str, talk: bool) -> dict:
+    r = get(b.db, nid)
+    n = r["starts"] + 1
+    r = _change(b.db, nid, (KEPT, STARTING), state=STARTING, before=KEPT, at=store.now(), starts=n,
+                tries=0, request=f"{REQUEST}{nid}-{n}")
+    try:
+        newtask.Request(b, r["request"]).start(_brief(b, r, talk), later={
+            "id": nid, "title": dispatcher.flat(r["title"] or r["parts"].get("what", ""),
+                                                dispatcher.TITLE_MAX),
+            "role": newtask.RESEARCHER if talk else newtask.WORKER,
+            "say": "talk" if talk else "start"})
+    finally:
+        job = _settle(b, r)
     if job is None or job["state"] not in ("started", "undelivered"):
         raise ValueError(job["lead"] if job else "Nothing was started.")
     return {"task": job["task"] and job["task"]["id"]}
 
 
+def _go_on(b: "Broker", r: dict) -> None:
+    """Start what waited for its brief, or finish a start that was cut off."""
+    if r["request"] is None:
+        _begin_task(b, r["id"], r["talk"])
+        return
+    if newtask.describe(b.db, r["request"], ""):
+        newtask.Request(b, r["request"]).go_on()
+    _settle(b, r)
+
+
 def _settle(b: "Broker", r: dict) -> Optional[dict]:
     """Take a note whose agent runs off the list, and put any other back. -> the job started."""
-    seen = newtask.describe(b.db, r["request"], "")
+    seen = r["request"] and newtask.describe(b.db, r["request"], "")
     job = next(iter(seen["jobs"]), None) if seen else None
     with store.mutation(b.db):
         r = get(b.db, r["id"])
@@ -798,6 +960,8 @@ def _settle(b: "Broker", r: dict) -> Optional[dict]:
                                             undo=True, until=job["undo_until"]))
         else:
             r.update(state=r["before"])
+            if r["line"] and r["line"]["did"] == "waiting":
+                r["line"] = None
         _put(b.db, r)
     return job
 
@@ -817,7 +981,7 @@ def undo(b: "Broker", nid: str) -> dict:
     did = (r["line"] or {}).get("undo")
     if did is None:
         raise ValueError("There is nothing to undo there.")
-    out = {"did": did, "text": r["text"]}
+    out = {"did": did, "text": r["parts"].get("what", "")}
     if did == "changed":
         fields = {**r["was"], "was": None, "rev": r["rev"] + 1}
     elif did == "saved":
@@ -856,11 +1020,11 @@ def _brief(b: "Broker", r: dict, talk: bool) -> str:
            f"Andrew saved this for later on {_day(r['created_at'])}, {dispatcher.ago(r['created_at'])}, "
            f"and {who}.",
            f"## What to do\n\n{b._say('later.talk_rules' if talk else 'later.start_rules', id=r['id'])}",
-           f"## The note\n\nThis is Andrew's. It wins over everything below it.\n\n"
-           f"Title: {r['title']}\n\n{r['text']}"]
-    if r["written"] is not None and r["written"] != r["text"]:
+           f"## The note\n\nThis is Andrew's, and \"you\" in it is him. It wins over everything below "
+           f"it.\n\nTitle: {r['title']}\n\n{_prose(r['parts'], r['questions'], '###')}"]
+    if r["written"] is not None and any(v != r["parts"].get(k, "") for k, v in r["written"].items()):
         out.append("## The note before Andrew edited it\n\nOnly to show you what he changed. What he "
-                   f"took out or replaced no longer holds, in the brief as well.\n\n{r['written']}")
+                   f"took out or replaced no longer holds, in the brief as well.\n\n{_prose(r['written'], deep='###')}")
     if r["head"]:
         main = stages.default_branch(b.repo)
         since = tasks._git(b.repo, "rev-list", "--count", f"{r['head']}..origin/{main}")
@@ -906,5 +1070,5 @@ def _brief(b: "Broker", r: dict, talk: bool) -> str:
 def ask(b: "Broker", nid: str, question: str) -> str:
     """What a copy of the agent this note is from answers to a fresh one."""
     r = get(b.db, nid)
-    return _copy_says(b, r, b._say("later.ask", agent=r["agent"], at=_day(r["created_at"]),
+    return _copy_says(b, r, "ask", b._say("later.ask", agent=r["agent"], at=_day(r["created_at"]),
                                    title=r["title"], question=question))

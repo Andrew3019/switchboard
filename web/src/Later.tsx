@@ -1,4 +1,4 @@
-import { MutableRefObject, ReactNode, TextareaHTMLAttributes, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { MutableRefObject, TextareaHTMLAttributes, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AgentFull, Later, RepoState, Result, ago, enc, getJSON, laterHref, post, safeUrl, span, taskHref } from "./api";
 import { Conversation } from "./Conversation";
 import { useEscape } from "./hooks";
@@ -9,6 +9,7 @@ import { Dialog } from "./Window";
 
 const SAVE_AFTER = 600;
 const TRY_AGAIN = 3000;
+const MAIN = 3;
 
 const laterUrl = (repo: string, id: string, verb: string) => `/api/later/${enc(repo)}/${enc(id)}/${verb}`;
 
@@ -23,7 +24,12 @@ export async function saveQuote(repo: string, body: Quote): Promise<string | nul
 }
 
 const fresh = (x: Later) => !x.kept && !x.suggested && !x.writing;
-const titleOf = (x: { title: string; text: string }) => x.title || x.text.trim().split("\n")[0] || "Untitled";
+const PARTS: [keyof Later["parts"], string][] = [
+  ["what", "What this is"], ["asked", "You asked for"], ["known", "What we know"],
+  ["list", "The list"], ["decided", "You decided"], ["stands", "Where it stands"],
+];
+const firstLine = (parts: Later["parts"]) => PARTS.map(([k]) => parts[k]?.trim()).find(Boolean)?.split("\n")[0] ?? "";
+const titleOf = (x: Later) => x.writing ? "Writing a note" : x.title || firstLine(x.parts) || "Untitled";
 
 export function LaterCount({ notes }: { notes: Later[] }) {
   const n = notes.filter(fresh).length;
@@ -31,7 +37,7 @@ export function LaterCount({ notes }: { notes: Later[] }) {
 }
 
 export function LaterList({ repo, notes, now, hash }: { repo: string; notes: Later[]; now: number; hash: string }) {
-  const under = (x: Later) => x.writing ? "Being written" : x.suggested ? `Suggested by ${x.agent}` : !x.kept ? "New, check it" : x.text.trim().split("\n")[0];
+  const under = (x: Later) => x.writing ? `From ${x.agent ?? "you"}` : x.suggested ? `Suggested by ${x.agent}` : !x.kept ? "New, check it" : firstLine(x.parts);
   return (
     <div className="scr">
       {notes.length === 0 && <div className="lab">Nothing is saved for later. Tell an agent to save something, or select text and press Later.</div>}
@@ -71,23 +77,25 @@ function Tall(props: TextareaHTMLAttributes<HTMLTextAreaElement>) {
   return <textarea ref={box} {...props} />;
 }
 
-type Words = { title: string; text: string };
+type Words = { title: string; parts: Later["parts"]; questions: Later["questions"] };
+/** What was typed and is not saved. `text` is a whole note typed before notes had parts. */
+type Typed = { title?: string; parts: Later["parts"]; answers: Record<string, string>; text?: string };
 
 /** What is in the boxes. It is what was typed here until the page has read back that it was saved. */
 function useWords(repo: string, note: Later) {
   const key = `sb:${repo}:later:${note.id}`;
   const url = laterUrl(repo, note.id, "edit");
-  const [typed, setTyped] = useState<Words | null>(() => {
+  const [typed, setTyped] = useState<Typed | null>(() => {
     const { rev, ...kept } = JSON.parse(localStorage.getItem(key) || "{}");
-    return rev === note.rev ? kept : null;
+    return rev === note.rev ? { parts: {}, answers: {}, ...kept } : null;
   });
   const [error, setError] = useState<string | null>(null);
-  const unsaved = useRef<Words | null>(typed);
+  const unsaved = useRef<Typed | null>(typed);
   const rev = useRef<number | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>();
   const sending = useRef<Promise<boolean> | null>(null);
   const left = useRef(false);
-  const store = (next: Words) => localStorage.setItem(key, JSON.stringify({ ...next, rev: Math.max(note.rev, rev.current ?? 0) }));
+  const store = (next: Typed) => localStorage.setItem(key, JSON.stringify({ ...next, rev: Math.max(note.rev, rev.current ?? 0) }));
   const save = (): Promise<boolean> => {
     clearTimeout(timer.current);
     if (sending.current) return sending.current.then((ok) => (ok && unsaved.current ? save() : ok));
@@ -127,11 +135,18 @@ function useWords(repo: string, note: Later) {
   useEffect(() => {
     if (!unsaved.current && !sending.current && rev.current !== null && note.rev >= rev.current) setTyped(null);
   }, [note.rev, typed, error]);
-  const words = typed ?? { title: note.title, text: note.text };
+  const words: Words = {
+    title: typed?.title ?? note.title,
+    parts: { ...note.parts, ...typed?.parts },
+    questions: note.questions.map((q) => ({ ...q, answer: typed?.answers[q.ask] ?? q.answer })),
+  };
   return {
     words, save, error,
-    type: (part: Partial<Words>) => {
-      const next = { ...words, ...part };
+    type: (part: Partial<Typed>) => {
+      const next = {
+        ...typed, ...part,
+        parts: { ...typed?.parts, ...part.parts }, answers: { ...typed?.answers, ...part.answers },
+      };
       unsaved.current = next;
       store(next);
       setTyped(next);
@@ -141,18 +156,67 @@ function useWords(repo: string, note: Later) {
   };
 }
 
-/** The text an issue starts from: the note without his words, the questions and his answers. */
-const forIssue = ({ title, text }: Words) => {
-  const parts = text.trim().split(/\n\s*\n/);
-  const asks = parts.findIndex((p) => p.startsWith("Question for you"));
-  let quoting = false;
-  const his = (p: string) => {
-    const said = quoting || /\byou (said|added|answered|wrote)\b/i.test(p);
-    if (said && (p.match(/["\u201c\u201d]/g)?.length ?? 0) % 2) quoting = !quoting;
-    return said;
+/** The text an issue starts from: the note without his words, his decisions, the questions and his answers. */
+const forIssue = ({ title, parts }: Words) =>
+  [title, ...PARTS.filter(([k]) => k !== "asked" && k !== "decided" && parts[k]?.trim()).map(([k, head]) => `## ${head}\n${parts[k]}`)].join("\n\n");
+
+/** A part as it reads: lines that all start alike are a list, and any others are paragraphs. */
+function Shape({ text }: { text: string }) {
+  const lines = text.split("\n").filter((x) => x.trim());
+  if (!lines.length) return <p>&nbsp;</p>;
+  const all = (mark: RegExp) => lines.every((x) => mark.test(x));
+  if (all(/^\[[ x]\] /)) {
+    return (
+      <ul>
+        {lines.map((x, i) => (
+          <li key={i} className={`k${x[1] === "x" ? "" : " no"}`}>
+            <svg className="i" viewBox="0 0 16 16" role="img" aria-label={x[1] === "x" ? "Done" : "Not done"}>
+              {x[1] === "x" ? <path d="m3.5 8.5 3 3 6-7" /> : <circle cx="8" cy="8" r="4.6" />}
+            </svg>
+            <span>{x.slice(4)}</span>
+          </li>
+        ))}
+      </ul>
+    );
+  }
+  if (all(/^- /)) return <ul>{lines.map((x, i) => <li key={i}>{x.slice(2)}</li>)}</ul>;
+  if (all(/^\d+\. /)) return <ol>{lines.map((x, i) => <li key={i} value={parseInt(x)}>{x.replace(/^\d+\. /, "")}</li>)}</ol>;
+  return <>{lines.map((x, i) => <p key={i}>{x}</p>)}</>;
+}
+
+/** Words that turn into a box where they are clicked. */
+function Editable({ name, title, className, value, off, onType }: {
+  name: string; title?: boolean; className: string; value: string; off: boolean; onType: (text: string) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const shut = useRef<ReturnType<typeof setTimeout>>();
+  useEffect(() => () => clearTimeout(shut.current), []);
+  if (editing && !off) {
+    return (
+      <Tall className={`txt${title ? " ttl" : ""}`} rows={1} aria-label={name} autoFocus value={value}
+        onFocus={(e) => {
+          clearTimeout(shut.current);
+          e.target.setSelectionRange(e.target.value.length, e.target.value.length);
+        }}
+        onBlur={({ target }) => { shut.current = setTimeout(() => document.activeElement !== target && setEditing(false), 120); }}
+        onChange={(e) => onType(title ? e.target.value.replace(/\n/g, " ") : e.target.value)}
+        onKeyDown={(e) => title && e.key === "Enter" && e.preventDefault()} />
+    );
+  }
+  const open = () => {
+    if (!off && getSelection()?.isCollapsed !== false) setEditing(true);
   };
-  return [title, ...parts.slice(0, asks < 0 ? undefined : asks).filter((p) => !his(p))].join("\n\n");
-};
+  return (
+    <div className={className} tabIndex={0} role="button" aria-label={`Edit: ${name}`} onClick={open}
+      onKeyDown={(e) => {
+        if (e.key !== "Enter") return;
+        e.preventDefault();
+        setEditing(true);
+      }}>
+      {title ? value || "Untitled" : <Shape text={value} />}
+    </div>
+  );
+}
 
 function IssueWindow({ words, file, onClose }: { words: Words; file: (text: string) => Promise<string | null>; onClose: () => void }) {
   const [text, setText] = useState(() => forIssue(words));
@@ -178,6 +242,23 @@ function IssueWindow({ words, file, onClose }: { words: Words; file: (text: stri
 }
 
 type Saved = Later["files"][number];
+/** What is one row under Everything: one thing, or several alike. */
+type Row = { name: string; line: string; main: boolean; files: Saved[] };
+
+function rowsOf(files: Saved[]): Row[] {
+  const rows = new Map<string, Saved[]>();
+  const links = files.filter((f) => f.kind === "link").length;
+  files.forEach((f, i) => {
+    const key = f.kind === "link" && links > 1 ? "links" : f.shown ? `shown ${f.shown}` : `${i}`;
+    rows.set(key, [...(rows.get(key) ?? []), f]);
+  });
+  return [...rows.values()].map((of) => {
+    const [f] = of;
+    const many = of.length > 1;
+    if (many && f.kind === "link") return { name: "Links", line: `${of.length} links. ${of.map((x) => x.name).join(", ")}`, main: false, files: of };
+    return { name: f.shown || f.name, line: many ? `${of.length} files. ${f.line}` : f.line, main: Boolean(f.main), files: of };
+  });
+}
 
 function SavedFile({ repo, file, onClose }: { repo: string; file: Saved; onClose: () => void }) {
   const [got, setGot] = useState<{ kind: string; text?: string; path: string } | null>(null);
@@ -194,6 +275,21 @@ function SavedFile({ repo, file, onClose }: { repo: string; file: Saved; onClose
         : <p className="q">This file is not text, so it is not shown. It is at {got.path}.</p>}
     </Dialog>
   );
+}
+
+function SavedRow({ row, onOpen, onClose }: { row: Row; onOpen: (f: Saved) => void; onClose: () => void }) {
+  return (
+    <Dialog title={row.name} onClose={onClose} foot={<button className="b" onClick={onClose}>Close</button>}>
+      {row.files.map((f, i) => <FileRow key={i} name={f.name} line={f.url ?? ""} url={f.url} onClick={() => onOpen(f)} />)}
+    </Dialog>
+  );
+}
+
+function FileRow({ name, line, url, onClick }: { name: string; line: string; url?: string; onClick: () => void }) {
+  const inside = <><span className="el">{name}</span><span className="sp" /><span className="q el">{line}</span></>;
+  return url
+    ? <a className="agr" href={safeUrl(url) || "#"} target="_blank" rel="noopener noreferrer">{inside}</a>
+    : <button className="agr" onClick={onClick}>{inside}</button>;
 }
 
 /** The conversation as it was saved, for when the agent's own is gone. */
@@ -225,7 +321,7 @@ function Note({ repo, note, now, back, acting }: { repo: string; note: Later; no
   const [files, setFiles] = useState(false);
   const [doing, setDoing] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [open, setOpen] = useState<Saved | "issue" | null>(null);
+  const [open, setOpen] = useState<Saved | Row | "issue" | null>(null);
   const asked = useRef(note.changes);
   useEffect(() => {
     if (doing === "change" && note.changes > asked.current) setDoing(null);
@@ -267,36 +363,68 @@ function Note({ repo, note, now, back, acting }: { repo: string; note: Later; no
   const buttons: [string, string, () => void][] = note.kept
     ? [["start", "Start", () => start("start")], ["talk", "Talk first", () => start("talk")], ["issue", "GitHub issue", () => setOpen("issue")], ["remove", "Remove", remove]]
     : [["keep", "Keep", () => act("keep")], ["remove", "Remove", remove]];
-  const row = (f: Saved): ReactNode => <><span className="el">{f.name}</span><span className="sp" /><span className="q el">{f.line}</span></>;
+  const rows = rowsOf(note.files);
+  const main = rows.filter((x) => x.main).slice(0, MAIN);
+  const openRow = (x: Row) => (x.files.length > 1 ? setOpen(x) : openFile(x.files[0]));
+  const filled = PARTS.filter(([k]) => words.parts[k]?.trim());
+  const [held, setHeld] = useState<string | null>(null);
+  const shown = PARTS.filter(([k]) => words.parts[k]?.trim() || held === k || (!filled.length && k === "what"));
   return (
     <section className="card opened" aria-label="Note">
       <div className="scr">
-        <div className={`ce note${writing ? " busy" : ""}`}>
-          <Tall className="txt ttl" rows={1} aria-label="Title" readOnly={off} value={words.title}
-            onChange={(e) => type({ title: e.target.value.replace(/\n/g, " ") })} onKeyDown={(e) => e.key === "Enter" && e.preventDefault()} />
+        <div className={`ce sheet${writing ? " busy" : ""}`}>
+          {writing ? <div className="ttl still" role="status">Writing this from the conversation</div>
+            : <Editable title name="Title" className="ttl" value={words.title} off={off} onType={(title) => type({ title })} />}
           <div className="of">
             <span>
               {note.suggested ? "Suggested by" : "From"} {from ? <a className="lk" href={from}>{note.agent}</a> : "you"}, {ago(now, note.at)}
             </span>
-            {note.files.length > 0 && (
-              <button className="lk" aria-expanded={files} onClick={() => setFiles(!files)}>{note.files.length === 1 ? "1 thing" : `${note.files.length} things`} saved with it</button>
-            )}
             {unsaved && <span className="bad" role="alert">Not saved yet: {unsaved}</span>}
           </div>
-          {files && (
-            <div className="saved">
-              {note.files.map((f, i) => f.url
-                ? <a key={i} className="agr" href={safeUrl(f.url) || "#"} target="_blank" rel="noopener noreferrer">{row(f)}</a>
-                : <button key={i} className="agr" onClick={() => openFile(f)}>{row(f)}</button>)}
-            </div>
+          {writing ? <div className="sk1" aria-hidden="true"><i style={{ width: "80%" }} /><i style={{ width: "92%" }} /><i style={{ width: "55%" }} /></div> : (
+            <>
+              {shown.map(([k, head]) => (
+                <section key={k} className="sec" onFocus={() => setHeld(k)} onBlur={(e) => document.activeElement !== e.target && setHeld(null)}>
+                  <h4>{head}</h4>
+                  <Editable name={head} className={`v${k === "asked" ? " said1" : ""}`} value={words.parts[k] ?? ""} off={off} onType={(text) => type({ parts: { [k]: text } })} />
+                </section>
+              ))}
+              {words.questions.length > 0 && (
+                <section className="sec todo">
+                  <h4>For you to answer</h4>
+                  <div>
+                    {words.questions.map((q) => (
+                      <div key={q.ask} className="an">
+                        <p>{q.ask}</p>
+                        <input className="fi" aria-label={q.ask} placeholder="Answer now, or leave it and the agent asks you later" readOnly={off} value={q.answer}
+                          onChange={(e) => type({ answers: { [q.ask]: e.target.value } })} />
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+              {rows.length > 0 && (
+                <section className="sec">
+                  <h4>Saved with it</h4>
+                  <div>
+                    <div className="fs1">
+                      {!files && main.map((x) => <button key={x.name} className="b" onClick={() => openRow(x)}>{x.name}</button>)}
+                      <button className="b g" aria-expanded={files} onClick={() => setFiles(!files)}>
+                        {files ? "Show less" : rows.length === 1 && rows[0].files[0].kind === "conversation" ? "1 conversation" : "Everything"}
+                      </button>
+                    </div>
+                    {files && <div className="saved">{rows.map((x, i) => <FileRow key={i} name={x.name} line={x.line} url={x.files.length > 1 ? undefined : x.files[0].url} onClick={() => openRow(x)} />)}</div>}
+                  </div>
+                </section>
+              )}
+            </>
           )}
-          <Tall className="txt" rows={3} aria-label="Note" readOnly={off} value={words.text} onChange={(e) => type({ text: e.target.value })} />
         </div>
       </div>
       <div className="ftb">
         <div className="ce note">
           <div className="say1">
-            <input className="fi" aria-label="Say what to change" placeholder="Type in the note, or say what to change here" disabled={off} value={say}
+            <input className="fi" aria-label="Say what to change" placeholder="Click any part to edit it, or say what to change here" disabled={off} value={say}
               onChange={(e) => setSay(e.target.value)} onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && change()} />
             <button className="b" disabled={off} onClick={change}>Change it</button>
           </div>
@@ -314,7 +442,9 @@ function Note({ repo, note, now, back, acting }: { repo: string; note: Later; no
           return r.ok ? null : r.error || "It was not created.";
         }} />
       )}
-      {open && open !== "issue" && (open.kind === "conversation"
+      {open && open !== "issue" && ("files" in open
+        ? <SavedRow row={open} onOpen={setOpen} onClose={() => setOpen(null)} />
+        : open.kind === "conversation"
         ? <SavedConversation repo={repo} note={note} onClose={() => setOpen(null)} />
         : <SavedFile repo={repo} file={open} onClose={() => setOpen(null)} />)}
     </section>

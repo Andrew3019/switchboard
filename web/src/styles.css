@@ -947,14 +947,38 @@ a.chip:hover { border-color: var(--ink); }
 .ch.two2 button:hover { background: var(--hover); }
 .ch.two2 [aria-pressed="true"] { color: var(--ink); }
 .ch.two2 [aria-pressed="false"] .n { color: var(--ink3); }
-.note textarea.txt { border-color: transparent; background: none; padding: 6px 10px; margin: 0 -11px; width: calc(100% + 22px); overflow: hidden; font-size: 15px; line-height: 1.6; border-radius: 8px; }
-.note textarea.txt:hover { background: var(--hover); }
-.note textarea.txt:focus { background: var(--pane); }
-.note textarea.ttl { font-size: 24px; line-height: 31px; letter-spacing: -.016em; font-weight: 600; padding-block: 3px; }
-.note .of { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 2px 0 8px; font-size: 12.5px; color: var(--ink3); }
-.note .saved { display: grid; gap: 1px; margin: 0 0 8px; font-size: 13px; }
+.opened .ce.sheet { max-width: 900px; padding: 34px 40px 30px; }
+.sheet .ttl { font-size: 25px; line-height: 32px; letter-spacing: -.018em; font-weight: 600; border-radius: 7px; margin: 0 -8px; padding: 2px 8px; cursor: text; }
+.sheet .ttl.still { cursor: default; }
+.sheet .ttl:not(.still):hover, .sec .v:hover { background: var(--hover); }
+.sheet .of { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 4px 0 20px; font-size: 13px; color: var(--ink3); }
+.sec { display: grid; grid-template-columns: 124px minmax(0, 1fr); gap: 4px 20px; padding: 14px 0; border-top: 1px solid var(--line); }
+.sec > h4 { font-size: 13px; line-height: 24px; font-weight: 500; color: var(--ink3); }
+.sec .v { font-size: 15px; line-height: 1.6; border-radius: 7px; margin: -4px -8px; padding: 4px 8px; cursor: text; overflow-wrap: anywhere; }
+.sec .v p + p { margin-top: 8px; }
+.sec .v ul, .sec .v ol { margin: 0; padding-left: 20px; }
+.sec .v li { margin: 3px 0; padding-left: 3px; }
+.sec .v li::marker { color: var(--ink3); }
+.sec .v .k { list-style: none; margin-left: -20px; display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 9px; padding: 0; }
+.sec .v .k .i { margin-top: 4px; color: var(--ok); }
+.sec .v .k.no .i { color: var(--ink3); }
+.sec .v.said1 { font-size: 16px; font-weight: 500; }
+.sec textarea, .sheet textarea.ttl { resize: none; overflow: hidden; outline: 2px solid var(--youTx); outline-offset: -1px; border-color: transparent; background: var(--pane); }
+.sheet textarea.ttl { width: calc(100% + 16px); }
+.sec textarea { font-size: 15px; line-height: 1.6; margin: -4px -8px; padding: 4px 8px; width: calc(100% + 16px); }
+.sec .an { display: grid; gap: 6px; }
+.sec .an + .an { margin-top: 14px; }
+.sec .an p { font-size: 15px; line-height: 1.5; font-weight: 500; }
+.sec .an .fi { height: 34px; padding: 0 11px; }
+.sec.todo > h4 { color: var(--youTx); font-weight: 600; }
+.fs1 { display: flex; flex-wrap: wrap; gap: 8px; }
+.fs1 .b { height: 30px; font-weight: 500; padding: 0 11px; }
+.sec .saved { display: grid; margin: 10px -8px 0; font-size: 13px; }
+.sec .saved .agr > .el:first-child { flex: none; max-width: 60%; }
+.sk1 { display: grid; gap: 12px; padding-top: 6px; }
+.sk1 i { display: block; height: 14px; border-radius: 5px; background: var(--hover); }
+.opened .ftb .ce.note { max-width: 900px; padding: 14px 40px 16px; }
 .note .say1 { display: flex; gap: 8px; }
 .note .say1 .fi { height: 32px; flex: 1; width: auto; padding: 0 10px; }
-.note.busy .txt { opacity: .45; }
 .cpop .pair { display: flex; gap: 4px; padding: 4px; }
 .it .s.sug { color: var(--youTx); }
