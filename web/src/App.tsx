@@ -10,7 +10,8 @@ import { LaterNote } from "./Later";
 import { Limits } from "./Limits";
 import { Icon, Logo } from "./marks";
 import { NeedsCard, needs } from "./Needs";
-import { From, NewTask } from "./NewTask";
+import { From, NewTask, useStarts } from "./NewTask";
+import { Notifications } from "./Notifications";
 import { useOrder } from "./order";
 import { LoosePull } from "./Pull";
 import { Reader } from "./Reader";
@@ -104,6 +105,7 @@ function RepoWindow({ all, current, asked, under, error, look }: { look: ReturnT
   const width = useWidth();
   const phone = width < PHONE;
   const order = useOrder(state.repos);
+  const starts = useStarts(current.id);
   const [left, setLeft] = useStored("sb:left", true);
   const sizes = useSizes(width, left);
   const [panel, setPanel] = useStored("sb:panel", true);
@@ -208,7 +210,7 @@ function RepoWindow({ all, current, asked, under, error, look }: { look: ReturnT
   const tasksCard = (
     <TasksCard state={state} order={order} at={bench ? at : null} tabs={tabs} tab={keepTab(where)} openRepo={() => setRepoWindow(true)} terminals={phone} />
   );
-  const newTask = <NewTask state={state} from={at ?? last.from} focus={focus} />;
+  const newTask = <NewTask state={state} from={at ?? last.from} focus={focus} starts={starts} />;
   return (
     <SizesContext.Provider value={sizes}>
       <WorkError.Provider value={!!work.error}>
@@ -250,6 +252,7 @@ function RepoWindow({ all, current, asked, under, error, look }: { look: ReturnT
             <ComputerButton onOpen={setComputerOpen} />
             <Limits />
             <Feedback />
+            <Notifications repo={current} now={state.now} starts={starts} />
             <Popup label={<Icon name="settings" />} title="Settings" at="set">
               {() => <Settings {...look} resetSizes={phone ? undefined : sizes.reset} />}
             </Popup>

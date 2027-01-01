@@ -451,8 +451,8 @@ function Note({ repo, note, now, back, acting }: { repo: string; note: Later; no
   );
 }
 
-/** What was done last in Later, above the New task box. */
-export function LaterLine({ repo, line, hide, giveBack }: { repo: string; line: NonNullable<RepoState["later_line"]>; hide: () => void; giveBack: (text: string) => void }) {
+/** What was done last in Later. */
+export function LaterLine({ repo, line, giveBack }: { repo: string; line: NonNullable<RepoState["later_line"]>; giveBack: (text: string) => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const undo = async () => {
@@ -469,7 +469,6 @@ export function LaterLine({ repo, line, hide, giveBack }: { repo: string; line: 
       {error && <span className="bad" role="alert">{error}</span>}
       <span className="jb">
         {line.undo && <button className="lk" disabled={busy} onClick={undo}>Undo</button>}
-        <button className="ex" onClick={hide} aria-label="Hide this line" title="Hide"><Icon name="close" /></button>
       </span>
     </div>
   );
