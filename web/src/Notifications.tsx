@@ -144,7 +144,7 @@ function notices(repo: RepoState, now: number, { pending, setHeld, notSaved }: S
       key: p.id, id: `${p.id} ${failed(p, now) ? "failed" : "starting"}`, at: p.at, body: <PendingLine p={p} now={now} draft={draft} />,
     })),
   ];
-  if (line && line.did !== "started") {
+  if (line) {
     const id = `later ${line.id} ${line.at}`;
     all.push({ key: id, id, at: line.at, body: <LaterLine repo={repo.id} line={line} giveBack={(text) => putBefore(box, text)} /> });
   }
@@ -183,7 +183,7 @@ export function Notifications({ repo, now, starts }: { repo: RepoState; now: num
   const [toasts, setToasts] = useState<string[]>([]);
   const [open, setOpen] = useState(false);
   useEffect(() => {
-    const fresh = list.filter((n) => !known.current.has(n.id));
+    const fresh = list.filter((n) => !known.current.has(n.id) && !seen.includes(n.id));
     fresh.forEach((n) => known.current.add(n.id));
     if (open) {
       setSeen((was) => [...was.filter((id) => !ids.includes(id)), ...ids].slice(-SEEN_MAX));

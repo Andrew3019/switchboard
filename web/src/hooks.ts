@@ -49,7 +49,7 @@ export const pickKey = (repo: string, question: number) => `${answerKey(repo, qu
 /** Write a draft from outside the box that shows it. */
 export function putDraft(key: string, text: string) {
   localStorage.setItem(key, text);
-  window.dispatchEvent(new Event("sb:draft"));
+  window.dispatchEvent(new CustomEvent("sb:draft", { detail: key }));
 }
 
 /** Put text back in a draft, above what was typed since. */
@@ -59,7 +59,7 @@ export const putBefore = (key: string, text: string) => putDraft(key, [text, loc
 export function useDraft(key: string): [string, (text: string) => void] {
   const [text, setText] = useState(() => localStorage.getItem(key) || "");
   useEffect(() => {
-    const put = () => setText(localStorage.getItem(key) || "");
+    const put = (e: Event) => (e as CustomEvent<string>).detail === key && setText(localStorage.getItem(key) || "");
     window.addEventListener("sb:draft", put);
     return () => window.removeEventListener("sb:draft", put);
   }, [key]);
