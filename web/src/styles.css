@@ -966,6 +966,7 @@ a.chip:hover { border-color: var(--ink); }
 .fs1 { display: flex; flex-wrap: wrap; gap: 8px; }
 .fs1 .b { height: 30px; font-weight: 500; padding: 0 11px; }
 .sec .saved { display: grid; margin: 10px -8px 0; font-size: 13px; }
+.sec .saved .agr > .el:first-child { flex: none; max-width: 60%; }
 .sk1 { display: grid; gap: 12px; padding-top: 6px; }
 .sk1 i { display: block; height: 14px; border-radius: 5px; background: var(--hover); }
 .opened .ftb .ce.note { max-width: 900px; padding: 14px 40px 16px; }

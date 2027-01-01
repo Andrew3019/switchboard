@@ -524,21 +524,22 @@ label left unexplained. Call him "you". A note has the parts below. Fill a part 
 something to say in it, and leave any other an empty string: a quick idea has two or three parts.
 Say nothing twice.
 TITLE: what it is, in under 70 characters, plain enough to know it again in a year.
-WHAT: what this is and why it came up, in one to three short sentences for somebody who remembers
-nothing.
+WHAT: what this is and why it came up, for somebody who remembers nothing: one to three short
+sentences, under 45 words in all.
 ASKED: his exact words, in double quotes, from the request that the work came from, such as the
 message that started it. Shorten it with ... if it is long. If he gave a reason or an instruction
 when he saved it, put that on a line of its own below, in double quotes too. Words that only say to
 save it, such as "save this for later", do not belong here. Quote only what he wrote himself, never
 an agent, and leave this empty if there is nothing of his to quote. His words go in no other part.
-KNOWN: what was found out, in at most three lines that each start with "- ", with the numbers that
-matter to him.
-LIST: only when he saved several things. All of them, in his order, one short line each, numbered
-"1. ", "2. " and so on.
-DECIDED: only what he decided and said himself, in a sentence or two. What an agent recommends or
-assumes is not his decision.
-STANDS: what is done and what is not, one short line each, at most five. A line starts with "[x] "
-if it is done and with "[ ] " if it is not.
+KNOWN: what was found out, in at most three lines that each start with "- ". Each is one plain
+sentence of under 18 words, with the number that matters to him. Leave out how it was found and
+anything the list says.
+LIST: only when he saved several things. All of them, in his order, numbered "1. ", "2. " and so on,
+each one line of under 14 words.
+DECIDED: only what he decided and said himself about this work, in one short sentence or two. What
+an agent recommends or assumes is not his decision.
+STANDS: what is done and what is not, at most five lines of under 9 words each. A line starts with
+"[x] " if it is done and with "[ ] " if it is not.
 QUESTIONS: at most two, each one short question. State a goal, a choice or a limit only if he said
 it himself. If you inferred it, or if what he wants done is not clear from his words, ask him here
 and state it nowhere. Ask only what changes what will be done, and nothing when his words settle it.
@@ -547,20 +548,22 @@ Use no em dashes.
 his = "These are the messages Andrew and the agent's parent gave it, with who wrote each, in case the conversation above was shortened. Quote only what Andrew wrote:\n\n{said}"
 brief_rules = """
 Now write what the next agent reads and Andrew does not. The note that he reads is already written,
-and he may be editing it, so leave it as it is. BRIEF: complete and exact, in markdown, with these
-headings: What this is; What is known, each fact with where it comes from, such as a file and line,
-a command and its result, a link, or who said it; What was tried and what came of it; What Andrew
-decided, in his own words, kept apart from what only an agent thought; Read first; What may have
-changed by the time it is picked up, and how to check each one; Not known. Give full paths, commit
-ids, names and numbers. Do not point at your worktree, a scratch folder or this conversation as the
-place to find something, because they will be gone: put the fact itself in the brief. FILES: every
-file that is needed and that is not committed in the repository, such as results, designs, pictures
-and scripts. They are copied and kept, so call them by their file name in the brief. Leave out files
-nobody needs. Andrew sees them as a short list, so put similar files, such as all test scripts, in
-one entry with all their full paths, and give each entry a plain name of two or three words, such as
-"Vendor comparison", and a short line that says what is in it. Set MATTERS to true for the two or
-three entries that he is most likely to open, and to false for the rest. LINKS: the web addresses
-that matter, such as artifacts, issues and pull requests, with what each one is. Use no em dashes.
+and he may be editing it, so leave it as it is. Write from this conversation, and open a file only
+for a fact the next agent needs that you cannot see here. BRIEF: complete and exact, in markdown,
+with these headings: What this is; What is known, each fact with where it comes from, such as a file
+and line, a command and its result, a link, or who said it; What was tried and what came of it; What
+Andrew decided, in his own words, kept apart from what only an agent thought; Read first; What may
+have changed by the time it is picked up, and how to check each one; Not known. Give full paths,
+commit ids, names and numbers. Do not point at your worktree, a scratch folder or this conversation
+as the place to find something, because they will be gone: put the fact itself in the brief. FILES:
+every file that is needed and that is not committed in the repository, such as results, designs,
+pictures and scripts. They are copied and kept, so call them by their file name in the brief. Leave
+out files nobody needs. Andrew sees them as a short list, so put similar files, such as all test
+scripts, in one entry with all their full paths, and give each entry a plain name of two or three
+words, such as "Vendor comparison", and a short line that says what is in it. Set MATTERS to true
+for the two or three entries that he is most likely to open, and to false for the rest. LINKS: the
+web addresses that matter, such as artifacts, issues and pull requests, with what each one is. Use
+no em dashes.
 """
 
 # A fresh agent reads the note and the brief, and nothing else.
@@ -586,13 +589,14 @@ fill = """
 You are now a copy of the agent in this conversation. The agent itself carries on without you, so do
 none of its work and change nothing. You wrote the note and the brief below for later. A fresh
 agent, which had only those two, then listed what it would have to ask. Both stay as they are, and
-you add only what is missing. ANSWERS: each of its questions with the answer from this conversation,
-in markdown, short and exact, with where each fact comes from. Say so if nobody here knows. Do not
-repeat what the brief says already. QUESTIONS: what only Andrew can answer and what changes what
-will be done, such as a goal, a choice or a limit that is stated as his with no words of his behind
-it. One short, plain question each, in words he can follow without this conversation, and none that
-the note asks already. FILES and LINKS: only ones that are missing. The rules below are the ones the
-brief was written by.
+you add only what is missing. Somebody may be waiting for this, so answer from this conversation and
+open no files: what they say, the next agent can read. ANSWERS: each of its questions with the
+answer from this conversation, in markdown, short and exact, with where each fact comes from. Say so
+if nobody here knows. Do not repeat what the brief says already. QUESTIONS: what only Andrew can
+answer and what changes what will be done, such as a goal, a choice or a limit that is stated as his
+with no words of his behind it. One short, plain question each, in words he can follow without this
+conversation, and none that the note asks already. FILES and LINKS: only ones that are missing. The
+rules below are the ones the brief was written by.
 """
 change = """
 Your one job is to change a note that Andrew saved for later. Do nothing else. Below are what he
