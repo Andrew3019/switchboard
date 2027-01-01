@@ -14,8 +14,11 @@ from tests.test_broker import FakeHerdrAPI
 
 
 def note(title, **more):
-    return {"title": title, "text": f"{title}, in full.", "brief": "All of it.", "files": [],
-            "links": [], **more}
+    return {**dict.fromkeys(later.PARTS, ""), "title": title, "what": f"{title}, in full.",
+            "questions": [], **more}
+
+
+BRIEF = {"brief": "All of it.", "files": [], "links": []}
 
 
 class LaterTest(unittest.TestCase):
@@ -50,9 +53,15 @@ class LaterTest(unittest.TestCase):
                               capture_output=True).stdout.strip()
 
     def write(self, nid, *answers, checks=None):
-        """Let the copy answer, with a fresh agent that asks nothing unless `checks` says so."""
+        """Let the copy answer, with a fresh agent that asks nothing unless `checks` says so. An
+        answer that can be called is, when it is asked for."""
         answers = iter(answers)
-        with mock.patch.object(later, "_copy_says", lambda *a: next(answers)), \
+
+        def says(*a):
+            x = next(answers)
+            return x() if callable(x) else x
+
+        with mock.patch.object(later, "_copy_says", says), \
                 mock.patch.object(later, "_elsewhere", lambda *a: ""), \
                 mock.patch.object(later, "_fresh_says", lambda *a: checks or {"questions": []}):
             later.run(self.b, nid)
@@ -71,7 +80,8 @@ class LaterTest(unittest.TestCase):
                                                  "--porcelain"], capture_output=True,
                                                 text=True).stdout)
         self.write(r["id"], {"he_asked": True, "notes": [
-            note("Limits", files=[{"path": "results.md", "what": "The results"}])]})
+            note("Limits")]}, {**BRIEF, "files": [
+                {"name": "Results", "what": "The results", "matters": True, "paths": ["results.md"]}]})
         self.git("worktree", "remove", "--force", str(self.tree))
         self.said.unlink()
         self.git("reflog", "expire", "--expire=now", "--all")
@@ -87,13 +97,13 @@ class LaterTest(unittest.TestCase):
         self.assertEqual(self.titles(), [])
         self.assertIsNone(later.save_words(self.b, "w", "another", suggest=True))
         said = {"he_asked": False, "notes": [note("Tidy")]}
-        self.write(r["id"], said, checks={"questions": [], "show": False, "why": "small"})
+        self.write(r["id"], said, BRIEF, checks={"questions": [], "show": False, "why": "small"})
         self.assertEqual(self.titles(), [])
         self.assertFalse(later.folder(self.repo, r["id"]).exists())
         r = later.save_words(self.b, "w", "as he asked: a rewrite", suggest=False)
-        self.write(r["id"], said, checks={"questions": [], "show": True, "why": "large"})
+        self.write(r["id"], said, BRIEF, checks={"questions": [], "show": True, "why": "large"})
         again = later.save_words(self.b, "w", "as he asked: another", suggest=False)
-        self.write(again["id"], said, checks={"questions": [], "show": True, "why": "large"})
+        self.write(again["id"], said, BRIEF, checks={"questions": [], "show": True, "why": "large"})
         [x] = later.listed(self.db)[0]
         self.assertTrue(x["suggested"])
         with mock.patch.object(store, "now", lambda: x["at"] + later.SUGGESTED_FOR + 60):
@@ -102,10 +112,11 @@ class LaterTest(unittest.TestCase):
     def test_start_gives_a_fresh_agent_his_words_first_and_undo_puts_the_note_back(self):
         r = later.save_words(self.b, "w", "save both", suggest=False)
         notes = [note("One"), note("Two")]
-        self.write(r["id"], {"he_asked": True, "notes": notes})
+        self.write(r["id"], {"he_asked": True, "notes": notes}, BRIEF)
+        self.write(self.launched[-1], BRIEF)
         self.assertEqual(self.titles(), ["One", "Two"])
         later.keep(self.b, r["id"])
-        later.edit(self.b, r["id"], "One", "Only the small part.")
+        later.edit(self.b, r["id"], "One", {"what": "Only the small part."}, {})
         with self.assertRaises(ValueError):
             later.start(self.b, later.listed(self.db)[0][1]["id"], talk=False)
         later.start(self.b, r["id"], talk=False)
@@ -122,20 +133,62 @@ class LaterTest(unittest.TestCase):
 
     def test_a_change_that_fails_loses_neither_his_edits_nor_what_he_asked(self):
         r = later.save_words(self.b, "w", "save it", suggest=False)
-        self.write(r["id"], {"he_asked": True, "notes": [note("One")]})
-        later.edit(self.b, r["id"], "One ", "His own line.")
+        self.write(r["id"], {"he_asked": True, "notes": [note("One")]}, BRIEF)
+        later.edit(self.b, r["id"], "One ", {"what": "His own line."}, {})
         later.change(self.b, r["id"], "shorter title")
         with mock.patch.object(later, "_copy_says", side_effect=ValueError("no login")):
             later.run(self.b, r["id"])
         [x] = later.listed(self.db)[0]
-        self.assertEqual((x["title"], x["text"], x["writing"], x["unchanged"]),
+        self.assertEqual((x["title"], x["parts"]["what"], x["writing"], x["unchanged"]),
                          ("One ", "His own line.", False, "shorter title"))
         later.change(self.b, r["id"], "shorter title")
-        self.write(r["id"], note("1", text="His own line."))
+        self.write(r["id"], note("1", what="His own line.", **BRIEF))
         brief = later._brief(self.b, later.get(self.db, r["id"]), False)
         self.assertIn("One, in full.", brief)
         later.undo(self.b, r["id"])
         self.assertEqual(self.titles(), ["One "])
+
+    def test_his_part_shows_first_and_what_follows_only_adds(self):
+        r = later.save_words(self.b, "w", "save it", suggest=False)
+
+        def he_goes_on():
+            [x] = later.listed(self.db)[0]
+            self.assertEqual((x["title"], x["writing"]), ("One", False))
+            later.edit(self.b, r["id"], "Mine", {"what": "", "stands": "[ ] His line"},
+                       {"Which?": "Both"})
+            later.keep(self.b, r["id"])
+            self.assertEqual(later.start(self.b, r["id"], talk=False), {"task": None})
+            return BRIEF
+
+        before = [a["name"] for a in self.db.execute("SELECT name FROM agents")]
+        self.write(r["id"], {"he_asked": True, "notes": [note("One", questions=["Which?"])]},
+                   he_goes_on, {"files": [], "links": [], "answers": "It is in a.py.",
+                                "questions": ["Which?", "How much?", "And this?"]},
+                   checks={"questions": ["Where is it?"]})
+        [name] = [a["name"] for a in self.db.execute("SELECT name FROM agents")
+                  if a["name"] not in before]
+        brief = (self.repo / ".switchboard" / "briefs" / name / "brief.md").read_text()
+        for said in ("Title: Mine", "[ ] His line", "Answer: Both", "How much?", "All of it.",
+                     "It is in a.py."):
+            self.assertIn(said, brief)
+        self.assertNotIn("And this?", brief)
+        self.assertEqual(self.titles(), [])
+
+    def test_a_note_saved_as_one_text_opens_in_parts_with_every_word(self):
+        r = later.save_words(self.b, "w", "save it", suggest=False)
+        wrote = ("It is about limits.\n\nNobody has looked.\n\nYou said: \"test it\"\n\n"
+                 "Question for you: How much?\n\nQuestion for you: When?")
+        old = {"title": "Limits", "written": wrote, "agent": "w", "text": wrote.replace(
+            "How much?", "How much? Under $5.").replace("Nobody", "1. a\n2. b\n\nNobody")
+            + "\nIn May.\n\nOr June."}
+        self.db.execute("UPDATE laters SET state='kept', record=? WHERE id=?",
+                        (json.dumps({**old, "suggested": False, "files": []}), r["id"]))
+        [x] = later.listed(self.db)[0]
+        self.assertEqual({k: v for k, v in x["parts"].items() if v}, {
+            "what": "It is about limits.\n\nNobody has looked.", "asked": '"test it"',
+            "list": "1. a\n2. b"})
+        self.assertEqual(x["questions"], [{"ask": "How much?", "answer": "Under $5."},
+                                          {"ask": "When?", "answer": "In May. Or June."}])
 
 
 if __name__ == "__main__":
