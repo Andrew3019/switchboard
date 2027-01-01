@@ -353,7 +353,9 @@ export type Stuck = {
 export type Later = {
   id: string;
   title: string;
-  text: string;
+  /** Plain text by part. One that is missing or empty is not shown. */
+  parts: Partial<Record<"what" | "asked" | "known" | "list" | "decided" | "stands", string>>;
+  questions: { ask: string; answer: string }[];
   at: number;
   kept: boolean;
   suggested: boolean;
@@ -368,7 +370,7 @@ export type Later = {
   task: string | null;
   /** The message it was selected in. */
   entry: string | null;
-  files: { kind: "conversation" | "file" | "link" | "code"; name: string; line: string; path?: string; url?: string }[];
+  files: { kind: "conversation" | "file" | "link" | "code"; name: string; line: string; path?: string; url?: string; shown?: string; main?: boolean }[];
 };
 
 export type RepoState = {
